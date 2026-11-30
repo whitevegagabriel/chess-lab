@@ -67,6 +67,13 @@ class MainActivity : ComponentActivity() {
                 navController.navigate(AnalysisRoute)
               },
               onDeleteSavedGame = chessViewModel::deleteSavedGame,
+              onImportPgn = { rawPgn ->
+                val result = chessViewModel.importPgn(rawPgn)
+                if (result is com.example.chess.engine.PgnParseResult.Success) {
+                  navController.navigate(AnalysisRoute)
+                }
+                result
+              },
             )
           }
 
@@ -99,6 +106,14 @@ class MainActivity : ComponentActivity() {
               onNextBlunder = chessViewModel::nextBlunder,
               onPlayRefutationStep = chessViewModel::playRefutationStep,
               onResetRefutation = chessViewModel::resetRefutation,
+              onStepBack = chessViewModel::stepAnalysisBackward,
+              onStepForward = chessViewModel::stepAnalysisForward,
+              onSquareTap = chessViewModel::onAnalysisSquareTap,
+              onDragMove = chessViewModel::onAnalysisDragMove,
+              onChoosePromotion = chessViewModel::chooseAnalysisPromotion,
+              onCancelPromotion = chessViewModel::cancelAnalysisPromotion,
+              onSelectExplorationPly = chessViewModel::selectExplorationPly,
+              onExitExploration = chessViewModel::exitExploration,
             )
           }
         }

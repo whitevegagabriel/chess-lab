@@ -36,6 +36,7 @@ enum class TimeControl(
 enum class GameMode {
   VS_BOT,
   LOCAL_PASS_AND_PLAY,
+  IMPORTED_PGN,
 }
 
 @Serializable
@@ -102,13 +103,20 @@ data class SavedGame(
   val pgn: String,
   val moves: List<MoveRecord>,
   val analysis: List<AnalyzedMove>? = null,
+  val whiteName: String? = null,
+  val blackName: String? = null,
 ) {
   val playerSide: PieceColor
     get() = runCatching { PieceColor.valueOf(playerSideName) }.getOrDefault(PieceColor.WHITE)
 
+  fun isHighlightedMove(move: AnalyzedMove): Boolean = when (mode) {
+    GameMode.VS_BOT -> move.isWhiteMove == (playerSide == PieceColor.WHITE)
+    GameMode.LOCAL_PASS_AND_PLAY, GameMode.IMPORTED_PGN -> true
+  }
+
   val blunderCount: Int
-    get() = analysis?.count { it.quality == MoveQuality.BLUNDER } ?: 0
+    get() = analysis?.count { isHighlightedMove(it) && it.quality == MoveQuality.BLUNDER } ?: 0
 
   val mistakeCount: Int
-    get() = analysis?.count { it.quality == MoveQuality.MISTAKE } ?: 0
+    get() = analysis?.count { isHighlightedMove(it) && it.quality == MoveQuality.MISTAKE } ?: 0
 }

@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.chess.engine.BlunderAnalyzer
 import com.example.chess.engine.ChessEngine
 import com.example.chess.engine.ChessHelpers
+import com.example.chess.engine.PgnParseResult
+import com.example.chess.engine.PgnParser
 import com.example.chess.engine.PureKotlinChessEngine
 import com.example.chess.model.DifficultyPreset
 import com.example.chess.model.GameMode
@@ -65,6 +67,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   private var botJob: Job? = null
   private var clockJob: Job? = null
   private var analysisJob: Job? = null
+  private var branchEvalJob: Job? = null
   private var gameSavedId: String? = null
 
   init {
@@ -99,6 +102,18 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       repository.deleteGame(id)
       refreshSavedGames()
     }
+  }
+
+  fun importPgn(rawPgn: String): PgnParseResult {
+    val result = PgnParser.parse(rawPgn)
+    if (result is PgnParseResult.Success) {
+      viewModelScope.launch {
+        repository.saveGame(result.game)
+        refreshSavedGames()
+      }
+      openAnalysisForSavedGame(result.game)
+    }
+    return result
   }
 
   fun startNewGame() {
@@ -514,23 +529,28 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
   fun openAnalysisForSavedGame(game: SavedGame) {
     analysisJob?.cancel()
+    branchEvalJob?.cancel()
 
-    val title = if (game.mode == GameMode.LOCAL_PASS_AND_PLAY) {
-      "Pass & Play Review"
-    } else {
-      "vs ${game.botStrength?.title ?: "Bot"} (${game.botStrength?.eloLabel ?: ""})"
+    val title = when (game.mode) {
+      GameMode.LOCAL_PASS_AND_PLAY -> "Pass & Play Review"
+      GameMode.IMPORTED_PGN -> "${game.whiteName ?: "White"} vs ${game.blackName ?: "Black"}"
+      GameMode.VS_BOT -> "vs ${game.botStrength?.title ?: "Bot"} (${game.botStrength?.eloLabel ?: ""})"
     }
 
     val cached = game.analysis
     val initialPly = if (cached != null) {
-      cached.firstOrNull { it.quality == MoveQuality.BLUNDER || it.quality == MoveQuality.MISTAKE }?.ply
-        ?: game.moves.size
+      cached.firstOrNull {
+        game.isHighlightedMove(it) &&
+          (it.quality == MoveQuality.BLUNDER || it.quality == MoveQuality.MISTAKE)
+      }?.ply ?: game.moves.size
     } else {
       game.moves.size
     }
 
     _analysisState.value = AnalysisUiState(
       gameId = game.id,
+      mode = game.mode,
+      playerSide = game.playerSide,
       title = title,
       resultSummary = "${game.result} • ${game.resultReason}",
       moves = game.moves,
@@ -555,7 +575,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         refreshSavedGames()
 
         val firstBlunderPly = results.firstOrNull {
-          it.quality == MoveQuality.BLUNDER || it.quality == MoveQuality.MISTAKE
+          game.isHighlightedMove(it) &&
+            (it.quality == MoveQuality.BLUNDER || it.quality == MoveQuality.MISTAKE)
         }?.ply
 
         _analysisState.update { cur ->
@@ -579,15 +600,105 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun selectAnalysisPly(ply: Int) {
+    branchEvalJob?.cancel()
     val clamped = ply.coerceIn(0, _analysisState.value.moves.size)
-    _analysisState.update { it.copy(selectedPly = clamped, refutationStep = 0) }
+    _analysisState.update {
+      it.copy(
+        selectedPly = clamped,
+        refutationStep = 0,
+        isExploring = false,
+        branchBasePly = 0,
+        branchBaseRefutationStep = 0,
+        explorationMoves = emptyList(),
+        explorationPly = 0,
+        explorationEvalWhiteCp = null,
+        explorationBestMoveUci = null,
+        explorationBestMoveSan = null,
+        explorationStatusNote = null,
+        isEvaluatingBranch = false,
+        selectedSquare = null,
+        legalTargets = emptySet(),
+        pendingPromotion = null,
+      )
+    }
+    recomputeAnalysisBoard()
+  }
+
+  fun stepAnalysisBackward() {
+    val state = _analysisState.value
+    if (state.isExploring) {
+      if (state.explorationPly > 0) {
+        selectExplorationPly(state.explorationPly - 1)
+      } else {
+        selectAnalysisPly((state.branchBasePly - 1).coerceAtLeast(0))
+      }
+    } else {
+      selectAnalysisPly((state.selectedPly - 1).coerceAtLeast(0))
+    }
+  }
+
+  fun stepAnalysisForward() {
+    val state = _analysisState.value
+    if (state.isExploring) {
+      if (state.explorationPly < state.explorationMoves.size) {
+        selectExplorationPly(state.explorationPly + 1)
+      }
+    } else {
+      selectAnalysisPly((state.selectedPly + 1).coerceAtMost(state.moves.size))
+    }
+  }
+
+  fun selectExplorationPly(ply: Int) {
+    val state = _analysisState.value
+    if (!state.isExploring) return
+    val clamped = ply.coerceIn(0, state.explorationMoves.size)
+    _analysisState.update {
+      it.copy(
+        explorationPly = clamped,
+        selectedSquare = null,
+        legalTargets = emptySet(),
+        pendingPromotion = null,
+      )
+    }
+    recomputeAnalysisBoard()
+    evaluateCurrentBranchPosition()
+  }
+
+  fun exitExploration() {
+    val state = _analysisState.value
+    if (!state.isExploring) return
+    branchEvalJob?.cancel()
+    _analysisState.update {
+      it.copy(
+        selectedPly = state.branchBasePly,
+        refutationStep = state.branchBaseRefutationStep,
+        isExploring = false,
+        branchBasePly = 0,
+        branchBaseRefutationStep = 0,
+        explorationMoves = emptyList(),
+        explorationPly = 0,
+        explorationEvalWhiteCp = null,
+        explorationBestMoveUci = null,
+        explorationBestMoveSan = null,
+        explorationStatusNote = null,
+        isEvaluatingBranch = false,
+        selectedSquare = null,
+        legalTargets = emptySet(),
+        pendingPromotion = null,
+      )
+    }
     recomputeAnalysisBoard()
   }
 
   fun prevBlunder() {
     val state = _analysisState.value
+    val anchorPly = if (state.isExploring) state.branchBasePly else state.selectedPly
     val target = state.analyzedMoves
-      .filter { (it.quality == MoveQuality.BLUNDER || it.quality == MoveQuality.MISTAKE) && it.ply < state.selectedPly }
+      .filter {
+        state.isBlunderHighlighted(it) &&
+          (it.quality == MoveQuality.BLUNDER || it.quality == MoveQuality.MISTAKE) &&
+          it.ply < anchorPly
+      }
       .maxByOrNull { it.ply }
       ?.ply ?: return
     selectAnalysisPly(target)
@@ -595,8 +706,13 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
   fun nextBlunder() {
     val state = _analysisState.value
+    val anchorPly = if (state.isExploring) state.branchBasePly else state.selectedPly
     val target = state.analyzedMoves
-      .filter { (it.quality == MoveQuality.BLUNDER || it.quality == MoveQuality.MISTAKE) && it.ply > state.selectedPly }
+      .filter {
+        state.isBlunderHighlighted(it) &&
+          (it.quality == MoveQuality.BLUNDER || it.quality == MoveQuality.MISTAKE) &&
+          it.ply > anchorPly
+      }
       .minByOrNull { it.ply }
       ?.ply ?: return
     selectAnalysisPly(target)
@@ -604,31 +720,325 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
   fun playRefutationStep() {
     val state = _analysisState.value
+    if (state.isExploring) return
     val analyzed = state.analyzedMoves.firstOrNull { it.ply == state.selectedPly } ?: return
     val maxSteps = analyzed.refutationPvUci.size
     if (state.refutationStep < maxSteps) {
-      _analysisState.update { it.copy(refutationStep = it.refutationStep + 1) }
+      _analysisState.update {
+        it.copy(
+          refutationStep = it.refutationStep + 1,
+          selectedSquare = null,
+          legalTargets = emptySet(),
+        )
+      }
       recomputeAnalysisBoard()
     }
   }
 
   fun resetRefutation() {
-    _analysisState.update { it.copy(refutationStep = 0) }
+    _analysisState.update {
+      it.copy(refutationStep = 0, selectedSquare = null, legalTargets = emptySet())
+    }
     recomputeAnalysisBoard()
+  }
+
+  fun onAnalysisSquareTap(squareIndex: Int) {
+    val state = _analysisState.value
+    if (state.isAnalyzing || state.pendingPromotion != null) return
+
+    val board = buildAnalysisBoard(state)
+    if (board.isMated || board.isStaleMate || board.isDraw) {
+      _analysisState.update { it.copy(selectedSquare = null, legalTargets = emptySet()) }
+      return
+    }
+
+    val currentSelected = state.selectedSquare
+    if (currentSelected != null && squareIndex in state.legalTargets) {
+      tryAnalysisMove(board, currentSelected, squareIndex)
+      return
+    }
+
+    if (currentSelected == squareIndex) {
+      _analysisState.update { it.copy(selectedSquare = null, legalTargets = emptySet()) }
+      return
+    }
+
+    val sq = ChessHelpers.indexToSquare(squareIndex)
+    val piece = board.getPiece(sq)
+    if (piece != com.github.bhlangonijr.chesslib.Piece.NONE && piece.pieceSide == board.sideToMove) {
+      val targets = board.legalMoves()
+        .filter { it.from == sq }
+        .map { ChessHelpers.squareToIndex(it.to) }
+        .toSet()
+      _analysisState.update {
+        it.copy(
+          selectedSquare = if (targets.isNotEmpty()) squareIndex else null,
+          legalTargets = targets,
+        )
+      }
+    } else {
+      _analysisState.update { it.copy(selectedSquare = null, legalTargets = emptySet()) }
+    }
+  }
+
+  fun onAnalysisDragMove(fromSq: Int, toSq: Int) {
+    val state = _analysisState.value
+    if (state.isAnalyzing || state.pendingPromotion != null) return
+
+    val board = buildAnalysisBoard(state)
+    if (board.isMated || board.isStaleMate || board.isDraw) {
+      _analysisState.update { it.copy(selectedSquare = null, legalTargets = emptySet()) }
+      return
+    }
+
+    tryAnalysisMove(board, fromSq, toSq)
+  }
+
+  fun chooseAnalysisPromotion(pieceType: PieceType) {
+    val state = _analysisState.value
+    val promo = state.pendingPromotion ?: return
+    _analysisState.update { it.copy(pendingPromotion = null) }
+    val board = buildAnalysisBoard(state)
+    val move = ChessHelpers.findLegalMove(board, promo.fromSquare, promo.toSquare, pieceType) ?: return
+    commitAnalysisExplorationMove(board, move)
+  }
+
+  fun cancelAnalysisPromotion() {
+    _analysisState.update {
+      it.copy(pendingPromotion = null, selectedSquare = null, legalTargets = emptySet())
+    }
+  }
+
+  private fun tryAnalysisMove(board: Board, fromSq: Int, toSq: Int) {
+    if (ChessHelpers.needsPromotionChoice(board, fromSq, toSq)) {
+      val sideColor = if (board.sideToMove == Side.WHITE) PieceColor.WHITE else PieceColor.BLACK
+      _analysisState.update {
+        it.copy(
+          pendingPromotion = PendingPromotion(fromSq, toSq, sideColor),
+          selectedSquare = null,
+          legalTargets = emptySet(),
+        )
+      }
+      return
+    }
+
+    val move = ChessHelpers.findLegalMove(board, fromSq, toSq) ?: run {
+      _analysisState.update { it.copy(selectedSquare = null, legalTargets = emptySet()) }
+      return
+    }
+    commitAnalysisExplorationMove(board, move)
+  }
+
+  private fun commitAnalysisExplorationMove(board: Board, move: Move) {
+    val state = _analysisState.value
+    val fenBefore = board.fen
+    val isWhiteMove = board.sideToMove == Side.WHITE
+    val san = ChessHelpers.computeSan(board, move)
+    val uci = ChessHelpers.moveToUci(move)
+    if (!board.doMove(move, true)) return
+
+    val basePly = if (state.isExploring) state.branchBasePly else state.selectedPly
+    val baseRef = if (state.isExploring) state.branchBaseRefutationStep else state.refutationStep
+    val prefix = if (state.isExploring) {
+      state.explorationMoves.take(state.explorationPly)
+    } else {
+      emptyList()
+    }
+    val newRecord = MoveRecord(
+      ply = prefix.size + 1,
+      san = san,
+      uci = uci,
+      fenBefore = fenBefore,
+      fenAfter = board.fen,
+      isWhiteMove = isWhiteMove,
+    )
+    val updatedMoves = prefix + newRecord
+
+    _analysisState.update {
+      it.copy(
+        isExploring = true,
+        branchBasePly = basePly,
+        branchBaseRefutationStep = baseRef,
+        explorationMoves = updatedMoves,
+        explorationPly = updatedMoves.size,
+        explorationBestMoveUci = null,
+        explorationBestMoveSan = null,
+        explorationStatusNote = null,
+        selectedSquare = null,
+        legalTargets = emptySet(),
+        pendingPromotion = null,
+      )
+    }
+    recomputeAnalysisBoard()
+    evaluateCurrentBranchPosition()
+  }
+
+  private fun evaluateCurrentBranchPosition() {
+    branchEvalJob?.cancel()
+    val snapshot = _analysisState.value
+    if (!snapshot.isExploring) return
+
+    val board = buildAnalysisBoard(snapshot)
+    val targetExplorationPly = snapshot.explorationPly
+
+    when {
+      board.isMated -> {
+        val mateScore = if (board.sideToMove == Side.BLACK) 9999 else -9999
+        _analysisState.update {
+          it.copy(
+            explorationEvalWhiteCp = mateScore,
+            explorationBestMoveUci = null,
+            explorationBestMoveSan = null,
+            explorationStatusNote = "Checkmate",
+            isEvaluatingBranch = false,
+          )
+        }
+        recomputeAnalysisBoard()
+        return
+      }
+      board.isStaleMate -> {
+        _analysisState.update {
+          it.copy(
+            explorationEvalWhiteCp = 0,
+            explorationBestMoveUci = null,
+            explorationBestMoveSan = null,
+            explorationStatusNote = "Stalemate",
+            isEvaluatingBranch = false,
+          )
+        }
+        recomputeAnalysisBoard()
+        return
+      }
+      board.isInsufficientMaterial || board.isDraw -> {
+        _analysisState.update {
+          it.copy(
+            explorationEvalWhiteCp = 0,
+            explorationBestMoveUci = null,
+            explorationBestMoveSan = null,
+            explorationStatusNote = "Draw",
+            isEvaluatingBranch = false,
+          )
+        }
+        recomputeAnalysisBoard()
+        return
+      }
+    }
+
+    _analysisState.update {
+      it.copy(
+        isEvaluatingBranch = true,
+        explorationStatusNote = null,
+        explorationBestMoveUci = null,
+        explorationBestMoveSan = null,
+      )
+    }
+
+    branchEvalJob = viewModelScope.launch {
+      val result = engine.findBestMove(board.fen, depth = 2, timeLimitMs = 350L)
+      val bestUci = result.bestMoveUci
+      val bestSan = if (bestUci != null) {
+        val evalBoard = Board().apply { loadFromFen(board.fen) }
+        val m = ChessHelpers.uciToMove(bestUci, evalBoard.sideToMove)
+        if (m != null) ChessHelpers.computeSan(evalBoard, m) else bestUci
+      } else null
+
+      _analysisState.update { cur ->
+        if (!cur.isExploring || cur.explorationPly != targetExplorationPly) {
+          cur
+        } else {
+          cur.copy(
+            explorationEvalWhiteCp = result.scoreWhiteCp,
+            explorationBestMoveUci = bestUci,
+            explorationBestMoveSan = bestSan,
+            isEvaluatingBranch = false,
+          )
+        }
+      }
+      recomputeAnalysisBoard()
+    }
+  }
+
+  private fun buildAnalysisBoard(state: AnalysisUiState): Board {
+    val board = Board()
+    if (state.isExploring && state.explorationPly > 0 && state.explorationMoves.isNotEmpty()) {
+      val rec = state.explorationMoves[(state.explorationPly - 1).coerceIn(0, state.explorationMoves.lastIndex)]
+      board.loadFromFen(rec.fenAfter)
+      return board
+    }
+
+    val basePly = if (state.isExploring) state.branchBasePly else state.selectedPly
+    val baseRef = if (state.isExploring) state.branchBaseRefutationStep else state.refutationStep
+
+    if (basePly <= 0 || state.moves.isEmpty()) {
+      state.moves.firstOrNull()?.fenBefore?.let { startFen ->
+        runCatching { board.loadFromFen(startFen) }
+      }
+      return board
+    }
+
+    val moveRec = state.moves[(basePly - 1).coerceIn(0, state.moves.lastIndex)]
+    board.loadFromFen(moveRec.fenAfter)
+
+    val analyzed = state.analyzedMoves.firstOrNull { it.ply == basePly }
+    if (baseRef > 0 && analyzed != null && analyzed.refutationPvUci.isNotEmpty()) {
+      val stepsToPlay = baseRef.coerceAtMost(analyzed.refutationPvUci.size)
+      for (i in 0 until stepsToPlay) {
+        val uci = analyzed.refutationPvUci[i]
+        val m = ChessHelpers.uciToMove(uci, board.sideToMove) ?: break
+        if (!board.doMove(m, true)) break
+      }
+    }
+    return board
   }
 
   private fun recomputeAnalysisBoard() {
     val state = _analysisState.value
-    val ply = state.selectedPly
-    val board = Board()
+    val board = buildAnalysisBoard(state)
 
+    if (state.isExploring) {
+      val rec = if (state.explorationPly > 0 && state.explorationMoves.isNotEmpty()) {
+        state.explorationMoves[(state.explorationPly - 1).coerceIn(0, state.explorationMoves.lastIndex)]
+      } else null
+
+      val lastFrom = rec?.uci?.takeIf { it.length >= 4 }?.let { ChessHelpers.uciSquareToIndex(it.substring(0, 2)) }
+      val lastTo = rec?.uci?.takeIf { it.length >= 4 }?.let { ChessHelpers.uciSquareToIndex(it.substring(2, 4)) }
+      val checkSq = if (board.isKingAttacked) {
+        board.getKingSquare(board.sideToMove)?.let { ChessHelpers.squareToIndex(it) }
+      } else null
+
+      val arrows = buildList {
+        val bestUci = state.explorationBestMoveUci
+        if (bestUci != null && bestUci.length >= 4) {
+          val bf = ChessHelpers.uciSquareToIndex(bestUci.substring(0, 2))
+          val bt = ChessHelpers.uciSquareToIndex(bestUci.substring(2, 4))
+          if (bf != null && bt != null) {
+            add(BoardArrow(bf, bt, ArrowBestGreen))
+          }
+        }
+      }
+
+      _analysisState.update {
+        it.copy(
+          displayPieces = ChessHelpers.boardToUiPieces(board),
+          lastMoveFrom = lastFrom,
+          lastMoveTo = lastTo,
+          checkSquare = checkSq,
+          arrows = arrows,
+        )
+      }
+      return
+    }
+
+    val ply = state.selectedPly
     if (ply <= 0 || state.moves.isEmpty()) {
       _analysisState.update {
         it.copy(
           displayPieces = ChessHelpers.boardToUiPieces(board),
           lastMoveFrom = null,
           lastMoveTo = null,
-          checkSquare = null,
+          checkSquare = if (board.isKingAttacked) {
+            board.getKingSquare(board.sideToMove)?.let { sq -> ChessHelpers.squareToIndex(sq) }
+          } else null,
           arrows = emptyList(),
         )
       }
@@ -636,8 +1046,6 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     val moveRec = state.moves[(ply - 1).coerceIn(0, state.moves.lastIndex)]
-    board.loadFromFen(moveRec.fenAfter)
-
     val analyzed = state.analyzedMoves.firstOrNull { it.ply == ply }
     val refStep = state.refutationStep
 
@@ -645,10 +1053,11 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       var lastRefFrom: Int? = null
       var lastRefTo: Int? = null
       val stepsToPlay = refStep.coerceAtMost(analyzed.refutationPvUci.size)
+      val refBoard = Board().apply { loadFromFen(moveRec.fenAfter) }
       for (i in 0 until stepsToPlay) {
         val uci = analyzed.refutationPvUci[i]
-        val m = ChessHelpers.uciToMove(uci, board.sideToMove) ?: break
-        if (!board.doMove(m, true)) break
+        val m = ChessHelpers.uciToMove(uci, refBoard.sideToMove) ?: break
+        if (!refBoard.doMove(m, true)) break
         lastRefFrom = ChessHelpers.squareToIndex(m.from)
         lastRefTo = ChessHelpers.squareToIndex(m.to)
       }

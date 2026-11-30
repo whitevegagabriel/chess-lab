@@ -1,5 +1,8 @@
 package com.example.chess.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -9,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,7 +27,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextMeasurer
@@ -36,8 +39,11 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.BoardCheckCenter
 import com.example.ui.theme.BoardCheckEdge
 import com.example.ui.theme.BoardDarkSquare
+import com.example.ui.theme.BoardDragTargetHalo
 import com.example.ui.theme.BoardLastMoveDark
 import com.example.ui.theme.BoardLastMoveLight
+import com.example.ui.theme.BoardLegalCaptureCorner
+import com.example.ui.theme.BoardLegalDot
 import com.example.ui.theme.BoardLightSquare
 import com.example.ui.theme.BoardSelectedSquare
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -75,6 +81,40 @@ fun ChessBoardView(
 
   var draggingFrom by remember { mutableStateOf<Int?>(null) }
   var dragPosition by remember { mutableStateOf<Offset?>(null) }
+  var dragHoverSquare by remember { mutableStateOf<Int?>(null) }
+
+  val tracker = remember { BoardAnimTracker() }
+  val pieceTransitions = remember(pieces, flipped) {
+    val oldPieces = tracker.prevPieces
+    val oldFlipped = tracker.prevFlipped
+    val raw = if (oldPieces != null && oldFlipped == flipped && oldPieces != pieces) {
+      computePieceTransitions(oldPieces, pieces)
+    } else {
+      emptyMap()
+    }
+    val dragged = tracker.lastDraggedMove
+    val filtered = if (dragged != null && raw[dragged.second] == dragged.first) {
+      emptyMap()
+    } else {
+      raw
+    }
+    tracker.prevPieces = pieces
+    tracker.prevFlipped = flipped
+    tracker.lastDraggedMove = null
+    filtered
+  }
+
+  val animProgress = remember(pieces, flipped) {
+    Animatable(if (pieceTransitions.isEmpty()) 1f else 0f)
+  }
+  LaunchedEffect(pieces, flipped) {
+    if (pieceTransitions.isNotEmpty()) {
+      animProgress.animateTo(
+        targetValue = 1f,
+        animationSpec = tween(durationMillis = 165, easing = FastOutSlowInEasing),
+      )
+    }
+  }
 
   val currentInteractive by rememberUpdatedState(interactive)
   val currentFlipped by rememberUpdatedState(flipped)
@@ -113,6 +153,7 @@ fun ChessBoardView(
               val down = awaitFirstDown(requireUnconsumed = false)
               if (!currentInteractive) return@awaitEachGesture
 
+              tracker.lastDraggedMove = null
               val downSquare = offsetToSquare(down.position) ?: return@awaitEachGesture
               val downPos = down.position
               val hasPiece = currentPieces[downSquare] != null
@@ -128,6 +169,7 @@ fun ChessBoardView(
                   if (isDragging) {
                     val dropSquare = offsetToSquare(change.position)
                     if (dropSquare != null && dropSquare != downSquare) {
+                      tracker.lastDraggedMove = downSquare to dropSquare
                       currentOnDragMove(downSquare, dropSquare)
                     }
                   } else {
@@ -135,6 +177,7 @@ fun ChessBoardView(
                   }
                   draggingFrom = null
                   dragPosition = null
+                  dragHoverSquare = null
                   break
                 }
 
@@ -147,12 +190,14 @@ fun ChessBoardView(
                   isDragging = true
                   draggingFrom = downSquare
                   dragPosition = change.position
+                  dragHoverSquare = offsetToSquare(change.position)
                   currentOnTap(downSquare)
                 }
 
                 if (isDragging) {
                   change.consume()
                   dragPosition = change.position
+                  dragHoverSquare = offsetToSquare(change.position)
                 }
               }
             }
@@ -216,6 +261,32 @@ fun ChessBoardView(
           }
         }
 
+        // 1b. Lichess drag-hover target halo under finger
+        val hoverSq = dragHoverSquare
+        if (draggingFrom != null && hoverSq != null) {
+          val tl = squareTopLeft(hoverSq)
+          val center = squareCenter(hoverSq)
+          val isLegal = hoverSq in legalTargets
+          if (isLegal) {
+            drawRect(
+              color = Color(0x4D646F40),
+              topLeft = tl,
+              size = Size(squareSize, squareSize),
+            )
+            drawCircle(
+              color = Color(0x3814551E),
+              radius = squareSize * 0.78f,
+              center = center,
+            )
+          } else {
+            drawRect(
+              color = BoardDragTargetHalo,
+              topLeft = tl,
+              size = Size(squareSize, squareSize),
+            )
+          }
+        }
+
         // 2. Draw rank/file coordinates along left & bottom edges
         drawBoardCoordinates(
           flipped = flipped,
@@ -223,30 +294,52 @@ fun ChessBoardView(
           textMeasurer = textMeasurer,
         )
 
-        // 3. Draw legal target indicators (underneath pieces for capture rings, clean dots for empty squares)
+        // 3. Draw Lichess-style legal move indicators (dots & corner capture wedges)
         legalTargets.forEach { targetSq ->
+          val tl = squareTopLeft(targetSq)
           val center = squareCenter(targetSq)
           val hasTargetPiece = pieces[targetSq] != null
           if (hasTargetPiece) {
-            drawCircle(
-              color = Color(0x55161512),
-              radius = squareSize * 0.44f,
-              center = center,
-              style = Stroke(width = (squareSize * 0.095f).coerceAtLeast(3f)),
-            )
+            val cornerLen = squareSize * 0.24f
+            val corners = Path().apply {
+              // Top-left triangle
+              moveTo(tl.x, tl.y)
+              lineTo(tl.x + cornerLen, tl.y)
+              lineTo(tl.x, tl.y + cornerLen)
+              close()
+              // Top-right triangle
+              moveTo(tl.x + squareSize, tl.y)
+              lineTo(tl.x + squareSize - cornerLen, tl.y)
+              lineTo(tl.x + squareSize, tl.y + cornerLen)
+              close()
+              // Bottom-left triangle
+              moveTo(tl.x, tl.y + squareSize)
+              lineTo(tl.x + cornerLen, tl.y + squareSize)
+              lineTo(tl.x, tl.y + squareSize - cornerLen)
+              close()
+              // Bottom-right triangle
+              moveTo(tl.x + squareSize, tl.y + squareSize)
+              lineTo(tl.x + squareSize - cornerLen, tl.y + squareSize)
+              lineTo(tl.x + squareSize, tl.y + squareSize - cornerLen)
+              close()
+            }
+            drawPath(corners, color = BoardLegalCaptureCorner)
           } else {
             drawCircle(
-              color = Color(0x45161512),
-              radius = squareSize * 0.16f,
+              color = BoardLegalDot,
+              radius = squareSize * 0.165f,
               center = center,
             )
           }
         }
 
-        // 4. Draw stationary pieces
+        // 4. Draw stationary pieces (excluding currently animating destination squares)
+        val t = animProgress.value
+        val isAnimating = t < 1f && pieceTransitions.isNotEmpty()
         pieces.forEach { (sq, piece) ->
+          if (isAnimating && sq in pieceTransitions) return@forEach
           val tl = squareTopLeft(sq)
-          val alpha = if (sq == draggingFrom) 0.25f else 1f
+          val alpha = if (sq == draggingFrom) 0.24f else 1f
           drawChessPiece(
             type = piece.type,
             color = piece.color,
@@ -254,6 +347,26 @@ fun ChessBoardView(
             squareSize = squareSize,
             alpha = alpha,
           )
+        }
+
+        // 4b. Draw gliding animated pieces on top of stationary pieces
+        if (isAnimating) {
+          pieceTransitions.forEach { (destSq, fromSq) ->
+            val piece = pieces[destSq] ?: return@forEach
+            val fromTl = squareTopLeft(fromSq)
+            val toTl = squareTopLeft(destSq)
+            val lerpedTl = Offset(
+              x = fromTl.x + (toTl.x - fromTl.x) * t,
+              y = fromTl.y + (toTl.y - fromTl.y) * t,
+            )
+            drawChessPiece(
+              type = piece.type,
+              color = piece.color,
+              topLeft = lerpedTl,
+              squareSize = squareSize,
+              alpha = 1f,
+            )
+          }
         }
 
         // 5. Draw analysis / refutation arrows
@@ -266,13 +379,13 @@ fun ChessBoardView(
           )
         }
 
-        // 6. Draw actively dragged piece on top
+        // 6. Draw actively dragged piece on top (lifted slightly above thumb)
         val activeDragSq = draggingFrom
         val activeDragPos = dragPosition
         if (activeDragSq != null && activeDragPos != null) {
           val piece = pieces[activeDragSq]
           if (piece != null) {
-            val dragSize = squareSize * 1.18f
+            val dragSize = squareSize * 1.2f
             drawChessPiece(
               type = piece.type,
               color = piece.color,
@@ -288,6 +401,61 @@ fun ChessBoardView(
       }
     }
   }
+}
+
+private class BoardAnimTracker {
+  var prevPieces: Map<Int, UiPiece>? = null
+  var prevFlipped: Boolean? = null
+  var lastDraggedMove: Pair<Int, Int>? = null
+}
+
+internal fun computePieceTransitions(
+  oldPieces: Map<Int, UiPiece>,
+  newPieces: Map<Int, UiPiece>,
+): Map<Int, Int> {
+  val lostSquares = oldPieces.keys.filter { oldPieces[it] != newPieces[it] }.toMutableList()
+  val gainedSquares = newPieces.keys.filter { newPieces[it] != oldPieces[it] }
+
+  if (lostSquares.isEmpty() || gainedSquares.isEmpty()) return emptyMap()
+  if (lostSquares.size > 4 || gainedSquares.size > 4) return emptyMap()
+
+  val result = mutableMapOf<Int, Int>()
+  val remainingLost = lostSquares.toMutableList()
+  val unmatchedGained = mutableListOf<Int>()
+
+  for (dest in gainedSquares) {
+    val destPiece = newPieces[dest] ?: continue
+    val exactIdx = remainingLost.indexOfFirst { oldPieces[it] == destPiece }
+    if (exactIdx >= 0) {
+      result[dest] = remainingLost.removeAt(exactIdx)
+    } else {
+      unmatchedGained.add(dest)
+    }
+  }
+
+  if (unmatchedGained.isNotEmpty() && remainingLost.isNotEmpty()) {
+    val promoMatch = unmatchedGained.firstNotNullOfOrNull { dest ->
+      val destPiece = newPieces[dest] ?: return@firstNotNullOfOrNull null
+      val isDestBackRank = (dest / 8 == 0 || dest / 8 == 7)
+      remainingLost.firstNotNullOfOrNull { src ->
+        val srcPiece = oldPieces[src] ?: return@firstNotNullOfOrNull null
+        val isSrcBackRank = (src / 8 == 0 || src / 8 == 7)
+        val sameColor = destPiece.color == srcPiece.color
+        val involvesPawn = destPiece.type == PieceType.PAWN || srcPiece.type == PieceType.PAWN
+        val backRankInvolved = isDestBackRank || isSrcBackRank
+        if (sameColor && involvesPawn && backRankInvolved) dest to src else null
+      }
+    }
+    if (promoMatch != null) {
+      result[promoMatch.first] = promoMatch.second
+    }
+  }
+
+  if (result.isEmpty()) return emptyMap()
+  val movedColors = result.keys.mapNotNull { newPieces[it]?.color }.distinct()
+  if (movedColors.size > 1) return emptyMap()
+
+  return result
 }
 
 private fun DrawScope.drawBoardCoordinates(

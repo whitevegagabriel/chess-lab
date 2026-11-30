@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,16 +30,21 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.chess.model.AnalyzedMove
 import com.example.chess.model.MoveQuality
+import com.example.ui.theme.EvalBarWhite
 import com.example.ui.theme.EvalBlunderRed
 import com.example.ui.theme.EvalInaccuracyBlue
 import com.example.ui.theme.EvalMistakeOrange
+import com.example.ui.theme.LichessBlue
 import com.example.ui.theme.LichessGold
-import com.example.ui.theme.LichessOutline
+import com.example.ui.theme.LichessHairline
 import com.example.ui.theme.LichessSurface
+import com.example.ui.theme.LichessSurfaceRecessed
 import com.example.ui.theme.LichessTextMuted
+import com.example.ui.theme.LichessTextPrimary
 import com.example.ui.theme.LichessTextSecondary
 import kotlin.math.roundToInt
 
@@ -47,15 +54,21 @@ fun EvaluationGraph(
   selectedPly: Int,
   onSelectPly: (Int) -> Unit,
   modifier: Modifier = Modifier,
+  highlightMove: (AnalyzedMove) -> Boolean = { true },
 ) {
+  val highlightedMoves = analyzedMoves.filter(highlightMove)
+  val blunders = highlightedMoves.count { it.quality == MoveQuality.BLUNDER }
+  val mistakes = highlightedMoves.count { it.quality == MoveQuality.MISTAKE }
+  val inaccuracies = highlightedMoves.count { it.quality == MoveQuality.INACCURACY }
+
   Column(
     modifier = modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(12.dp))
+      .clip(RoundedCornerShape(8.dp))
       .background(LichessSurface)
-      .border(1.dp, LichessOutline.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+      .border(1.dp, LichessHairline, RoundedCornerShape(8.dp))
       .padding(horizontal = 12.dp, vertical = 10.dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -63,17 +76,17 @@ fun EvaluationGraph(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(
-        text = "Advantage Chart",
+        text = "Advantage",
         style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurface,
+        color = LichessTextPrimary,
       )
       Row(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        LegendDot(color = EvalBlunderRed, label = "??")
-        LegendDot(color = EvalMistakeOrange, label = "?")
-        LegendDot(color = EvalInaccuracyBlue, label = "?!")
+        LegendDot(color = EvalBlunderRed, label = if (blunders > 0) "$blunders ??" else "??")
+        LegendDot(color = EvalMistakeOrange, label = if (mistakes > 0) "$mistakes ?" else "?")
+        LegendDot(color = EvalInaccuracyBlue, label = if (inaccuracies > 0) "$inaccuracies ?!" else "?!")
       }
     }
 
@@ -81,7 +94,9 @@ fun EvaluationGraph(
       Box(
         modifier = Modifier
           .fillMaxWidth()
-          .height(96.dp),
+          .height(92.dp)
+          .clip(RoundedCornerShape(6.dp))
+          .background(LichessSurfaceRecessed),
         contentAlignment = Alignment.Center,
       ) {
         Text(
@@ -93,7 +108,7 @@ fun EvaluationGraph(
       return
     }
 
-    // Points include ply 0 (starting position eval ~ +20cp) plus each move's evalAfterWhiteCp
+    // Points include ply 0 (starting position eval) plus each move's evalAfterWhiteCp
     val evalPointsCp = buildList {
       add(analyzedMoves.first().evalBeforeWhiteCp)
       analyzedMoves.forEach { add(it.evalAfterWhiteCp) }
@@ -102,9 +117,9 @@ fun EvaluationGraph(
     Box(
       modifier = Modifier
         .fillMaxWidth()
-        .height(104.dp)
-        .clip(RoundedCornerShape(8.dp))
-        .background(Color(0xFF1D1B18))
+        .height(100.dp)
+        .clip(RoundedCornerShape(6.dp))
+        .background(LichessSurfaceRecessed)
         .testTag("evaluation_graph_canvas")
         .pointerInput(evalPointsCp.size) {
           detectTapGestures { offset ->
@@ -142,23 +157,23 @@ fun EvaluationGraph(
         }
 
         // Subtle +/- 3 pawn dashed reference lines
-        val dashEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+        val dashEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
         drawLine(
-          color = Color(0x28FFFFFF),
+          color = Color(0x20FFFFFF),
           start = Offset(0f, yForCp(300)),
           end = Offset(w, yForCp(300)),
           strokeWidth = 1.dp.toPx(),
           pathEffect = dashEffect,
         )
         drawLine(
-          color = Color(0x28FFFFFF),
+          color = Color(0x20FFFFFF),
           start = Offset(0f, yForCp(-300)),
           end = Offset(w, yForCp(-300)),
           strokeWidth = 1.dp.toPx(),
           pathEffect = dashEffect,
         )
 
-        // Build White-advantage and Black-advantage filled area relative to midY
+        // White-advantage and Black-advantage filled area relative to midY
         val whiteFill = Path().apply {
           moveTo(xForIndex(0), midY)
           for (i in evalPointsCp.indices) {
@@ -168,7 +183,7 @@ fun EvaluationGraph(
           lineTo(xForIndex(count - 1), midY)
           close()
         }
-        drawPath(whiteFill, color = Color(0xFFDED9CE))
+        drawPath(whiteFill, color = EvalBarWhite.copy(alpha = 0.85f))
 
         val blackFill = Path().apply {
           moveTo(xForIndex(0), midY)
@@ -179,7 +194,7 @@ fun EvaluationGraph(
           lineTo(xForIndex(count - 1), midY)
           close()
         }
-        drawPath(blackFill, color = Color(0xFF3E3A34))
+        drawPath(blackFill, color = Color(0xFF393631))
 
         // Main evaluation contour line
         val linePath = Path().apply {
@@ -191,35 +206,40 @@ fun EvaluationGraph(
         drawPath(
           path = linePath,
           color = LichessGold,
-          style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round),
+          style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round),
         )
 
         // Center equality line
         drawLine(
-          color = Color(0x66A8A298),
+          color = Color(0x70A8A298),
           start = Offset(0f, midY),
           end = Offset(w, midY),
           strokeWidth = 1.dp.toPx(),
         )
 
-        // Selected ply vertical indicator
+        // Selected ply vertical indicator in Lichess Blue
         val clampedSelected = selectedPly.coerceIn(0, count - 1)
         val selX = xForIndex(clampedSelected)
         val selY = yForCp(evalPointsCp[clampedSelected])
         drawLine(
-          color = Color(0xCCFFFFFF),
+          color = LichessBlue,
           start = Offset(selX, 0f),
           end = Offset(selX, h),
-          strokeWidth = 1.6.dp.toPx(),
+          strokeWidth = 1.8.dp.toPx(),
+        )
+        drawCircle(
+          color = LichessBlue,
+          radius = 4.5.dp.toPx(),
+          center = Offset(selX, selY),
         )
         drawCircle(
           color = Color.White,
-          radius = 4.dp.toPx(),
+          radius = 2.4.dp.toPx(),
           center = Offset(selX, selY),
         )
 
         // Plot Blunder / Mistake / Inaccuracy markers at their ply positions
-        analyzedMoves.forEach { move ->
+        highlightedMoves.forEach { move ->
           val markerColor = when (move.quality) {
             MoveQuality.BLUNDER -> EvalBlunderRed
             MoveQuality.MISTAKE -> EvalMistakeOrange
@@ -229,8 +249,8 @@ fun EvaluationGraph(
           if (markerColor != null && move.ply in 1 until count) {
             val mx = xForIndex(move.ply)
             val my = yForCp(evalPointsCp[move.ply])
-            val radius = if (move.quality == MoveQuality.BLUNDER) 4.8.dp.toPx() else 3.8.dp.toPx()
-            drawCircle(color = Color(0xFF161512), radius = radius + 1.4.dp.toPx(), center = Offset(mx, my))
+            val radius = if (move.quality == MoveQuality.BLUNDER) 4.4.dp.toPx() else 3.4.dp.toPx()
+            drawCircle(color = Color(0xFF161512), radius = radius + 1.3.dp.toPx(), center = Offset(mx, my))
             drawCircle(color = markerColor, radius = radius, center = Offset(mx, my))
           }
         }
@@ -247,14 +267,13 @@ private fun LegendDot(color: Color, label: String) {
   ) {
     Box(
       modifier = Modifier
-        .height(8.dp)
-        .clip(RoundedCornerShape(4.dp))
-        .background(color)
-        .padding(horizontal = 4.dp),
+        .size(8.dp)
+        .clip(CircleShape)
+        .background(color),
     )
     Text(
       text = label,
-      style = MaterialTheme.typography.labelSmall,
+      style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
       color = LichessTextSecondary,
     )
   }
