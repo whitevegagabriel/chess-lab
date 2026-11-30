@@ -1,0 +1,62 @@
+package com.example
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.example.chess.model.DifficultyPreset
+import com.example.chess.model.GameMode
+import com.example.chess.model.MoveRecord
+import com.example.chess.model.SavedGame
+import com.example.chess.model.TimeControl
+import com.example.chess.storage.GameRepository
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ExampleRobolectricTest {
+
+  @Test
+  fun `read string from context`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val appName = context.getString(R.string.app_name)
+    assertEquals("KnightLab", appName)
+  }
+
+  @Test
+  fun `save and reload local game json and pgn`() = runTest {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = GameRepository(context)
+    val game = SavedGame(
+      id = "test1234",
+      createdAtMillis = 1_700_000_000_000L,
+      mode = GameMode.LOCAL_PASS_AND_PLAY,
+      botStrength = null,
+      timeControl = TimeControl.RAPID_10_0,
+      result = "1-0",
+      resultReason = "Checkmate",
+      pgn = "1. e4 e5 1-0",
+      moves = listOf(
+        MoveRecord(
+          ply = 1,
+          san = "e4",
+          uci = "e2e4",
+          fenBefore = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+          fenAfter = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+          isWhiteMove = true,
+        ),
+      ),
+    )
+
+    repo.saveGame(game)
+    val loaded = repo.loadGame("test1234")
+    assertNotNull(loaded)
+    assertEquals("1-0", loaded?.result)
+    assertEquals(GameMode.LOCAL_PASS_AND_PLAY, loaded?.mode)
+    assertEquals(1, loaded?.moves?.size)
+  }
+}

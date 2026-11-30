@@ -1,0 +1,57 @@
+package com.example.chess.storage
+
+import android.content.Context
+import com.example.chess.model.AnalyzedMove
+import com.example.chess.model.SavedGame
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+
+class GameRepository(private val context: Context) {
+  private val json = Json {
+    prettyPrint = true
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+  }
+
+  private val gamesDir: File
+    get() = File(context.filesDir, "saved_games").apply {
+      if (!exists()) mkdirs()
+    }
+
+  suspend fun loadAllGames(): List<SavedGame> = withContext(Dispatchers.IO) {
+    val files = gamesDir.listFiles { file -> file.extension == "json" } ?: return@withContext emptyList()
+    files.mapNotNull { file ->
+      runCatching {
+        json.decodeFromString<SavedGame>(file.readText())
+      }.getOrNull()
+    }.sortedByDescending { it.createdAtMillis }
+  }
+
+  suspend fun loadGame(id: String): SavedGame? = withContext(Dispatchers.IO) {
+    val file = File(gamesDir, "$id.json")
+    if (!file.exists()) return@withContext null
+    runCatching { json.decodeFromString<SavedGame>(file.readText()) }.getOrNull()
+  }
+
+  suspend fun saveGame(game: SavedGame) = withContext(Dispatchers.IO) {
+    val jsonFile = File(gamesDir, "${game.id}.json")
+    val pgnFile = File(gamesDir, "${game.id}.pgn")
+    jsonFile.writeText(json.encodeToString(game))
+    pgnFile.writeText(game.pgn)
+  }
+
+  suspend fun updateAnalysis(gameId: String, analysis: List<AnalyzedMove>): SavedGame? = withContext(Dispatchers.IO) {
+    val existing = loadGame(gameId) ?: return@withContext null
+    val updated = existing.copy(analysis = analysis)
+    saveGame(updated)
+    updated
+  }
+
+  suspend fun deleteGame(id: String) = withContext(Dispatchers.IO) {
+    File(gamesDir, "$id.json").delete()
+    File(gamesDir, "$id.pgn").delete()
+  }
+}
