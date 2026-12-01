@@ -59,4 +59,37 @@ class ExampleRobolectricTest {
     assertEquals(GameMode.LOCAL_PASS_AND_PLAY, loaded?.mode)
     assertEquals(1, loaded?.moves?.size)
   }
+
+  @Test
+  fun `haptic feedback preference defaults enabled and persists disabled state`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = com.example.chess.storage.AppPreferences(context)
+    org.junit.Assert.assertTrue(prefs.isHapticsEnabled())
+
+    prefs.setHapticsEnabled(false)
+    org.junit.Assert.assertFalse(com.example.chess.storage.AppPreferences(context).isHapticsEnabled())
+
+    prefs.setHapticsEnabled(true)
+    org.junit.Assert.assertTrue(com.example.chess.storage.AppPreferences(context).isHapticsEnabled())
+
+    val dummyView = android.view.View(context)
+    val player = com.example.chess.ui.haptics.ChessHapticPlayer(context, dummyView)
+    player.play(com.example.chess.ui.haptics.ChessHaptic.CAPTURE, enabled = false)
+    player.play(com.example.chess.ui.haptics.ChessHaptic.CHECKMATE, enabled = true)
+  }
+
+  @Test
+  fun `rating scale and bot base elo preferences default and persist across instances`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = com.example.chess.storage.AppPreferences(context)
+    assertEquals(com.example.chess.model.RatingScale.CHESS_COM, prefs.getRatingScale())
+    assertEquals(1200, prefs.getSelectedBotBaseElo())
+
+    prefs.setRatingScale(com.example.chess.model.RatingScale.LICHESS)
+    prefs.setSelectedBotBaseElo(1500)
+
+    val reloaded = com.example.chess.storage.AppPreferences(context)
+    assertEquals(com.example.chess.model.RatingScale.LICHESS, reloaded.getRatingScale())
+    assertEquals(1500, reloaded.getSelectedBotBaseElo())
+  }
 }

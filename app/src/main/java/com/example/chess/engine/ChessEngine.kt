@@ -1,5 +1,7 @@
 package com.example.chess.engine
 
+import com.example.chess.model.BotDifficulty
+import com.example.chess.model.BotDifficultyCatalog
 import com.example.chess.model.DifficultyPreset
 
 /**
@@ -15,8 +17,13 @@ interface ChessEngine {
 
   suspend fun chooseBotMove(
     fen: String,
-    preset: DifficultyPreset,
+    level: BotDifficulty,
   ): EngineSearchResult
+
+  suspend fun chooseBotMove(
+    fen: String,
+    preset: DifficultyPreset,
+  ): EngineSearchResult = chooseBotMove(fen, BotDifficultyCatalog.forPreset(preset))
 
   suspend fun evaluatePosition(
     fen: String,

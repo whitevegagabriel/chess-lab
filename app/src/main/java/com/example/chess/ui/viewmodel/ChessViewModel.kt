@@ -6,20 +6,27 @@ import androidx.lifecycle.viewModelScope
 import com.example.chess.engine.BlunderAnalyzer
 import com.example.chess.engine.ChessEngine
 import com.example.chess.engine.ChessHelpers
+import com.example.chess.engine.EngineSearchResult
+import com.example.chess.engine.LivePositionEvalTracker
 import com.example.chess.engine.PgnParseResult
 import com.example.chess.engine.PgnParser
 import com.example.chess.engine.PureKotlinChessEngine
+import com.example.chess.model.BotDifficulty
+import com.example.chess.model.BotDifficultyCatalog
 import com.example.chess.model.DifficultyPreset
 import com.example.chess.model.GameMode
 import com.example.chess.model.MoveQuality
 import com.example.chess.model.MoveRecord
+import com.example.chess.model.RatingScale
 import com.example.chess.model.SavedGame
 import com.example.chess.model.SideChoice
 import com.example.chess.model.TimeControl
+import com.example.chess.storage.AppPreferences
 import com.example.chess.storage.GameRepository
 import com.example.chess.ui.components.BoardArrow
 import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
+import com.example.chess.ui.haptics.ChessHaptic
 import com.example.chess.ui.screens.AnalysisUiState
 import com.example.chess.ui.screens.GameUiState
 import com.example.chess.ui.screens.PendingPromotion
@@ -27,12 +34,18 @@ import com.example.ui.theme.ArrowBestGreen
 import com.example.ui.theme.ArrowBlunderRed
 import com.example.ui.theme.ArrowRefutationAmber
 import com.github.bhlangonijr.chesslib.Board
+import com.github.bhlangonijr.chesslib.Piece
+import com.github.bhlangonijr.chesslib.PieceType as LibPieceType
 import com.github.bhlangonijr.chesslib.Side
 import com.github.bhlangonijr.chesslib.move.Move
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -42,7 +55,7 @@ import kotlin.random.Random
 
 data class HomeSetupState(
   val selectedMode: GameMode = GameMode.VS_BOT,
-  val selectedDifficulty: DifficultyPreset = DifficultyPreset.CASUAL,
+  val selectedBotLevel: BotDifficulty = BotDifficultyCatalog.defaultLevel,
   val selectedSide: SideChoice = SideChoice.WHITE,
   val selectedTimeControl: TimeControl = TimeControl.UNTIMED,
   val savedGames: List<SavedGame> = emptyList(),
@@ -52,8 +65,13 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   private val engine: ChessEngine = PureKotlinChessEngine()
   private val analyzer = BlunderAnalyzer(engine)
   private val repository = GameRepository(application.applicationContext)
+  private val appPreferences = AppPreferences(application.applicationContext)
 
-  private val _homeState = MutableStateFlow(HomeSetupState())
+  private val _homeState = MutableStateFlow(
+    HomeSetupState(
+      selectedBotLevel = BotDifficultyCatalog.byBaseRating(appPreferences.getSelectedBotBaseElo()),
+    ),
+  )
   val homeState: StateFlow<HomeSetupState> = _homeState.asStateFlow()
 
   private val _gameState = MutableStateFlow(GameUiState())
@@ -62,16 +80,72 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   private val _analysisState = MutableStateFlow(AnalysisUiState())
   val analysisState: StateFlow<AnalysisUiState> = _analysisState.asStateFlow()
 
+  private val _hapticsEnabled = MutableStateFlow(appPreferences.isHapticsEnabled())
+  val hapticsEnabled: StateFlow<Boolean> = _hapticsEnabled.asStateFlow()
+
+  private val _ratingScale = MutableStateFlow(appPreferences.getRatingScale())
+  val ratingScale: StateFlow<RatingScale> = _ratingScale.asStateFlow()
+
+  private val _hapticEvents = MutableSharedFlow<ChessHaptic>(extraBufferCapacity = 16)
+  val hapticEvents: SharedFlow<ChessHaptic> = _hapticEvents.asSharedFlow()
+
+  private val liveEvalTracker = LivePositionEvalTracker()
   private var liveBoard = Board()
   private var moveRecords = mutableListOf<MoveRecord>()
   private var botJob: Job? = null
   private var clockJob: Job? = null
+  private var liveAnalysisJob: Job? = null
+  private var postGameAnalysisJob: Job? = null
+  private var pendingSaveJob: Job? = null
+  private var liveAnalysisAbandonedGameId: String? = null
+  private var activeAnalysisSavedGame: SavedGame? = null
   private var analysisJob: Job? = null
   private var branchEvalJob: Job? = null
   private var gameSavedId: String? = null
 
   init {
     refreshSavedGames()
+  }
+
+  fun setHapticsEnabled(enabled: Boolean) {
+    appPreferences.setHapticsEnabled(enabled)
+    _hapticsEnabled.value = enabled
+    if (enabled) {
+      _hapticEvents.tryEmit(ChessHaptic.CAPTURE)
+    }
+  }
+
+  fun setRatingScale(scale: RatingScale) {
+    appPreferences.setRatingScale(scale)
+    _ratingScale.value = scale
+    emitHaptic(ChessHaptic.STEP)
+  }
+
+  private fun emitHaptic(type: ChessHaptic) {
+    if (_hapticsEnabled.value) {
+      _hapticEvents.tryEmit(type)
+    }
+  }
+
+  private fun hapticForSan(san: String): ChessHaptic = when {
+    san.endsWith("#") -> ChessHaptic.CHECKMATE
+    san.endsWith("+") -> ChessHaptic.CHECK
+    san.startsWith("O-O") -> ChessHaptic.CASTLE
+    san.contains("x") -> ChessHaptic.CAPTURE
+    else -> ChessHaptic.MOVE
+  }
+
+  private fun hapticForBoardMove(
+    san: String,
+    isCapture: Boolean,
+    boardAfter: Board,
+  ): ChessHaptic = when {
+    boardAfter.isMated -> ChessHaptic.CHECKMATE
+    boardAfter.isStaleMate || boardAfter.isInsufficientMaterial || boardAfter.isDraw -> ChessHaptic.GAME_END
+    boardAfter.isKingAttacked -> ChessHaptic.CHECK
+    san.startsWith("O-O") -> ChessHaptic.CASTLE
+    isCapture -> ChessHaptic.CAPTURE
+    else -> ChessHaptic.MOVE
   }
 
   fun refreshSavedGames() {
@@ -85,8 +159,17 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     _homeState.update { it.copy(selectedMode = mode) }
   }
 
+  fun selectBotLevel(baseRating: Int) {
+    val level = BotDifficultyCatalog.byBaseRating(baseRating)
+    if (level.baseRating != _homeState.value.selectedBotLevel.baseRating) {
+      appPreferences.setSelectedBotBaseElo(level.baseRating)
+      emitHaptic(ChessHaptic.STEP)
+      _homeState.update { it.copy(selectedBotLevel = level) }
+    }
+  }
+
   fun selectDifficulty(preset: DifficultyPreset) {
-    _homeState.update { it.copy(selectedDifficulty = preset) }
+    selectBotLevel(preset.baseRating)
   }
 
   fun selectSide(side: SideChoice) {
@@ -119,6 +202,9 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   fun startNewGame() {
     botJob?.cancel()
     clockJob?.cancel()
+    liveAnalysisJob?.cancel()
+    postGameAnalysisJob?.cancel()
+    liveAnalysisAbandonedGameId = null
     gameSavedId = null
 
     val setup = _homeState.value
@@ -136,11 +222,13 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     moveRecords = mutableListOf()
     val initialMs = setup.selectedTimeControl.initialSeconds * 1000L
     val newId = UUID.randomUUID().toString().take(8)
+    liveEvalTracker.reset(newId, liveBoard.fen)
 
     _gameState.value = GameUiState(
       gameId = newId,
       mode = setup.selectedMode,
-      botDifficulty = setup.selectedDifficulty,
+      botLevel = setup.selectedBotLevel,
+      botDifficulty = setup.selectedBotLevel.nearestPreset,
       playerSide = resolvedPlayerSide,
       timeControl = setup.selectedTimeControl,
       flipped = setup.selectedMode == GameMode.VS_BOT && resolvedPlayerSide == PieceColor.BLACK,
@@ -156,6 +244,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
     if (setup.selectedMode == GameMode.VS_BOT && resolvedPlayerSide == PieceColor.BLACK) {
       triggerBotMove()
+    } else {
+      scheduleLiveAnalysisWorker()
     }
   }
 
@@ -176,6 +266,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
           val remaining = (current.whiteTimeRemainingMs - delta).coerceAtLeast(0L)
           _gameState.update { it.copy(whiteTimeRemainingMs = remaining) }
           if (remaining == 0L) {
+            emitHaptic(ChessHaptic.GAME_END)
             finishGame(result = "0-1", reason = "White ran out of time")
             break
           }
@@ -183,6 +274,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
           val remaining = (current.blackTimeRemainingMs - delta).coerceAtLeast(0L)
           _gameState.update { it.copy(blackTimeRemainingMs = remaining) }
           if (remaining == 0L) {
+            emitHaptic(ChessHaptic.GAME_END)
             finishGame(result = "1-0", reason = "Black ran out of time")
             break
           }
@@ -216,6 +308,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         .filter { it.from == fromSq }
         .map { ChessHelpers.squareToIndex(it.to) }
         .toSet()
+      if (targets.isNotEmpty()) emitHaptic(ChessHaptic.PICKUP)
       _gameState.update { it.copy(selectedSquare = sq, legalTargets = targets) }
     } else {
       _gameState.update { it.copy(selectedSquare = null, legalTargets = emptySet()) }
@@ -267,9 +360,14 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     val isWhiteMove = liveBoard.sideToMove == Side.WHITE
     val san = ChessHelpers.computeSan(liveBoard, move)
     val uci = ChessHelpers.moveToUci(move)
+    val movedPiece = liveBoard.getPiece(move.from)
+    val isCapture = liveBoard.getPiece(move.to) != Piece.NONE ||
+      (movedPiece.pieceType == LibPieceType.PAWN && move.from.file != move.to.file)
 
     if (!liveBoard.doMove(move, true)) return
     val fenAfter = liveBoard.fen
+
+    emitHaptic(hapticForBoardMove(san, isCapture, liveBoard))
 
     moveRecords.add(
       MoveRecord(
@@ -292,18 +390,21 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     val state = _gameState.value
     if (state.mode == GameMode.VS_BOT && state.isWhiteTurn != (state.playerSide == PieceColor.WHITE)) {
       triggerBotMove()
+    } else {
+      scheduleLiveAnalysisWorker()
     }
   }
 
   private fun triggerBotMove() {
     botJob?.cancel()
+    liveAnalysisJob?.cancel()
     val fen = liveBoard.fen
-    val preset = _gameState.value.botDifficulty
+    val level = _gameState.value.botLevel
     _gameState.update { it.copy(isBotThinking = true) }
 
     botJob = viewModelScope.launch {
       val start = System.currentTimeMillis()
-      val result = engine.chooseBotMove(fen, preset)
+      val result = engine.chooseBotMove(fen, level)
       val elapsed = System.currentTimeMillis() - start
       if (elapsed < 180L) delay(180L - elapsed)
 
@@ -380,6 +481,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     val pops = if (state.mode == GameMode.VS_BOT) 2 else 1
     if (moveRecords.size < pops) return
 
+    liveAnalysisJob?.cancel()
+
     repeat(pops) {
       if (moveRecords.isNotEmpty()) {
         moveRecords.removeAt(moveRecords.lastIndex)
@@ -396,15 +499,69 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       lastTo = ChessHelpers.squareToIndex(m.to)
     }
     liveBoard = rebuilt
+    liveEvalTracker.onUndo(moveRecords)
+    if (liveAnalysisAbandonedGameId == state.gameId) {
+      liveAnalysisAbandonedGameId = null
+    }
+    emitHaptic(ChessHaptic.STEP)
     syncBoardToGameState(lastFrom, lastTo)
+    scheduleLiveAnalysisWorker()
+  }
+
+  private fun scheduleLiveAnalysisWorker() {
+    val gameId = _gameState.value.gameId
+    if (gameId.isEmpty() || _gameState.value.isGameOver || _gameState.value.isBotThinking) return
+    if (liveAnalysisAbandonedGameId == gameId) return
+    if (liveAnalysisJob?.isActive == true && liveEvalTracker.currentGameId() == gameId) return
+
+    liveAnalysisJob = viewModelScope.launch {
+      // Brief settle delay so board animations and frame rendering finish cleanly on slower devices
+      delay(140L)
+      while (isActive) {
+        val currentGame = _gameState.value
+        if (currentGame.gameId != gameId || currentGame.isGameOver || currentGame.isBotThinking) break
+        val generation = liveEvalTracker.currentGeneration()
+        val movesSnapshot = moveRecords.toList()
+        val nextFen = liveEvalTracker.nextPendingFen(movesSnapshot) ?: break
+
+        val result = try {
+          BlunderAnalyzer.evaluatePositionWithRetry(
+            engine = engine,
+            fen = nextFen,
+            depth = BlunderAnalyzer.ANALYSIS_DEPTH,
+            timeLimitMs = BlunderAnalyzer.ANALYSIS_TIME_LIMIT_MS,
+            maxRetries = BlunderAnalyzer.MAX_STEP_RETRIES,
+          )
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (_: Throwable) {
+          // Step failed beyond retry limit: abandon background analysis cleanly so the user can manually invoke Analyze later
+          liveAnalysisAbandonedGameId = gameId
+          break
+        }
+        if (!isActive || _gameState.value.gameId != gameId) break
+
+        liveEvalTracker.recordIfValid(
+          gameId = gameId,
+          fen = nextFen,
+          result = result,
+          expectedGeneration = generation,
+          activeMoves = moveRecords,
+        )
+        // Yield briefly between positions to keep UI and touch input responsive on slow devices
+        delay(25L)
+      }
+    }
   }
 
   fun flipBoard() {
+    emitHaptic(ChessHaptic.STEP)
     _gameState.update { it.copy(flipped = !it.flipped) }
   }
 
   fun selectGameInspectPly(ply: Int) {
     val state = _gameState.value
+    emitHaptic(ChessHaptic.STEP)
     if (ply >= state.moves.size) {
       syncBoardToGameState(
         lastFrom = state.moves.lastOrNull()?.let { ChessHelpers.uciSquareToIndex(it.uci.substring(0, 2)) },
@@ -436,6 +593,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     val state = _gameState.value
     if (state.isGameOver || state.moves.isEmpty()) return
     botJob?.cancel()
+    emitHaptic(ChessHaptic.GAME_END)
 
     val result = if (state.mode == GameMode.VS_BOT) {
       if (state.playerSide == PieceColor.WHITE) "0-1" else "1-0"
@@ -448,6 +606,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   private fun finishGame(result: String, reason: String) {
     clockJob?.cancel()
     botJob?.cancel()
+    liveAnalysisJob?.cancel()
+    postGameAnalysisJob?.cancel()
 
     _gameState.update {
       it.copy(
@@ -463,15 +623,16 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     val state = _gameState.value
     if (state.moves.isEmpty()) return
 
+    val scale = _ratingScale.value
     val whiteName = when {
       state.mode == GameMode.LOCAL_PASS_AND_PLAY -> "White (Local)"
       state.playerSide == PieceColor.WHITE -> "You"
-      else -> "${state.botDifficulty.title} Bot"
+      else -> "KnightLab (${scale.formatRating(state.botLevel.baseRating)} ${scale.shortLabel})"
     }
     val blackName = when {
       state.mode == GameMode.LOCAL_PASS_AND_PLAY -> "Black (Local)"
       state.playerSide == PieceColor.BLACK -> "You"
-      else -> "${state.botDifficulty.title} Bot"
+      else -> "KnightLab (${scale.formatRating(state.botLevel.baseRating)} ${scale.shortLabel})"
     }
 
     val pgn = ChessHelpers.buildPgn(
@@ -485,7 +646,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       id = state.gameId,
       createdAtMillis = System.currentTimeMillis(),
       mode = state.mode,
-      botStrength = if (state.mode == GameMode.VS_BOT) state.botDifficulty else null,
+      botStrength = if (state.mode == GameMode.VS_BOT) state.botLevel.nearestPreset else null,
+      botElo = if (state.mode == GameMode.VS_BOT) state.botLevel.baseRating else null,
       playerSideName = state.playerSide.name,
       timeControl = state.timeControl,
       result = result,
@@ -496,26 +658,63 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     )
     gameSavedId = saved.id
 
-    viewModelScope.launch {
+    val saveJob = viewModelScope.launch {
       repository.saveGame(saved)
       refreshSavedGames()
+    }
+    pendingSaveJob = saveJob
+
+    if (liveAnalysisAbandonedGameId != saved.id) {
+      val finishGeneration = liveEvalTracker.currentGeneration()
+      val precomputed = liveEvalTracker.snapshotForGame(saved.id)
+      postGameAnalysisJob = viewModelScope.launch {
+        saveJob.join()
+        try {
+          val results = analyzer.analyzeGame(
+            moves = saved.moves,
+            precomputedEvals = precomputed,
+            onPositionEvaluated = { fen, evalRes ->
+              liveEvalTracker.recordIfValid(
+                gameId = saved.id,
+                fen = fen,
+                result = evalRes,
+                expectedGeneration = finishGeneration,
+                activeMoves = saved.moves,
+              )
+            },
+          )
+          repository.updateAnalysis(saved.id, results)
+          refreshSavedGames()
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (_: Throwable) {
+          liveAnalysisAbandonedGameId = saved.id
+        }
+      }
     }
   }
 
   fun openAnalysisFromCurrentGame() {
+    liveAnalysisJob?.cancel()
+    postGameAnalysisJob?.cancel()
+
     val state = _gameState.value
     val existing = _homeState.value.savedGames.firstOrNull { it.id == state.gameId }
     if (existing != null) {
-      openAnalysisForSavedGame(existing)
+      openAnalysisForSavedGame(
+        game = existing,
+        precomputedEvals = liveEvalTracker.snapshotForGame(state.gameId),
+      )
       return
     }
     val whiteName = if (state.mode == GameMode.LOCAL_PASS_AND_PLAY) "White (Local)" else "Player"
-    val blackName = if (state.mode == GameMode.LOCAL_PASS_AND_PLAY) "Black (Local)" else state.botDifficulty.title
+    val blackName = if (state.mode == GameMode.LOCAL_PASS_AND_PLAY) "Black (Local)" else state.botLevel.tierTitle
     val saved = SavedGame(
       id = state.gameId,
       createdAtMillis = System.currentTimeMillis(),
       mode = state.mode,
-      botStrength = if (state.mode == GameMode.VS_BOT) state.botDifficulty else null,
+      botStrength = if (state.mode == GameMode.VS_BOT) state.botLevel.nearestPreset else null,
+      botElo = if (state.mode == GameMode.VS_BOT) state.botLevel.baseRating else null,
       playerSideName = state.playerSide.name,
       timeControl = state.timeControl,
       result = state.result,
@@ -524,17 +723,35 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       moves = state.moves,
       analysis = null,
     )
-    openAnalysisForSavedGame(saved)
+    openAnalysisForSavedGame(
+      game = saved,
+      precomputedEvals = liveEvalTracker.snapshotForGame(state.gameId),
+      ensureSavedFirst = pendingSaveJob,
+    )
   }
 
-  fun openAnalysisForSavedGame(game: SavedGame) {
+  fun openAnalysisForSavedGame(
+    game: SavedGame,
+    precomputedEvals: Map<String, EngineSearchResult> = emptyMap(),
+    ensureSavedFirst: Job? = null,
+  ) {
     analysisJob?.cancel()
     branchEvalJob?.cancel()
+    activeAnalysisSavedGame = game
 
+    val baseElo = game.resolvedBotBaseElo
+    val scale = _ratingScale.value
     val title = when (game.mode) {
       GameMode.LOCAL_PASS_AND_PLAY -> "Pass & Play Review"
       GameMode.IMPORTED_PGN -> "${game.whiteName ?: "White"} vs ${game.blackName ?: "Black"}"
-      GameMode.VS_BOT -> "vs ${game.botStrength?.title ?: "Bot"} (${game.botStrength?.eloLabel ?: ""})"
+      GameMode.VS_BOT -> {
+        val lvl = baseElo?.let { BotDifficultyCatalog.byBaseRating(it) }
+        if (lvl != null) {
+          "vs ${lvl.tierTitle} (${scale.formatRating(lvl.baseRating)} ${scale.shortLabel})"
+        } else {
+          "vs Bot"
+        }
+      }
     }
 
     val cached = game.analysis
@@ -551,11 +768,13 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       gameId = game.id,
       mode = game.mode,
       playerSide = game.playerSide,
+      botBaseElo = baseElo,
       title = title,
       resultSummary = "${game.result} • ${game.resultReason}",
       moves = game.moves,
       analyzedMoves = cached ?: emptyList(),
       isAnalyzing = cached == null && game.moves.isNotEmpty(),
+      analysisError = null,
       progressCompleted = 0,
       progressTotal = (game.moves.size + 1).coerceAtLeast(1),
       selectedPly = initialPly,
@@ -565,43 +784,99 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     recomputeAnalysisBoard()
 
     if (cached == null && game.moves.isNotEmpty()) {
+      val evalGen = liveEvalTracker.currentGeneration()
       analysisJob = viewModelScope.launch {
-        val results = analyzer.analyzeGame(game.moves) { completed, total ->
-          _analysisState.update {
-            it.copy(progressCompleted = completed, progressTotal = total)
+        try {
+          ensureSavedFirst?.join()
+          val diskGame = repository.loadGame(game.id)
+          val diskCached = diskGame?.analysis
+          val results = if (diskCached != null) {
+            diskCached
+          } else {
+            if (diskGame == null) {
+              repository.saveGame(game)
+            }
+            val evaluated = analyzer.analyzeGame(
+              moves = game.moves,
+              precomputedEvals = precomputedEvals,
+              onPositionEvaluated = { fen, evalRes ->
+                liveEvalTracker.recordIfValid(
+                  gameId = game.id,
+                  fen = fen,
+                  result = evalRes,
+                  expectedGeneration = evalGen,
+                  activeMoves = game.moves,
+                )
+              },
+            ) { completed, total ->
+              _analysisState.update {
+                it.copy(progressCompleted = completed, progressTotal = total)
+              }
+            }
+            repository.updateAnalysis(game.id, evaluated)
+            refreshSavedGames()
+            evaluated
+          }
+
+          val firstBlunderPly = results.firstOrNull {
+            game.isHighlightedMove(it) &&
+              (it.quality == MoveQuality.BLUNDER || it.quality == MoveQuality.MISTAKE)
+          }?.ply
+
+          _analysisState.update { cur ->
+            val nextPly = if (cur.selectedPly == cur.moves.size && firstBlunderPly != null) {
+              firstBlunderPly
+            } else cur.selectedPly
+            cur.copy(
+              analyzedMoves = results,
+              isAnalyzing = false,
+              analysisError = null,
+              selectedPly = nextPly,
+              refutationStep = 0,
+            )
+          }
+          recomputeAnalysisBoard()
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (_: Throwable) {
+          _analysisState.update { cur ->
+            cur.copy(
+              isAnalyzing = false,
+              analysisError = "Analysis interrupted. Tap retry to run again.",
+            )
           }
         }
-        repository.updateAnalysis(game.id, results)
-        refreshSavedGames()
-
-        val firstBlunderPly = results.firstOrNull {
-          game.isHighlightedMove(it) &&
-            (it.quality == MoveQuality.BLUNDER || it.quality == MoveQuality.MISTAKE)
-        }?.ply
-
-        _analysisState.update { cur ->
-          val nextPly = if (cur.selectedPly == cur.moves.size && firstBlunderPly != null) {
-            firstBlunderPly
-          } else cur.selectedPly
-          cur.copy(
-            analyzedMoves = results,
-            isAnalyzing = false,
-            selectedPly = nextPly,
-            refutationStep = 0,
-          )
-        }
-        recomputeAnalysisBoard()
       }
     }
   }
 
+  fun retryAnalysis() {
+    val state = _analysisState.value
+    if (state.isAnalyzing) return
+    val targetGame = _homeState.value.savedGames.firstOrNull { it.id == state.gameId }
+      ?: activeAnalysisSavedGame
+      ?: return
+    openAnalysisForSavedGame(
+      game = targetGame,
+      precomputedEvals = liveEvalTracker.snapshotForGame(targetGame.id),
+    )
+  }
+
   fun flipAnalysisBoard() {
+    emitHaptic(ChessHaptic.STEP)
     _analysisState.update { it.copy(flipped = !it.flipped) }
   }
 
   fun selectAnalysisPly(ply: Int) {
+    selectAnalysisPlyInternal(ply, emitStep = true)
+  }
+
+  private fun selectAnalysisPlyInternal(ply: Int, emitStep: Boolean) {
     branchEvalJob?.cancel()
     val clamped = ply.coerceIn(0, _analysisState.value.moves.size)
+    if (emitStep && (clamped != _analysisState.value.selectedPly || _analysisState.value.isExploring)) {
+      emitHaptic(ChessHaptic.STEP)
+    }
     _analysisState.update {
       it.copy(
         selectedPly = clamped,
@@ -641,17 +916,30 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     val state = _analysisState.value
     if (state.isExploring) {
       if (state.explorationPly < state.explorationMoves.size) {
-        selectExplorationPly(state.explorationPly + 1)
+        val nextIdx = state.explorationPly + 1
+        val nextMove = state.explorationMoves.getOrNull(nextIdx - 1)
+        selectExplorationPlyInternal(nextIdx, emitStep = false)
+        emitHaptic(nextMove?.let { hapticForSan(it.san) } ?: ChessHaptic.STEP)
       }
-    } else {
-      selectAnalysisPly((state.selectedPly + 1).coerceAtMost(state.moves.size))
+    } else if (state.selectedPly < state.moves.size) {
+      val nextPly = state.selectedPly + 1
+      val nextMove = state.moves.getOrNull(nextPly - 1)
+      selectAnalysisPlyInternal(nextPly, emitStep = false)
+      emitHaptic(nextMove?.let { hapticForSan(it.san) } ?: ChessHaptic.STEP)
     }
   }
 
   fun selectExplorationPly(ply: Int) {
+    selectExplorationPlyInternal(ply, emitStep = true)
+  }
+
+  private fun selectExplorationPlyInternal(ply: Int, emitStep: Boolean) {
     val state = _analysisState.value
     if (!state.isExploring) return
     val clamped = ply.coerceIn(0, state.explorationMoves.size)
+    if (emitStep && clamped != state.explorationPly) {
+      emitHaptic(ChessHaptic.STEP)
+    }
     _analysisState.update {
       it.copy(
         explorationPly = clamped,
@@ -668,6 +956,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     val state = _analysisState.value
     if (!state.isExploring) return
     branchEvalJob?.cancel()
+    emitHaptic(ChessHaptic.STEP)
     _analysisState.update {
       it.copy(
         selectedPly = state.branchBasePly,
@@ -724,6 +1013,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     val analyzed = state.analyzedMoves.firstOrNull { it.ply == state.selectedPly } ?: return
     val maxSteps = analyzed.refutationPvUci.size
     if (state.refutationStep < maxSteps) {
+      val stepSan = analyzed.refutationPvSan.getOrNull(state.refutationStep)
+      emitHaptic(stepSan?.let { hapticForSan(it) } ?: ChessHaptic.MOVE)
       _analysisState.update {
         it.copy(
           refutationStep = it.refutationStep + 1,
@@ -736,6 +1027,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun resetRefutation() {
+    emitHaptic(ChessHaptic.STEP)
     _analysisState.update {
       it.copy(refutationStep = 0, selectedSquare = null, legalTargets = emptySet())
     }
@@ -765,11 +1057,12 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
     val sq = ChessHelpers.indexToSquare(squareIndex)
     val piece = board.getPiece(sq)
-    if (piece != com.github.bhlangonijr.chesslib.Piece.NONE && piece.pieceSide == board.sideToMove) {
+    if (piece != Piece.NONE && piece.pieceSide == board.sideToMove) {
       val targets = board.legalMoves()
         .filter { it.from == sq }
         .map { ChessHelpers.squareToIndex(it.to) }
         .toSet()
+      if (targets.isNotEmpty()) emitHaptic(ChessHaptic.PICKUP)
       _analysisState.update {
         it.copy(
           selectedSquare = if (targets.isNotEmpty()) squareIndex else null,
@@ -835,7 +1128,12 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     val isWhiteMove = board.sideToMove == Side.WHITE
     val san = ChessHelpers.computeSan(board, move)
     val uci = ChessHelpers.moveToUci(move)
+    val movedPiece = board.getPiece(move.from)
+    val isCapture = board.getPiece(move.to) != Piece.NONE ||
+      (movedPiece.pieceType == LibPieceType.PAWN && move.from.file != move.to.file)
     if (!board.doMove(move, true)) return
+
+    emitHaptic(hapticForBoardMove(san, isCapture, board))
 
     val basePly = if (state.isExploring) state.branchBasePly else state.selectedPly
     val baseRef = if (state.isExploring) state.branchBaseRefutationStep else state.refutationStep

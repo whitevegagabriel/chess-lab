@@ -1,15 +1,5 @@
 <resources>
     <string name="app_name">KnightLab</string>
-    <string name="home_subtitle">Offline Chess &amp; Blunder Lab</string>
-    <string name="new_game">New Game</string>
-    <string name="play_vs_bot">Play vs Bot</string>
-    <string name="play_local_friend">Pass &amp; Play</string>
-    <string name="bot_strength">Bot Strength</string>
-    <string name="choose_side">Side</string>
-    <string name="time_control">Time Control</string>
-    <string name="saved_games">Saved Games</string>
-    <string name="no_saved_games">No completed games yet</string>
-    <string name="no_saved_games_hint">Play against the bot or a friend locally to unlock post-game blunder review.</string>
     <string name="takeback">Takeback</string>
     <string name="flip_board">Flip</string>
     <string name="resign">Resign</string>

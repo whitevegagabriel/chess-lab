@@ -11,31 +11,134 @@ import com.github.bhlangonijr.chesslib.PieceType
 import com.github.bhlangonijr.chesslib.Side
 import com.github.bhlangonijr.chesslib.Square
 import com.github.bhlangonijr.chesslib.move.Move
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.abs
+
+class LivePositionEvalTracker {
+  private var activeGameId: String = ""
+  private var generation: Long = 0L
+  private var startFen: String = Board().fen
+  private val evalsByFen = LinkedHashMap<String, EngineSearchResult>()
+
+  fun reset(gameId: String, initialFen: String): Long {
+    activeGameId = gameId
+    generation++
+    startFen = initialFen
+    evalsByFen.clear()
+    return generation
+  }
+
+  fun currentGameId(): String = activeGameId
+
+  fun currentGeneration(): Long = generation
+
+  fun onUndo(remainingMoves: List<MoveRecord>): Long {
+    generation++
+    val activeFens = HashSet<String>(remainingMoves.size + 1).apply {
+      add(startFen)
+      for (m in remainingMoves) {
+        add(m.fenAfter)
+      }
+    }
+    evalsByFen.keys.retainAll(activeFens)
+    return generation
+  }
+
+  fun nextPendingFen(activeMoves: List<MoveRecord>): String? {
+    if (startFen !in evalsByFen) return startFen
+    for (m in activeMoves) {
+      if (m.fenAfter !in evalsByFen) return m.fenAfter
+    }
+    return null
+  }
+
+  fun recordIfValid(
+    gameId: String,
+    fen: String,
+    result: EngineSearchResult,
+    expectedGeneration: Long,
+    activeMoves: List<MoveRecord>,
+  ): Boolean {
+    if (gameId != activeGameId || expectedGeneration != generation) return false
+    val stillActive = fen == startFen || activeMoves.any { it.fenAfter == fen }
+    if (!stillActive) return false
+    evalsByFen[fen] = result
+    return true
+  }
+
+  fun snapshotForGame(gameId: String): Map<String, EngineSearchResult> =
+    if (gameId == activeGameId) evalsByFen.toMap() else emptyMap()
+}
 
 class BlunderAnalyzer(
   private val engine: ChessEngine,
 ) {
 
+  companion object {
+    const val ANALYSIS_DEPTH = 3
+    const val ANALYSIS_TIME_LIMIT_MS = 320L
+    const val MAX_STEP_RETRIES = 2
+
+    suspend fun evaluatePositionWithRetry(
+      engine: ChessEngine,
+      fen: String,
+      depth: Int = ANALYSIS_DEPTH,
+      timeLimitMs: Long = ANALYSIS_TIME_LIMIT_MS,
+      maxRetries: Int = MAX_STEP_RETRIES,
+    ): EngineSearchResult {
+      var lastError: Throwable? = null
+      for (attempt in 0..maxRetries) {
+        try {
+          return engine.evaluatePosition(fen, depth = depth, timeLimitMs = timeLimitMs)
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (t: Throwable) {
+          lastError = t
+          if (attempt < maxRetries) {
+            delay(40L * (attempt + 1))
+          }
+        }
+      }
+      throw lastError ?: IllegalStateException("Analysis step failed")
+    }
+  }
+
   suspend fun analyzeGame(
     moves: List<MoveRecord>,
+    precomputedEvals: Map<String, EngineSearchResult> = emptyMap(),
+    onPositionEvaluated: (fen: String, result: EngineSearchResult) -> Unit = { _, _ -> },
     onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
   ): List<AnalyzedMove> = withContext(Dispatchers.Default) {
     if (moves.isEmpty()) return@withContext emptyList()
 
     val totalPositions = moves.size + 1
     val resultsByFen = ArrayList<EngineSearchResult>(totalPositions)
+    val evalMemo = HashMap<String, EngineSearchResult>(precomputedEvals)
+
+    suspend fun evalFen(fen: String): EngineSearchResult {
+      evalMemo[fen]?.let { return it }
+      val res = evaluatePositionWithRetry(
+        engine = engine,
+        fen = fen,
+        depth = ANALYSIS_DEPTH,
+        timeLimitMs = ANALYSIS_TIME_LIMIT_MS,
+        maxRetries = MAX_STEP_RETRIES,
+      )
+      evalMemo[fen] = res
+      onPositionEvaluated(fen, res)
+      return res
+    }
 
     // Evaluate starting position (fenBefore of move 0) + every fenAfter
-    resultsByFen.add(engine.evaluatePosition(moves.first().fenBefore, depth = 3, timeLimitMs = 320L))
+    resultsByFen.add(evalFen(moves.first().fenBefore))
     onProgress(1, totalPositions)
 
     for (i in moves.indices) {
-      val res = engine.evaluatePosition(moves[i].fenAfter, depth = 3, timeLimitMs = 320L)
-      resultsByFen.add(res)
+      resultsByFen.add(evalFen(moves[i].fenAfter))
       onProgress(i + 2, totalPositions)
     }
 
@@ -77,9 +180,9 @@ class BlunderAnalyzer(
           cpLoss = cpLoss,
         )
       } else if (quality == MoveQuality.BEST) {
-        null to "${move.san} is the engine's top choice."
+        null to "Best move."
       } else {
-        null to "${move.san} is a solid move."
+        null to "Good move."
       }
 
       AnalyzedMove(
@@ -136,8 +239,6 @@ class BlunderAnalyzer(
   ): Pair<BlunderCategory, String> {
     val moverSide = if (move.isWhiteMove) Side.WHITE else Side.BLACK
     val oppSide = moverSide.flip()
-    val moverPrefix = if (move.isWhiteMove) "" else "..."
-    val oppPrefix = if (move.isWhiteMove) "..." else ""
     val oppName = if (move.isWhiteMove) "Black" else "White"
 
     val boardAfter = Board().apply { loadFromFen(move.fenAfter) }
@@ -150,7 +251,7 @@ class BlunderAnalyzer(
       ((move.isWhiteMove && afterSearch.scoreWhiteCp < -5000) ||
         (!move.isWhiteMove && afterSearch.scoreWhiteCp > 5000))
     if (mateAgainstMover) {
-      val lead = oppFirstSan?.let { " starting with $oppPrefix$it" } ?: ""
+      val lead = oppFirstSan?.let { " starting with $it" } ?: ""
       return BlunderCategory.MATE_OR_KING_SAFETY to
         "Weakens your king safety and allows a forced checkmate sequence$lead."
     }
@@ -168,7 +269,7 @@ class BlunderAnalyzer(
       }
     }
     if (pvEndsInMate || checksAgainstMover >= 2) {
-      val lead = oppFirstSan?.let { " starting with $oppPrefix$it" } ?: ""
+      val lead = oppFirstSan?.let { " starting with $it" } ?: ""
       return BlunderCategory.MATE_OR_KING_SAFETY to
         "Exposes your King to a dangerous attack$lead."
     }
@@ -187,11 +288,11 @@ class BlunderAnalyzer(
 
           if (defendersAfterCapture == 0L && capVal >= 100) {
             return BlunderCategory.HUNG_PIECE to
-              "Leaves your $capturedName on $sqName undefended—$oppName captures it immediately with $oppPrefix$oppFirstSan."
+              "Leaves your $capturedName on $sqName undefended—$oppName captures it immediately with $oppFirstSan."
           }
           if (capVal > attVal + 100) {
             return BlunderCategory.HUNG_PIECE to
-              "Drops your $capturedName on $sqName to a lesser piece—$oppName wins material immediately with $oppPrefix$oppFirstSan."
+              "Drops your $capturedName on $sqName to a lesser piece—$oppName wins material immediately with $oppFirstSan."
           }
         }
       }
@@ -206,13 +307,13 @@ class BlunderAnalyzer(
           val t1 = forkTargets[0]
           val t2 = forkTargets[1]
           return BlunderCategory.FORK_OR_PIN to
-            "Allows $oppPrefix$oppFirstSan, forking your ${t1.first} on ${t1.second} and ${t2.first} on ${t2.second}."
+            "Allows $oppFirstSan, forking your ${t1.first} on ${t1.second} and ${t2.first} on ${t2.second}."
         }
 
         val pinResult = detectPin(afterReply, oppFirstMove.to, oppSide, moverSide)
         if (pinResult != null) {
           return BlunderCategory.FORK_OR_PIN to
-            "Allows $oppPrefix$oppFirstSan, pinning your ${pinResult.pinnedName} on ${pinResult.pinnedSq} to your ${pinResult.anchorName}."
+            "Allows $oppFirstSan, pinning your ${pinResult.pinnedName} on ${pinResult.pinnedSq} to your ${pinResult.anchorName}."
         }
       }
     }
@@ -237,7 +338,7 @@ class BlunderAnalyzer(
         materialLost >= 280 -> "losing a full piece"
         else -> "losing material"
       }
-      val seqNote = if (pvStr.isNotEmpty()) " ($oppPrefix$pvStr)" else ""
+      val seqNote = if (pvStr.isNotEmpty()) " ($pvStr)" else ""
       return BlunderCategory.BAD_TRADE to
         "Allows a capture sequence$seqNote $lossText within ${refutationPvSan.size.coerceAtMost(3)} moves."
     }
@@ -258,13 +359,13 @@ class BlunderAnalyzer(
           else -> "which wins clear material"
         }
         return BlunderCategory.MISSED_TACTIC to
-          "Missed $moverPrefix$bestMoveSan, $qualifier."
+          "Missed $bestMoveSan, $qualifier."
       }
     }
 
     // 6. Positional fallback
     val pawnsLost = String.format(Locale.US, "%.1f", cpLoss / 100.0)
-    val bestHint = bestMoveSan?.let { " $moverPrefix$it kept a much stronger position." } ?: ""
+    val bestHint = bestMoveSan?.let { " $it kept a much stronger position." } ?: ""
     return BlunderCategory.POSITIONAL to
       "Costs roughly $pawnsLost pawns of advantage.$bestHint"
   }

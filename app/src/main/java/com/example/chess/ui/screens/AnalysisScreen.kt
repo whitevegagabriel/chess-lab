@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.outlined.FastRewind
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.SwapVert
@@ -60,6 +63,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,9 +75,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.chess.model.AnalyzedMove
+import com.example.chess.model.BotDifficultyCatalog
 import com.example.chess.model.GameMode
 import com.example.chess.model.MoveQuality
 import com.example.chess.model.MoveRecord
+import com.example.chess.model.RatingScale
 import com.example.chess.ui.components.BoardArrow
 import com.example.chess.ui.components.ChessBoardView
 import com.example.chess.ui.components.ChessPieceIcon
@@ -79,6 +87,7 @@ import com.example.chess.ui.components.EvaluationGraph
 import com.example.chess.ui.components.MoveHistoryStrip
 import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
+import com.example.chess.ui.components.SettingsDialog
 import com.example.chess.ui.components.UiPiece
 import com.example.ui.theme.EvalBarBlack
 import com.example.ui.theme.EvalBarWhite
@@ -108,11 +117,13 @@ data class AnalysisUiState(
   val gameId: String = "",
   val mode: GameMode = GameMode.VS_BOT,
   val playerSide: PieceColor = PieceColor.WHITE,
+  val botBaseElo: Int? = null,
   val title: String = "Game Analysis",
   val resultSummary: String = "",
   val moves: List<MoveRecord> = emptyList(),
   val analyzedMoves: List<AnalyzedMove> = emptyList(),
   val isAnalyzing: Boolean = false,
+  val analysisError: String? = null,
   val progressCompleted: Int = 0,
   val progressTotal: Int = 1,
   val selectedPly: Int = 0,
@@ -147,6 +158,10 @@ data class AnalysisUiState(
 @Composable
 fun AnalysisScreen(
   state: AnalysisUiState,
+  hapticsEnabled: Boolean = true,
+  ratingScale: RatingScale = RatingScale.CHESS_COM,
+  onToggleHaptics: (Boolean) -> Unit = {},
+  onSelectRatingScale: (RatingScale) -> Unit = {},
   onNavigateBack: () -> Unit,
   onFlipBoard: () -> Unit,
   onSelectPly: (Int) -> Unit,
@@ -162,9 +177,11 @@ fun AnalysisScreen(
   onCancelPromotion: () -> Unit = {},
   onSelectExplorationPly: (Int) -> Unit = {},
   onExitExploration: () -> Unit = {},
+  onRetryAnalysis: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   BackHandler(onBack = onNavigateBack)
+  var showSettingsDialog by remember { mutableStateOf(false) }
 
   val activeMainPly = if (state.isExploring) state.branchBasePly else state.selectedPly
   val selectedAnalyzed = state.analyzedMoves.firstOrNull { it.ply == activeMainPly }
@@ -228,9 +245,15 @@ fun AnalysisScreen(
             tint = LichessTextPrimary,
           )
         }
+        val headerTitle = if (state.mode == GameMode.VS_BOT && state.botBaseElo != null) {
+          val lvl = BotDifficultyCatalog.byBaseRating(state.botBaseElo)
+          "vs ${lvl.tierTitle} (${ratingScale.formatRating(lvl.baseRating)} ${ratingScale.shortLabel})"
+        } else {
+          state.title
+        }
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = state.title,
+            text = headerTitle,
             style = MaterialTheme.typography.titleMedium,
             color = LichessTextPrimary,
             maxLines = 1,
@@ -242,9 +265,9 @@ fun AnalysisScreen(
                 val pct = ((state.progressCompleted.toFloat() / state.progressTotal.coerceAtLeast(1)) * 100)
                   .toInt()
                   .coerceIn(0, 100)
-                "Analyzing offline... $pct%"
+                "Analyzing... $pct%"
               }
-              state.isExploring -> "Scenario mode • ${state.explorationMoves.size} moves"
+              state.isExploring -> "Scenario • ${state.explorationMoves.size} moves"
               else -> state.resultSummary
             },
             style = MaterialTheme.typography.labelSmall,
@@ -254,6 +277,16 @@ fun AnalysisScreen(
             },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+          )
+        }
+        IconButton(
+          onClick = { showSettingsDialog = true },
+          modifier = Modifier.testTag("analysis_settings_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Settings,
+            contentDescription = "Settings",
+            tint = LichessTextSecondary,
           )
         }
         IconButton(
@@ -357,6 +390,7 @@ fun AnalysisScreen(
               onResetRefutation = onResetRefutation,
               onSelectExplorationPly = onSelectExplorationPly,
               onExitExploration = onExitExploration,
+              onRetryAnalysis = onRetryAnalysis,
             )
           }
         } else {
@@ -416,6 +450,7 @@ fun AnalysisScreen(
                 onResetRefutation = onResetRefutation,
                 onSelectExplorationPly = onSelectExplorationPly,
                 onExitExploration = onExitExploration,
+                onRetryAnalysis = onRetryAnalysis,
               )
             }
           }
@@ -466,6 +501,16 @@ fun AnalysisScreen(
           Text("Cancel", color = LichessTextSecondary)
         }
       },
+    )
+  }
+
+  if (showSettingsDialog) {
+    SettingsDialog(
+      hapticsEnabled = hapticsEnabled,
+      ratingScale = ratingScale,
+      onToggleHaptics = onToggleHaptics,
+      onSelectRatingScale = onSelectRatingScale,
+      onDismiss = { showSettingsDialog = false },
     )
   }
 }
@@ -658,6 +703,7 @@ private fun AnalysisLowerCards(
   onResetRefutation: () -> Unit,
   onSelectExplorationPly: (Int) -> Unit,
   onExitExploration: () -> Unit,
+  onRetryAnalysis: () -> Unit,
 ) {
   Column(
     modifier = Modifier
@@ -671,6 +717,40 @@ private fun AnalysisLowerCards(
         onSelectExplorationPly = onSelectExplorationPly,
         onExitExploration = onExitExploration,
       )
+    } else if (state.analysisError != null) {
+      Surface(
+        color = LichessSurface,
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .border(1.dp, EvalBlunderRed.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+          .testTag("analysis_error_card"),
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(12.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = state.analysisError,
+            style = MaterialTheme.typography.bodyMedium,
+            color = LichessTextPrimary,
+            modifier = Modifier
+              .weight(1f)
+              .padding(end = 10.dp),
+          )
+          OutlinedButton(
+            onClick = onRetryAnalysis,
+            shape = RoundedCornerShape(6.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.testTag("retry_analysis_button"),
+          ) {
+            Text("Retry", style = MaterialTheme.typography.labelMedium, color = LichessTextPrimary)
+          }
+        }
+      }
     } else if (selectedAnalyzed != null) {
       AnalysisExplainerCard(
         move = selectedAnalyzed,
@@ -687,11 +767,7 @@ private fun AnalysisLowerCards(
           .border(1.dp, LichessHairline, RoundedCornerShape(8.dp)),
       ) {
         Text(
-          text = if (state.isAnalyzing) {
-            "Evaluating every ply with local engine..."
-          } else {
-            "Starting position. Drag or tap any piece on the board to try out lines, or tap Next Blunder."
-          },
+          text = if (state.isAnalyzing) "Evaluating..." else "Starting position",
           style = MaterialTheme.typography.bodyMedium,
           color = LichessTextSecondary,
           modifier = Modifier.padding(12.dp),
@@ -722,10 +798,10 @@ private fun ExplorationScenarioCard(
   }
 
   val branchLabel = if (state.branchBasePly == 0) {
-    "Scenario from start"
+    "From start"
   } else {
     val moveNum = (state.branchBasePly + 1) / 2
-    "Scenario from move $moveNum"
+    "From move $moveNum"
   }
 
   Column(
@@ -851,7 +927,7 @@ private fun ExplorationScenarioCard(
             color = LichessBlue,
           )
           Text(
-            text = "Calculating response...",
+            text = "Evaluating...",
             style = MaterialTheme.typography.labelMedium,
             color = LichessTextSecondary,
           )
@@ -875,11 +951,7 @@ private fun ExplorationScenarioCard(
           )
         }
       } else {
-        Text(
-          text = "Keep moving pieces to test lines",
-          style = MaterialTheme.typography.bodyMedium,
-          color = LichessTextSecondary,
-        )
+        Spacer(modifier = Modifier.width(1.dp))
       }
 
       val evalCp = state.explorationEvalWhiteCp
@@ -897,6 +969,7 @@ private fun ExplorationScenarioCard(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AnalysisExplainerCard(
   move: AnalyzedMove,
@@ -933,21 +1006,25 @@ private fun AnalysisExplainerCard(
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
       ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
+        FlowRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
-          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+          modifier = Modifier
+            .weight(1f)
+            .padding(end = 8.dp),
         ) {
           Text(
             text = "$movePrefix${move.san}${move.quality.symbol}",
             style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMonoFamily),
             color = LichessTextPrimary,
+            modifier = Modifier.align(Alignment.CenterVertically),
           )
           Surface(
             color = qualityColor.copy(alpha = 0.16f),
             shape = RoundedCornerShape(4.dp),
+            modifier = Modifier.align(Alignment.CenterVertically),
           ) {
             Text(
               text = buildString {
@@ -959,8 +1036,6 @@ private fun AnalysisExplainerCard(
               },
               style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
               color = qualityColor,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
               modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
             )
           }
@@ -970,6 +1045,7 @@ private fun AnalysisExplainerCard(
           text = "${formatEvalCp(move.evalBeforeWhiteCp)} → ${formatEvalCp(move.evalAfterWhiteCp)}",
           style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
           color = LichessTextSecondary,
+          modifier = Modifier.padding(top = 4.dp),
         )
       }
 
@@ -980,13 +1056,14 @@ private fun AnalysisExplainerCard(
       )
 
       if (move.bestMoveSan != null && move.quality != MoveQuality.BEST && move.quality != MoveQuality.GOOD) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
+        FlowRow(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           Surface(
             color = EvalBestGreen.copy(alpha = 0.16f),
             shape = RoundedCornerShape(4.dp),
+            modifier = Modifier.align(Alignment.CenterVertically),
           ) {
             Text(
               text = "Best: ${move.bestMoveSan}",
@@ -1000,8 +1077,7 @@ private fun AnalysisExplainerCard(
               text = move.bestPvSan.joinToString(" "),
               style = MaterialTheme.typography.labelSmall,
               color = LichessTextMuted,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.align(Alignment.CenterVertically),
             )
           }
         }
@@ -1019,8 +1095,6 @@ private fun AnalysisExplainerCard(
               text = "Refutation: ${move.refutationPvSan.joinToString(" ")}",
               style = MaterialTheme.typography.labelMedium,
               color = LichessGold,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
             )
           }
           Row(
@@ -1075,12 +1149,6 @@ private fun AnalysisExplainerCard(
           }
         }
       }
-
-      Text(
-        text = "Tip: Drag or tap any piece on the board to play out scenarios.",
-        style = MaterialTheme.typography.labelSmall,
-        color = LichessTextMuted,
-      )
     }
   }
 }

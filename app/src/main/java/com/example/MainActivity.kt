@@ -5,12 +5,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.chess.ui.haptics.rememberChessHapticPlayer
 import com.example.chess.ui.screens.AnalysisScreen
 import com.example.chess.ui.screens.GameScreen
 import com.example.chess.ui.screens.HomeScreen
@@ -38,10 +40,19 @@ class MainActivity : ComponentActivity() {
       KnightLabTheme {
         val navController = rememberNavController()
         val chessViewModel: ChessViewModel = viewModel()
+        val hapticPlayer = rememberChessHapticPlayer()
 
         val homeState by chessViewModel.homeState.collectAsStateWithLifecycle()
         val gameState by chessViewModel.gameState.collectAsStateWithLifecycle()
         val analysisState by chessViewModel.analysisState.collectAsStateWithLifecycle()
+        val hapticsEnabled by chessViewModel.hapticsEnabled.collectAsStateWithLifecycle()
+        val ratingScale by chessViewModel.ratingScale.collectAsStateWithLifecycle()
+
+        LaunchedEffect(chessViewModel, hapticPlayer) {
+          chessViewModel.hapticEvents.collect { hapticType ->
+            hapticPlayer.play(hapticType, enabled = chessViewModel.hapticsEnabled.value)
+          }
+        }
 
         NavHost(
           navController = navController,
@@ -50,11 +61,14 @@ class MainActivity : ComponentActivity() {
           composable<HomeRoute> {
             HomeScreen(
               selectedMode = homeState.selectedMode,
-              selectedDifficulty = homeState.selectedDifficulty,
+              selectedBotLevel = homeState.selectedBotLevel,
               selectedSide = homeState.selectedSide,
               selectedTimeControl = homeState.selectedTimeControl,
               savedGames = homeState.savedGames,
+              hapticsEnabled = hapticsEnabled,
+              ratingScale = ratingScale,
               onSelectMode = chessViewModel::selectMode,
+              onSelectBotLevel = chessViewModel::selectBotLevel,
               onSelectDifficulty = chessViewModel::selectDifficulty,
               onSelectSide = chessViewModel::selectSide,
               onSelectTimeControl = chessViewModel::selectTimeControl,
@@ -74,12 +88,18 @@ class MainActivity : ComponentActivity() {
                 }
                 result
               },
+              onToggleHaptics = chessViewModel::setHapticsEnabled,
+              onSelectRatingScale = chessViewModel::setRatingScale,
             )
           }
 
           composable<GameRoute> {
             GameScreen(
               state = gameState,
+              hapticsEnabled = hapticsEnabled,
+              ratingScale = ratingScale,
+              onToggleHaptics = chessViewModel::setHapticsEnabled,
+              onSelectRatingScale = chessViewModel::setRatingScale,
               onNavigateBack = { navController.popBackStack() },
               onSquareTap = chessViewModel::onSquareTap,
               onDragMove = chessViewModel::onDragMove,
@@ -99,6 +119,10 @@ class MainActivity : ComponentActivity() {
           composable<AnalysisRoute> {
             AnalysisScreen(
               state = analysisState,
+              hapticsEnabled = hapticsEnabled,
+              ratingScale = ratingScale,
+              onToggleHaptics = chessViewModel::setHapticsEnabled,
+              onSelectRatingScale = chessViewModel::setRatingScale,
               onNavigateBack = { navController.popBackStack() },
               onFlipBoard = chessViewModel::flipAnalysisBoard,
               onSelectPly = chessViewModel::selectAnalysisPly,
@@ -114,6 +138,7 @@ class MainActivity : ComponentActivity() {
               onCancelPromotion = chessViewModel::cancelAnalysisPromotion,
               onSelectExplorationPly = chessViewModel::selectExplorationPly,
               onExitExploration = chessViewModel::exitExploration,
+              onRetryAnalysis = chessViewModel::retryAnalysis,
             )
           }
         }

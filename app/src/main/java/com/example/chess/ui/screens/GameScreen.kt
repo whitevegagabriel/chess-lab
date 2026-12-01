@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -55,15 +56,19 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.chess.model.BotDifficulty
+import com.example.chess.model.BotDifficultyCatalog
 import com.example.chess.model.DifficultyPreset
 import com.example.chess.model.GameMode
 import com.example.chess.model.MoveRecord
+import com.example.chess.model.RatingScale
 import com.example.chess.model.TimeControl
 import com.example.chess.ui.components.ChessBoardView
 import com.example.chess.ui.components.ChessPieceIcon
 import com.example.chess.ui.components.MoveHistoryStrip
 import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
+import com.example.chess.ui.components.SettingsDialog
 import com.example.chess.ui.components.UiPiece
 import com.example.ui.theme.EvalBlunderRed
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -90,6 +95,7 @@ data class PendingPromotion(
 data class GameUiState(
   val gameId: String = "",
   val mode: GameMode = GameMode.VS_BOT,
+  val botLevel: BotDifficulty = BotDifficultyCatalog.defaultLevel,
   val botDifficulty: DifficultyPreset = DifficultyPreset.CASUAL,
   val playerSide: PieceColor = PieceColor.WHITE,
   val timeControl: TimeControl = TimeControl.UNTIMED,
@@ -118,6 +124,10 @@ data class GameUiState(
 @Composable
 fun GameScreen(
   state: GameUiState,
+  hapticsEnabled: Boolean = true,
+  ratingScale: RatingScale = RatingScale.CHESS_COM,
+  onToggleHaptics: (Boolean) -> Unit = {},
+  onSelectRatingScale: (RatingScale) -> Unit = {},
   onNavigateBack: () -> Unit,
   onSquareTap: (Int) -> Unit,
   onDragMove: (Int, Int) -> Unit,
@@ -132,6 +142,7 @@ fun GameScreen(
 ) {
   BackHandler(onBack = onNavigateBack)
   var showResignConfirm by remember { mutableStateOf(false) }
+  var showSettingsDialog by remember { mutableStateOf(false) }
 
   val topSide = if (state.flipped) PieceColor.WHITE else PieceColor.BLACK
   val bottomSide = if (state.flipped) PieceColor.BLACK else PieceColor.WHITE
@@ -184,7 +195,7 @@ fun GameScreen(
         }
         Text(
           text = if (state.mode == GameMode.VS_BOT) {
-            "vs ${state.botDifficulty.title} (${state.botDifficulty.eloLabel})"
+            "vs ${state.botLevel.tierTitle} (${ratingScale.formatRating(state.botLevel.baseRating)} ${ratingScale.shortLabel})"
           } else {
             "Pass & Play"
           },
@@ -230,7 +241,7 @@ fun GameScreen(
           Surface(
             color = LichessSurface,
             shape = RoundedCornerShape(4.dp),
-            modifier = Modifier.padding(end = 10.dp),
+            modifier = Modifier.padding(end = 4.dp),
           ) {
             Text(
               text = state.timeControl.label,
@@ -239,6 +250,16 @@ fun GameScreen(
               modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             )
           }
+        }
+        IconButton(
+          onClick = { showSettingsDialog = true },
+          modifier = Modifier.testTag("game_settings_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Settings,
+            contentDescription = "Settings",
+            tint = LichessTextSecondary,
+          )
         }
       }
 
@@ -253,7 +274,7 @@ fun GameScreen(
 
       // Top Player Bar
       PlayerBar(
-        label = playerLabel(topSide, state),
+        label = playerLabel(topSide, state, ratingScale),
         side = topSide,
         isActiveTurn = !state.isGameOver && (state.isWhiteTurn == (topSide == PieceColor.WHITE)),
         capturedPieces = if (topSide == PieceColor.WHITE) state.whiteCaptured else state.blackCaptured,
@@ -286,7 +307,7 @@ fun GameScreen(
 
       // Bottom Player Bar
       PlayerBar(
-        label = playerLabel(bottomSide, state),
+        label = playerLabel(bottomSide, state, ratingScale),
         side = bottomSide,
         isActiveTurn = !state.isGameOver && (state.isWhiteTurn == (bottomSide == PieceColor.WHITE)),
         capturedPieces = if (bottomSide == PieceColor.WHITE) state.whiteCaptured else state.blackCaptured,
@@ -309,18 +330,12 @@ fun GameScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = "${state.result} • ${state.resultReason}",
-                style = MaterialTheme.typography.titleMedium,
-                color = LichessGold,
-              )
-              Text(
-                text = "Review mistakes & blunders offline",
-                style = MaterialTheme.typography.bodyMedium,
-                color = LichessTextSecondary,
-              )
-            }
+            Text(
+              text = "${state.result} • ${state.resultReason}",
+              style = MaterialTheme.typography.titleMedium,
+              color = LichessGold,
+              modifier = Modifier.weight(1f),
+            )
             Button(
               onClick = onAnalyzeGame,
               colors = ButtonDefaults.buttonColors(containerColor = LichessGreen),
@@ -443,13 +458,7 @@ fun GameScreen(
     AlertDialog(
       onDismissRequest = { showResignConfirm = false },
       containerColor = LichessSurface,
-      title = { Text("Resign Game?", color = LichessTextPrimary) },
-      text = {
-        Text(
-          text = "This will end the current game and save it locally so you can review blunders.",
-          color = LichessTextSecondary,
-        )
-      },
+      title = { Text("Resign?", color = LichessTextPrimary) },
       confirmButton = {
         Button(
           onClick = {
@@ -470,13 +479,27 @@ fun GameScreen(
       },
     )
   }
+
+  if (showSettingsDialog) {
+    SettingsDialog(
+      hapticsEnabled = hapticsEnabled,
+      ratingScale = ratingScale,
+      onToggleHaptics = onToggleHaptics,
+      onSelectRatingScale = onSelectRatingScale,
+      onDismiss = { showSettingsDialog = false },
+    )
+  }
 }
 
-private fun playerLabel(side: PieceColor, state: GameUiState): String {
+private fun playerLabel(side: PieceColor, state: GameUiState, ratingScale: RatingScale): String {
   return if (state.mode == GameMode.LOCAL_PASS_AND_PLAY) {
     if (side == PieceColor.WHITE) "White" else "Black"
   } else {
-    if (side == state.playerSide) "You" else "${state.botDifficulty.title} (${state.botDifficulty.eloLabel})"
+    if (side == state.playerSide) {
+      "You"
+    } else {
+      "${state.botLevel.tierTitle} (${ratingScale.formatRating(state.botLevel.baseRating)})"
+    }
   }
 }
 

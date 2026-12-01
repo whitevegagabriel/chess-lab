@@ -111,6 +111,7 @@ class ChessEngineAndAnalyzerTest {
     assertTrue(qh4Analysis.refutationPvUci.isNotEmpty())
     assertEquals("f3h4", qh4Analysis.refutationPvUci.first())
     assertTrue(qh4Analysis.explanation.isNotBlank())
+    org.junit.Assert.assertFalse(qh4Analysis.explanation.contains("..."))
   }
 
   @Test
@@ -211,5 +212,118 @@ class ChessEngineAndAnalyzerTest {
         mapOf(28 to wP, 36 to bQ),
       ).isEmpty(),
     )
+  }
+
+  @Test
+  fun liveEvalTrackerInvalidatesUndoneMovesAndAnalyzerReusesCachedPositions() = runTest {
+    val startBoard = Board()
+    val startFen = startBoard.fen
+    val e4Move = ChessHelpers.uciToMove("e2e4", Side.WHITE)!!
+    startBoard.doMove(e4Move, true)
+    val fenAfterE4 = startBoard.fen
+    val e5Move = ChessHelpers.uciToMove("e7e5", Side.BLACK)!!
+    startBoard.doMove(e5Move, true)
+    val fenAfterE5 = startBoard.fen
+
+    val m1 = MoveRecord(1, "e4", "e2e4", startFen, fenAfterE4, true)
+    val m2 = MoveRecord(2, "e5", "e7e5", fenAfterE4, fenAfterE5, false)
+
+    val tracker = com.example.chess.engine.LivePositionEvalTracker()
+    val gen1 = tracker.reset("g1", startFen)
+    val dummyRes = com.example.chess.engine.EngineSearchResult("e2e4", 20, 20, listOf("e2e4"))
+
+    assertEquals(startFen, tracker.nextPendingFen(listOf(m1, m2)))
+    assertTrue(tracker.recordIfValid("g1", startFen, dummyRes, gen1, listOf(m1, m2)))
+    assertTrue(tracker.recordIfValid("g1", fenAfterE4, dummyRes, gen1, listOf(m1, m2)))
+    assertTrue(tracker.recordIfValid("g1", fenAfterE5, dummyRes, gen1, listOf(m1, m2)))
+    assertEquals(null, tracker.nextPendingFen(listOf(m1, m2)))
+
+    // Undo m2 (e5) -> stale generation from before undo must be rejected, m2 FEN evicted, m1 kept
+    val genAfterUndo = tracker.onUndo(listOf(m1))
+    org.junit.Assert.assertFalse(tracker.recordIfValid("g1", fenAfterE5, dummyRes, gen1, listOf(m1)))
+    org.junit.Assert.assertFalse(tracker.recordIfValid("g1", fenAfterE5, dummyRes, genAfterUndo, listOf(m1)))
+    assertEquals(2, tracker.snapshotForGame("g1").size)
+
+    // Play a different move 1...c5 instead of 1...e5 -> only 1...c5 is pending
+    val c5Board = Board().apply { loadFromFen(fenAfterE4) }
+    val c5Move = ChessHelpers.uciToMove("c7c5", Side.BLACK)!!
+    c5Board.doMove(c5Move, true)
+    val m2Alt = MoveRecord(2, "c5", "c7c5", fenAfterE4, c5Board.fen, false)
+    assertEquals(c5Board.fen, tracker.nextPendingFen(listOf(m1, m2Alt)))
+
+    // Counting engine wrapper verifies precomputed evals skip redundant engine calls
+    val realEngine = PureKotlinChessEngine()
+    var evalCalls = 0
+    val countingEngine = object : com.example.chess.engine.ChessEngine by realEngine {
+      override suspend fun evaluatePosition(fen: String, depth: Int, timeLimitMs: Long): com.example.chess.engine.EngineSearchResult {
+        evalCalls++
+        return realEngine.evaluatePosition(fen, depth, timeLimitMs)
+      }
+    }
+    val precomputed = mapOf(
+      startFen to realEngine.evaluatePosition(startFen, 2, 150L),
+      fenAfterE4 to realEngine.evaluatePosition(fenAfterE4, 2, 150L),
+    )
+    val analyzer = BlunderAnalyzer(countingEngine)
+    val analyzed = analyzer.analyzeGame(
+      moves = listOf(m1, m2Alt),
+      precomputedEvals = precomputed,
+    )
+    assertEquals(2, analyzed.size)
+    // Only the 1 uncached trailing position (c5Board.fen) should have been evaluated
+    assertEquals(1, evalCalls)
+  }
+
+  @Test
+  fun analysisRetriesTransientFailuresAndAbandonsBeyondRetryLimit() = runTest {
+    val startBoard = Board()
+    val startFen = startBoard.fen
+    val e4Move = ChessHelpers.uciToMove("e2e4", Side.WHITE)!!
+    startBoard.doMove(e4Move, true)
+    val fenAfterE4 = startBoard.fen
+    val m1 = MoveRecord(1, "e4", "e2e4", startFen, fenAfterE4, true)
+
+    val realEngine = PureKotlinChessEngine()
+
+    // 1. Transient failure within retry limit (fails 2 times, succeeds on 3rd attempt)
+    var transientAttempts = 0
+    val flakyEngine = object : com.example.chess.engine.ChessEngine by realEngine {
+      override suspend fun evaluatePosition(fen: String, depth: Int, timeLimitMs: Long): com.example.chess.engine.EngineSearchResult {
+        if (fen == fenAfterE4 && transientAttempts < 2) {
+          transientAttempts++
+          throw IllegalStateException("Transient engine error")
+        }
+        return realEngine.evaluatePosition(fen, depth, timeLimitMs)
+      }
+    }
+    val recovered = BlunderAnalyzer(flakyEngine).analyzeGame(listOf(m1))
+    assertEquals(1, recovered.size)
+    assertEquals(2, transientAttempts)
+
+    // 2. Permanent failure past retry limit -> abandons remaining analysis instead of faking scores,
+    //    while keeping valid positions already evaluated before the failure
+    var permanentCalls = 0
+    val failingEngine = object : com.example.chess.engine.ChessEngine by realEngine {
+      override suspend fun evaluatePosition(fen: String, depth: Int, timeLimitMs: Long): com.example.chess.engine.EngineSearchResult {
+        if (fen == fenAfterE4) {
+          permanentCalls++
+          throw IllegalStateException("Permanent engine error")
+        }
+        return realEngine.evaluatePosition(fen, depth, timeLimitMs)
+      }
+    }
+    val capturedValid = mutableListOf<String>()
+    var threw = false
+    try {
+      BlunderAnalyzer(failingEngine).analyzeGame(
+        moves = listOf(m1),
+        onPositionEvaluated = { fen, _ -> capturedValid.add(fen) },
+      )
+    } catch (_: IllegalStateException) {
+      threw = true
+    }
+    assertTrue(threw)
+    assertEquals(1 + BlunderAnalyzer.MAX_STEP_RETRIES, permanentCalls)
+    assertEquals(listOf(startFen), capturedValid)
   }
 }

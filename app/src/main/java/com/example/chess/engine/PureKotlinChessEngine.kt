@@ -1,6 +1,6 @@
 package com.example.chess.engine
 
-import com.example.chess.model.DifficultyPreset
+import com.example.chess.model.BotDifficulty
 import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Piece
 import com.github.bhlangonijr.chesslib.PieceType
@@ -8,8 +8,11 @@ import com.github.bhlangonijr.chesslib.Side
 import com.github.bhlangonijr.chesslib.Square
 import com.github.bhlangonijr.chesslib.move.Move
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.random.Random
 
 class PureKotlinChessEngine(
@@ -108,7 +111,12 @@ class PureKotlinChessEngine(
 
   private class SearchAbortedException : RuntimeException()
 
-  private class SearchContext(val deadlineMs: Long) {
+  private class SearchContext(
+    val deadlineMs: Long,
+    val maxNodes: Int = Int.MAX_VALUE,
+    val useQuiescence: Boolean = true,
+    val shouldCancel: () -> Boolean = { false },
+  ) {
     val ttKeys = LongArray(TT_SIZE)
     val ttScores = IntArray(TT_SIZE)
     val ttDepths = IntArray(TT_SIZE)
@@ -122,7 +130,10 @@ class PureKotlinChessEngine(
 
     fun checkTime() {
       nodes++
-      if ((nodes and 1023) == 0 && System.currentTimeMillis() >= deadlineMs) {
+      if (nodes >= maxNodes) {
+        throw SearchAbortedException()
+      }
+      if ((nodes and 1023) == 0 && (shouldCancel() || System.currentTimeMillis() >= deadlineMs)) {
         throw SearchAbortedException()
       }
     }
@@ -133,7 +144,14 @@ class PureKotlinChessEngine(
     depth: Int,
     timeLimitMs: Long,
   ): EngineSearchResult = withContext(Dispatchers.Default) {
-    searchPosition(fen, depth.coerceIn(1, 6), timeLimitMs)
+    val res = searchPosition(
+      fen = fen,
+      targetDepth = depth.coerceIn(1, 6),
+      timeLimitMs = timeLimitMs,
+      shouldCancel = { !isActive },
+    )
+    coroutineContext.ensureActive()
+    res
   }
 
   override suspend fun evaluatePosition(
@@ -141,12 +159,19 @@ class PureKotlinChessEngine(
     depth: Int,
     timeLimitMs: Long,
   ): EngineSearchResult = withContext(Dispatchers.Default) {
-    searchPosition(fen, depth.coerceIn(1, 6), timeLimitMs)
+    val res = searchPosition(
+      fen = fen,
+      targetDepth = depth.coerceIn(1, 6),
+      timeLimitMs = timeLimitMs,
+      shouldCancel = { !isActive },
+    )
+    coroutineContext.ensureActive()
+    res
   }
 
   override suspend fun chooseBotMove(
     fen: String,
-    preset: DifficultyPreset,
+    level: BotDifficulty,
   ): EngineSearchResult = withContext(Dispatchers.Default) {
     val board = Board().apply { loadFromFen(fen) }
     val legalMoves = board.legalMoves()
@@ -166,64 +191,190 @@ class PureKotlinChessEngine(
       )
     }
 
-    val bestResult = searchPosition(fen, preset.searchDepth, preset.timeBudgetMs)
+    val bestResult = searchPosition(
+      fen = fen,
+      targetDepth = level.searchDepth,
+      timeLimitMs = level.timeBudgetMs,
+      maxNodes = level.maxNodes,
+      useQuiescence = level.useQuiescence,
+    )
 
-    if (preset.noiseCentipawns == 0 && preset.blunderProbability <= 0.0) {
+    val effectiveTemp = if (board.moveCounter <= 3) {
+      maxOf(level.temperatureCp, level.openingVarietyCp)
+    } else {
+      level.temperatureCp
+    }
+
+    if (effectiveTemp <= 0.0) {
       return@withContext bestResult
     }
 
-    // Score each legal move at shallow depth to allow realistic human-like mistakes at lower Elo
-    val ctx = SearchContext(System.currentTimeMillis() + preset.timeBudgetMs)
-    val evalDepth = (preset.searchDepth - 1).coerceAtLeast(0)
+    val candidateDeadline = System.currentTimeMillis() + (level.timeBudgetMs / 2L).coerceAtLeast(80L)
     val scoredMoves = mutableListOf<Pair<Move, Int>>()
+
     for (move in legalMoves) {
       board.doMove(move, false)
-      val score = -try {
-        alphaBeta(board, evalDepth, -INF, INF, 1, ctx)
-      } catch (_: SearchAbortedException) {
-        evaluateBoard(board)
+      val score = try {
+        when {
+          board.isMated -> MATE_SCORE - 1
+          board.isDraw -> 0
+          !level.useQuiescence -> -evaluateBoard(board)
+          else -> {
+            val qCtx = SearchContext(
+              deadlineMs = candidateDeadline,
+              maxNodes = 250,
+              useQuiescence = true,
+            )
+            -try {
+              quiesce(board, -INF, INF, 0, qCtx)
+            } catch (_: SearchAbortedException) {
+              evaluateBoard(board)
+            }
+          }
+        }
+      } finally {
+        board.undoMove()
       }
-      board.undoMove()
       scoredMoves.add(move to score)
     }
 
-    val sorted = scoredMoves.sortedByDescending { it.second }
-    val chosenMove: Move = if (random.nextDouble() < preset.blunderProbability && sorted.size > 1) {
-      // Controlled blunder/inaccuracy from top 2..5 moves (preferring plausible non-instant-mate moves if possible)
-      val poolSize = when (preset) {
-        DifficultyPreset.BEGINNER -> sorted.size.coerceAtMost(6)
-        DifficultyPreset.CASUAL -> sorted.size.coerceAtMost(4)
-        DifficultyPreset.CLUB -> sorted.size.coerceAtMost(2)
-        DifficultyPreset.MASTER -> 1
+    // Refine top candidates at depth 1 when evalDepth >= 1
+    val depth1Moves = if (level.evalDepth >= 1 && scoredMoves.size > 1) {
+      val topCandidates = scoredMoves.sortedByDescending { it.second }.take(8).map { it.first }.toSet()
+      val budget = (level.maxNodes / 6).coerceIn(300, 1200)
+      scoredMoves.map { (move, baseScore) ->
+        if (move !in topCandidates) {
+          move to baseScore
+        } else {
+          board.doMove(move, false)
+          val score = try {
+            when {
+              board.isMated -> MATE_SCORE - 1
+              board.isDraw -> 0
+              else -> {
+                val moveCtx = SearchContext(
+                  deadlineMs = candidateDeadline,
+                  maxNodes = budget,
+                  useQuiescence = level.useQuiescence,
+                )
+                -try {
+                  alphaBeta(board, 1, -INF, INF, 1, moveCtx)
+                } catch (_: SearchAbortedException) {
+                  -baseScore
+                }
+              }
+            }
+          } finally {
+            board.undoMove()
+          }
+          move to score
+        }
       }
-      val pickIndex = random.nextInt(1, poolSize.coerceAtLeast(2))
-      sorted[pickIndex].first
-    } else if (preset.noiseCentipawns > 0) {
-      sorted.maxByOrNull { (_, score) ->
-        score + random.nextInt(-preset.noiseCentipawns, preset.noiseCentipawns + 1)
-      }?.first ?: sorted.first().first
     } else {
-      sorted.first().first
+      scoredMoves
     }
 
+    // Refine top 5 candidates at depth 2 when evalDepth >= 2
+    val refinedMoves = if (level.evalDepth >= 2 && depth1Moves.size > 1) {
+      val topCandidates = depth1Moves.sortedByDescending { it.second }.take(5).map { it.first }.toSet()
+      val refineBudget = (level.maxNodes / 4).coerceIn(500, 3500)
+      depth1Moves.map { (move, baseScore) ->
+        if (move !in topCandidates) {
+          move to baseScore
+        } else {
+          board.doMove(move, false)
+          val deepScore = try {
+            when {
+              board.isMated -> MATE_SCORE - 1
+              board.isDraw -> 0
+              else -> {
+                val refineCtx = SearchContext(
+                  deadlineMs = candidateDeadline,
+                  maxNodes = refineBudget,
+                  useQuiescence = true,
+                )
+                -try {
+                  alphaBeta(board, 2, -INF, INF, 1, refineCtx)
+                } catch (_: SearchAbortedException) {
+                  -baseScore
+                }
+              }
+            }
+          } finally {
+            board.undoMove()
+          }
+          move to deepScore
+        }
+      }
+    } else {
+      depth1Moves
+    }
+
+    // Align true bestMove from deeper primary search so softmax respects tactical finds
+    val primaryScore = if (bestResult.isMateScore) {
+      val plies = bestResult.mateInPlies ?: 1
+      if (bestResult.scoreSideToMoveCp >= 0) MATE_SCORE - plies else -(MATE_SCORE - plies)
+    } else {
+      bestResult.scoreSideToMoveCp
+    }
+    val aligned = refinedMoves.map { (move, sc) ->
+      if (ChessHelpers.moveToUci(move) == bestResult.bestMoveUci && primaryScore > sc) {
+        move to primaryScore
+      } else {
+        move to sc
+      }
+    }.sortedByDescending { it.second }
+
+    val topScore = aligned.first().second
+    val minAllowed = if (level.maxCpLoss >= 1500) Int.MIN_VALUE else (topScore - level.maxCpLoss)
+    val pool = aligned.filter { it.second >= minAllowed }.ifEmpty { listOf(aligned.first()) }
+
+    val chosenEntry = sampleSoftmax(pool, effectiveTemp)
+    val chosenMove = chosenEntry.first
+    val chosenScoreSide = chosenEntry.second
     val chosenUci = ChessHelpers.moveToUci(chosenMove)
-    val chosenScoreSide = scoredMoves.firstOrNull { it.first == chosenMove }?.second ?: bestResult.scoreSideToMoveCp
     val chosenWhiteCp = if (board.sideToMove == Side.WHITE) chosenScoreSide else -chosenScoreSide
 
     EngineSearchResult(
       bestMoveUci = chosenUci,
-      scoreWhiteCp = chosenWhiteCp,
-      scoreSideToMoveCp = chosenScoreSide,
+      scoreWhiteCp = normalizeDisplayCp(chosenWhiteCp),
+      scoreSideToMoveCp = normalizeDisplayCp(chosenScoreSide),
       pvUci = if (chosenUci == bestResult.bestMoveUci) bestResult.pvUci else listOf(chosenUci),
-      isMateScore = bestResult.isMateScore,
-      mateInPlies = bestResult.mateInPlies,
+      isMateScore = bestResult.isMateScore && chosenUci == bestResult.bestMoveUci,
+      mateInPlies = if (chosenUci == bestResult.bestMoveUci) bestResult.mateInPlies else null,
     )
+  }
+
+  private fun sampleSoftmax(
+    candidates: List<Pair<Move, Int>>,
+    temperatureCp: Double,
+  ): Pair<Move, Int> {
+    if (candidates.size == 1 || temperatureCp <= 0.0) return candidates.first()
+    val maxScore = candidates.maxOf { it.second }.toDouble()
+    val weights = DoubleArray(candidates.size)
+    var sum = 0.0
+    for (i in candidates.indices) {
+      val diff = ((candidates[i].second.toDouble() - maxScore) / temperatureCp).coerceAtLeast(-25.0)
+      val w = exp(diff)
+      weights[i] = w
+      sum += w
+    }
+    if (sum <= 0.0) return candidates.first()
+    var pick = random.nextDouble() * sum
+    for (i in candidates.indices) {
+      pick -= weights[i]
+      if (pick <= 0.0) return candidates[i]
+    }
+    return candidates.first()
   }
 
   private fun searchPosition(
     fen: String,
     targetDepth: Int,
     timeLimitMs: Long,
+    maxNodes: Int = Int.MAX_VALUE,
+    useQuiescence: Boolean = true,
+    shouldCancel: () -> Boolean = { false },
   ): EngineSearchResult {
     val board = Board().apply { loadFromFen(fen) }
     val legalMoves = board.legalMoves()
@@ -250,14 +401,19 @@ class PureKotlinChessEngine(
     }
 
     val startMs = System.currentTimeMillis()
-    val ctx = SearchContext(startMs + timeLimitMs)
+    val ctx = SearchContext(
+      deadlineMs = startMs + timeLimitMs,
+      maxNodes = maxNodes,
+      useQuiescence = useQuiescence,
+      shouldCancel = shouldCancel,
+    )
 
     var bestScore = 0
     var bestMove: Move = legalMoves.first()
     var bestPv: List<Move> = listOf(bestMove)
 
     // Depth 1 always completes without aborting so we always have a valid search result
-    val depth1Ctx = SearchContext(Long.MAX_VALUE)
+    val depth1Ctx = SearchContext(Long.MAX_VALUE, maxNodes = Int.MAX_VALUE, useQuiescence = useQuiescence)
     bestScore = alphaBeta(board, 1, -INF, INF, 0, depth1Ctx)
     if (depth1Ctx.pvLength[0] > 0) {
       bestPv = (0 until depth1Ctx.pvLength[0]).mapNotNull { depth1Ctx.pvTable[0][it] }
@@ -265,7 +421,7 @@ class PureKotlinChessEngine(
     }
 
     for (d in 2..targetDepth) {
-      if (System.currentTimeMillis() >= ctx.deadlineMs) break
+      if (shouldCancel() || System.currentTimeMillis() >= ctx.deadlineMs) break
       try {
         val score = alphaBeta(board, d, -INF, INF, 0, ctx)
         if (ctx.pvLength[0] > 0) {
@@ -282,7 +438,11 @@ class PureKotlinChessEngine(
     }
 
     // Ensure PV has up to 4 plies by extending via quick 1-ply probes if truncated by TT
-    val fullPvUci = extendPvToFourPlies(board, bestPv)
+    val fullPvUci = if (shouldCancel()) {
+      bestPv.take(4).map { ChessHelpers.moveToUci(it) }
+    } else {
+      extendPvToFourPlies(board, bestPv)
+    }
 
     val whiteCp = if (board.sideToMove == Side.WHITE) bestScore else -bestScore
     val isMate = abs(bestScore) >= MATE_THRESHOLD
@@ -342,7 +502,7 @@ class PureKotlinChessEngine(
     if (ply > 0 && board.isDraw) return 0
 
     if (depth <= 0) {
-      return quiesce(board, alphaInit, beta, 0, ctx)
+      return if (ctx.useQuiescence) quiesce(board, alphaInit, beta, 0, ctx) else evaluateBoard(board)
     }
 
     val zobrist = board.zobristKey
@@ -378,8 +538,11 @@ class PureKotlinChessEngine(
 
     for (move in orderedMoves) {
       board.doMove(move, false)
-      val score = -alphaBeta(board, effectiveDepth - 1, -beta, -alpha, ply + 1, ctx)
-      board.undoMove()
+      val score = try {
+        -alphaBeta(board, effectiveDepth - 1, -beta, -alpha, ply + 1, ctx)
+      } finally {
+        board.undoMove()
+      }
 
       if (score > bestScore) {
         bestScore = score
@@ -446,8 +609,11 @@ class PureKotlinChessEngine(
 
     for (move in ordered) {
       if (!board.doMove(move, true)) continue
-      val score = -quiesce(board, -beta, -alpha, qDepth + 1, ctx)
-      board.undoMove()
+      val score = try {
+        -quiesce(board, -beta, -alpha, qDepth + 1, ctx)
+      } finally {
+        board.undoMove()
+      }
 
       if (score >= beta) return beta
       if (score > alpha) alpha = score

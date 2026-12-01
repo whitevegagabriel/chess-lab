@@ -119,6 +119,7 @@ fun ChessBoardView(
   val currentInteractive by rememberUpdatedState(interactive)
   val currentFlipped by rememberUpdatedState(flipped)
   val currentPieces by rememberUpdatedState(pieces)
+  val currentSelectedSquare by rememberUpdatedState(selectedSquare)
   val currentOnTap by rememberUpdatedState(onSquareTap)
   val currentOnDragMove by rememberUpdatedState(onDragMove)
 
@@ -191,7 +192,9 @@ fun ChessBoardView(
                   draggingFrom = downSquare
                   dragPosition = change.position
                   dragHoverSquare = offsetToSquare(change.position)
-                  currentOnTap(downSquare)
+                  if (currentSelectedSquare != downSquare) {
+                    currentOnTap(downSquare)
+                  }
                 }
 
                 if (isDragging) {
