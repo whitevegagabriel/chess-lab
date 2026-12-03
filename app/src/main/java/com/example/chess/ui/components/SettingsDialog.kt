@@ -5,10 +5,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,14 +19,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -40,6 +48,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.chess.debug.TestDataHooks
 import com.example.chess.model.BlendColorScheme
 import com.example.chess.model.DesignLanguage
 import com.example.chess.model.MaterialPalette
@@ -57,6 +66,7 @@ fun SettingsDialog(
   themeBrightness: ThemeBrightness = ThemeBrightness.SYSTEM,
   blendColorScheme: BlendColorScheme = BlendColorScheme.COBALT_ROYAL,
   royalPrototype: RoyalPrototype = RoyalPrototype.TACTILE,
+  hasSampleData: Boolean = false,
   onToggleHaptics: (Boolean) -> Unit,
   onSelectRatingScale: (RatingScale) -> Unit,
   onSelectDesignLanguage: (DesignLanguage) -> Unit = {},
@@ -64,6 +74,8 @@ fun SettingsDialog(
   onSelectThemeBrightness: (ThemeBrightness) -> Unit = {},
   onSelectBlendColorScheme: (BlendColorScheme) -> Unit = {},
   onSelectRoyalPrototype: (RoyalPrototype) -> Unit = {},
+  onInjectSampleData: () -> Unit = {},
+  onClearSampleData: () -> Unit = {},
   onDismiss: () -> Unit,
 ) {
   val style = KnightLabTheme.style
@@ -376,6 +388,86 @@ fun SettingsDialog(
                 onClick = { onSelectRatingScale(scales[3]) },
                 modifier = Modifier.weight(1f),
               )
+            }
+          }
+        }
+
+        if (TestDataHooks.isAvailable) {
+          HorizontalDivider(thickness = 1.dp, color = style.hairline)
+
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.BugReport,
+                contentDescription = null,
+                tint = style.accentPrimary,
+                modifier = Modifier.size(18.dp),
+              )
+              Text(
+                text = "Test data (debug build)",
+                style = MaterialTheme.typography.titleMedium,
+                color = style.textPrimary,
+              )
+            }
+            Text(
+              text = "Inject 3 analyzed sample games with blunders to test the drill stack.",
+              style = MaterialTheme.typography.labelMedium,
+              color = style.textSecondary,
+            )
+            val buttonShape = if (isM3) CircleShape else RoundedCornerShape(style.controlRadius)
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              FilledTonalButton(
+                onClick = onInjectSampleData,
+                shape = buttonShape,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                  containerColor = style.accentPrimary.copy(alpha = 0.16f),
+                  contentColor = style.accentPrimary,
+                ),
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("settings_inject_sample_blunders"),
+              ) {
+                Text(
+                  text = "Load sample blunders",
+                  style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              OutlinedButton(
+                onClick = onClearSampleData,
+                enabled = hasSampleData,
+                shape = buttonShape,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                  contentColor = style.textPrimary,
+                  disabledContentColor = style.textMuted,
+                ),
+                border = androidx.compose.foundation.BorderStroke(
+                  1.dp,
+                  if (hasSampleData) style.outline else style.hairline,
+                ),
+                modifier = Modifier.testTag("settings_clear_sample_blunders"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.DeleteOutline,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                  text = "Clear",
+                  style = MaterialTheme.typography.labelMedium,
+                  maxLines = 1,
+                )
+              }
             }
           }
         }

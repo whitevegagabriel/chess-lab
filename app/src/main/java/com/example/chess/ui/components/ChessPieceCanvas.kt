@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import com.example.ui.theme.ChessPieceTokens
 
 enum class PieceType {
   PAWN,
@@ -58,10 +59,10 @@ fun DrawScope.drawChessPiece(
   squareSize: Float,
   alpha: Float = 1f,
 ) {
-  val fillColor = if (color == PieceColor.WHITE) Color(0xFFFDF8EE) else Color(0xFF282522)
-  val strokeColor = if (color == PieceColor.WHITE) Color(0xFF1F1D1A) else Color(0xFF0D0C0B)
-  val detailColor = if (color == PieceColor.WHITE) Color(0xFF2C2824) else Color(0xFFD5CFC3)
-  val shadowColor = Color(0x38000000)
+  val fillColor = if (color == PieceColor.WHITE) ChessPieceTokens.whiteFill else ChessPieceTokens.blackFill
+  val strokeColor = if (color == PieceColor.WHITE) ChessPieceTokens.whiteStroke else ChessPieceTokens.blackStroke
+  val detailColor = if (color == PieceColor.WHITE) ChessPieceTokens.whiteDetail else ChessPieceTokens.blackDetail
+  val shadowColor = ChessPieceTokens.groundShadow
 
   val s = squareSize / 100f
   fun x(v: Float) = topLeft.x + v * s

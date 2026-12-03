@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Close
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.FastRewind
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SkipNext
@@ -76,6 +78,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.chess.engine.BlunderDrillManager
 import com.example.chess.model.AnalyzedMove
 import com.example.chess.model.BlendColorScheme
 import com.example.chess.model.BotDifficultyCatalog
@@ -140,6 +143,8 @@ data class AnalysisUiState(
   val selectedSquare: Int? = null,
   val legalTargets: Set<Int> = emptySet(),
   val pendingPromotion: PendingPromotion? = null,
+  val dueDrillMistakeCount: Int = 0,
+  val nextDrillDueAtMillis: Long? = null,
 ) {
   fun isBlunderHighlighted(move: AnalyzedMove): Boolean = when (mode) {
     GameMode.VS_BOT -> move.isWhiteMove == (playerSide == PieceColor.WHITE)
@@ -157,6 +162,7 @@ fun AnalysisScreen(
   themeBrightness: ThemeBrightness = ThemeBrightness.SYSTEM,
   blendColorScheme: BlendColorScheme = BlendColorScheme.COBALT_ROYAL,
   royalPrototype: RoyalPrototype = RoyalPrototype.TACTILE,
+  hasSampleData: Boolean = false,
   onToggleHaptics: (Boolean) -> Unit = {},
   onSelectRatingScale: (RatingScale) -> Unit = {},
   onSelectDesignLanguage: (DesignLanguage) -> Unit = {},
@@ -164,6 +170,8 @@ fun AnalysisScreen(
   onSelectThemeBrightness: (ThemeBrightness) -> Unit = {},
   onSelectBlendColorScheme: (BlendColorScheme) -> Unit = {},
   onSelectRoyalPrototype: (RoyalPrototype) -> Unit = {},
+  onInjectSampleData: () -> Unit = {},
+  onClearSampleData: () -> Unit = {},
   onNavigateBack: () -> Unit,
   onFlipBoard: () -> Unit,
   onSelectPly: (Int) -> Unit,
@@ -180,6 +188,7 @@ fun AnalysisScreen(
   onSelectExplorationPly: (Int) -> Unit = {},
   onExitExploration: () -> Unit = {},
   onRetryAnalysis: () -> Unit = {},
+  onDrillGameMistakes: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   BackHandler(onBack = onNavigateBack)
@@ -386,12 +395,14 @@ fun AnalysisScreen(
             AnalysisLowerCards(
               state = state,
               selectedAnalyzed = selectedAnalyzed,
+              mistakeCount = blunderOrMistakePlies.size,
               onSelectPly = onSelectPly,
               onPlayRefutationStep = onPlayRefutationStep,
               onResetRefutation = onResetRefutation,
               onSelectExplorationPly = onSelectExplorationPly,
               onExitExploration = onExitExploration,
               onRetryAnalysis = onRetryAnalysis,
+              onDrillGameMistakes = onDrillGameMistakes,
             )
           }
         } else {
@@ -445,12 +456,14 @@ fun AnalysisScreen(
               AnalysisLowerCards(
                 state = state,
                 selectedAnalyzed = selectedAnalyzed,
+                mistakeCount = blunderOrMistakePlies.size,
                 onSelectPly = onSelectPly,
                 onPlayRefutationStep = onPlayRefutationStep,
                 onResetRefutation = onResetRefutation,
                 onSelectExplorationPly = onSelectExplorationPly,
                 onExitExploration = onExitExploration,
                 onRetryAnalysis = onRetryAnalysis,
+                onDrillGameMistakes = onDrillGameMistakes,
               )
             }
           }
@@ -515,6 +528,7 @@ fun AnalysisScreen(
       themeBrightness = themeBrightness,
       blendColorScheme = blendColorScheme,
       royalPrototype = royalPrototype,
+      hasSampleData = hasSampleData,
       onToggleHaptics = onToggleHaptics,
       onSelectRatingScale = onSelectRatingScale,
       onSelectDesignLanguage = onSelectDesignLanguage,
@@ -522,6 +536,8 @@ fun AnalysisScreen(
       onSelectThemeBrightness = onSelectThemeBrightness,
       onSelectBlendColorScheme = onSelectBlendColorScheme,
       onSelectRoyalPrototype = onSelectRoyalPrototype,
+      onInjectSampleData = onInjectSampleData,
+      onClearSampleData = onClearSampleData,
       onDismiss = { showSettingsDialog = false },
     )
   }
@@ -568,7 +584,7 @@ private fun ThemedEvalBar(
         fontWeight = FontWeight.Bold,
         fontFeatureSettings = "tnum",
       ),
-      color = if (whiteAdvantage) Color(0xFF15181C) else style.evalBarWhite,
+      color = if (whiteAdvantage) contrastInkOn(style.evalBarWhite) else contrastInkOn(style.evalBarBlack),
       modifier = Modifier
         .align(if (whiteAdvantage) Alignment.CenterStart else Alignment.CenterEnd)
         .padding(horizontal = 8.dp),
@@ -770,12 +786,14 @@ private fun TransportAndBlunderBar(
 private fun AnalysisLowerCards(
   state: AnalysisUiState,
   selectedAnalyzed: AnalyzedMove?,
+  mistakeCount: Int,
   onSelectPly: (Int) -> Unit,
   onPlayRefutationStep: () -> Unit,
   onResetRefutation: () -> Unit,
   onSelectExplorationPly: (Int) -> Unit,
   onExitExploration: () -> Unit,
   onRetryAnalysis: () -> Unit,
+  onDrillGameMistakes: () -> Unit,
 ) {
   val style = KnightLabTheme.style
   Column(
@@ -850,6 +868,78 @@ private fun AnalysisLowerCards(
           color = style.textSecondary,
           modifier = Modifier.padding(12.dp),
         )
+      }
+    }
+
+    if (!state.isAnalyzing && !state.isExploring && mistakeCount > 0) {
+      if (state.dueDrillMistakeCount > 0) {
+        ThemedPanel(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onDrillGameMistakes)
+            .testTag("analysis_drill_mistakes_button"),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.School,
+              contentDescription = null,
+              tint = style.accentPrimary,
+              modifier = Modifier.size(19.dp),
+            )
+            Text(
+              text = "Drill ${state.dueDrillMistakeCount} ${if (state.dueDrillMistakeCount == 1) "mistake" else "mistakes"} from this game",
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+              color = style.textPrimary,
+              modifier = Modifier.weight(1f),
+            )
+            Icon(
+              imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+              contentDescription = null,
+              tint = style.accentPrimary,
+              modifier = Modifier.size(16.dp),
+            )
+          }
+        }
+      } else {
+        val waitText = state.nextDrillDueAtMillis?.let {
+          BlunderDrillManager.formatRemainingTime(it, System.currentTimeMillis())
+        }
+        ThemedPanel(
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("analysis_drill_cleared_card"),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.School,
+              contentDescription = null,
+              tint = style.evalBest,
+              modifier = Modifier.size(19.dp),
+            )
+            Text(
+              text = if (waitText != null) {
+                "Mistakes cleared • Next review in $waitText"
+              } else {
+                "All mistakes from this game mastered"
+              },
+              style = MaterialTheme.typography.labelLarge,
+              color = style.textSecondary,
+              modifier = Modifier.weight(1f),
+            )
+          }
+        }
       }
     }
 

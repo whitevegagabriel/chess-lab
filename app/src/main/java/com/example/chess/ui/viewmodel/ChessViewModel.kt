@@ -3,19 +3,26 @@ package com.example.chess.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.chess.debug.TestDataHooks
 import com.example.chess.engine.BlunderAnalyzer
+import com.example.chess.engine.BlunderDrillManager
 import com.example.chess.engine.ChessEngine
 import com.example.chess.engine.ChessHelpers
+import com.example.chess.engine.DrillOutcome
+import com.example.chess.engine.DrillQueueAction
 import com.example.chess.engine.EngineSearchResult
 import com.example.chess.engine.LivePositionEvalTracker
 import com.example.chess.engine.PgnParseResult
 import com.example.chess.engine.PgnParser
 import com.example.chess.engine.PureKotlinChessEngine
 import com.example.chess.model.BlendColorScheme
+import com.example.chess.model.BlunderDrillCard
+import com.example.chess.model.BlunderDrillSummary
 import com.example.chess.model.BotDifficulty
 import com.example.chess.model.BotDifficultyCatalog
 import com.example.chess.model.DesignLanguage
 import com.example.chess.model.DifficultyPreset
+import com.example.chess.model.DrillCardProgress
 import com.example.chess.model.GameMode
 import com.example.chess.model.MaterialPalette
 import com.example.chess.model.MoveQuality
@@ -27,12 +34,15 @@ import com.example.chess.model.SideChoice
 import com.example.chess.model.ThemeBrightness
 import com.example.chess.model.TimeControl
 import com.example.chess.storage.AppPreferences
+import com.example.chess.storage.BlunderDrillRepository
 import com.example.chess.storage.GameRepository
 import com.example.chess.ui.components.BoardArrow
 import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
 import com.example.chess.ui.haptics.ChessHaptic
 import com.example.chess.ui.screens.AnalysisUiState
+import com.example.chess.ui.screens.BlunderDrillUiState
+import com.example.chess.ui.screens.DrillCardPhase
 import com.example.chess.ui.screens.GameUiState
 import com.example.chess.ui.screens.PendingPromotion
 import com.example.ui.theme.ArrowBestGreen
@@ -70,6 +80,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   private val engine: ChessEngine = PureKotlinChessEngine()
   private val analyzer = BlunderAnalyzer(engine)
   private val repository = GameRepository(application.applicationContext)
+  private val drillRepository = BlunderDrillRepository(application.applicationContext)
   private val appPreferences = AppPreferences(application.applicationContext)
 
   private val _homeState = MutableStateFlow(
@@ -84,6 +95,15 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
   private val _analysisState = MutableStateFlow(AnalysisUiState())
   val analysisState: StateFlow<AnalysisUiState> = _analysisState.asStateFlow()
+
+  private val _drillSummary = MutableStateFlow(BlunderDrillSummary())
+  val drillSummary: StateFlow<BlunderDrillSummary> = _drillSummary.asStateFlow()
+
+  private val _drillState = MutableStateFlow(BlunderDrillUiState())
+  val drillState: StateFlow<BlunderDrillUiState> = _drillState.asStateFlow()
+
+  private val _hasSampleData = MutableStateFlow(false)
+  val hasSampleData: StateFlow<Boolean> = _hasSampleData.asStateFlow()
 
   private val _hapticsEnabled = MutableStateFlow(appPreferences.isHapticsEnabled())
   val hapticsEnabled: StateFlow<Boolean> = _hapticsEnabled.asStateFlow()
@@ -109,6 +129,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   private val _hapticEvents = MutableSharedFlow<ChessHaptic>(extraBufferCapacity = 16)
   val hapticEvents: SharedFlow<ChessHaptic> = _hapticEvents.asSharedFlow()
 
+  private var drillProgressByCardId: Map<String, DrillCardProgress> = emptyMap()
   private val liveEvalTracker = LivePositionEvalTracker()
   private var liveBoard = Board()
   private var moveRecords = mutableListOf<MoveRecord>()
@@ -121,10 +142,17 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   private var activeAnalysisSavedGame: SavedGame? = null
   private var analysisJob: Job? = null
   private var branchEvalJob: Job? = null
+  private var drillEvalJob: Job? = null
+  private var drillBotJob: Job? = null
+  private var drillDueRefreshJob: Job? = null
   private var gameSavedId: String? = null
 
   init {
-    refreshSavedGames()
+    viewModelScope.launch {
+      drillProgressByCardId = drillRepository.loadAllProgress()
+      val games = repository.loadAllGames()
+      applyLoadedGames(games)
+    }
   }
 
   fun setHapticsEnabled(enabled: Boolean) {
@@ -138,6 +166,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   fun setRatingScale(scale: RatingScale) {
     appPreferences.setRatingScale(scale)
     _ratingScale.value = scale
+    refreshDrillSummary(_homeState.value.savedGames)
     emitHaptic(ChessHaptic.STEP)
   }
 
@@ -201,7 +230,106 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   fun refreshSavedGames() {
     viewModelScope.launch {
       val games = repository.loadAllGames()
-      _homeState.update { it.copy(savedGames = games) }
+      applyLoadedGames(games)
+    }
+  }
+
+  private fun applyLoadedGames(games: List<SavedGame>) {
+    _homeState.update { it.copy(savedGames = games) }
+    _hasSampleData.value = TestDataHooks.isAvailable &&
+      games.any { it.id.startsWith(TestDataHooks.SAMPLE_GAME_ID_PREFIX) }
+    refreshDrillSummary(games)
+  }
+
+  fun injectSampleBlunders() {
+    if (!TestDataHooks.isAvailable) return
+    viewModelScope.launch {
+      val samples = TestDataHooks.buildSampleGames(System.currentTimeMillis())
+      for (sample in samples) {
+        repository.saveGame(sample)
+      }
+      val cleanedProgress = drillProgressByCardId.filterKeys { cardId ->
+        !cardId.startsWith(TestDataHooks.SAMPLE_GAME_ID_PREFIX)
+      }
+      if (cleanedProgress.size != drillProgressByCardId.size) {
+        drillProgressByCardId = cleanedProgress
+        drillRepository.saveAllProgress(cleanedProgress)
+      }
+      val games = repository.loadAllGames()
+      applyLoadedGames(games)
+      emitHaptic(ChessHaptic.STEP)
+    }
+  }
+
+  fun clearSampleBlunders() {
+    if (!TestDataHooks.isAvailable) return
+    viewModelScope.launch {
+      val existing = repository.loadAllGames()
+      for (game in existing) {
+        if (game.id.startsWith(TestDataHooks.SAMPLE_GAME_ID_PREFIX)) {
+          repository.deleteGame(game.id)
+        }
+      }
+      val cleanedProgress = drillProgressByCardId.filterKeys { cardId ->
+        !cardId.startsWith(TestDataHooks.SAMPLE_GAME_ID_PREFIX)
+      }
+      if (cleanedProgress.size != drillProgressByCardId.size) {
+        drillProgressByCardId = cleanedProgress
+        drillRepository.saveAllProgress(cleanedProgress)
+      }
+      val games = repository.loadAllGames()
+      applyLoadedGames(games)
+      emitHaptic(ChessHaptic.STEP)
+    }
+  }
+
+  fun refreshDrillSchedule() {
+    refreshDrillSummary(_homeState.value.savedGames)
+  }
+
+  private fun refreshDrillSummary(games: List<SavedGame>) {
+    val now = System.currentTimeMillis()
+    val summary = BlunderDrillManager.summarizeDeck(
+      savedGames = games,
+      progressByCardId = drillProgressByCardId,
+      ratingScale = _ratingScale.value,
+      nowMillis = now,
+    )
+    _drillSummary.value = summary
+
+    val activeAnalysisId = _analysisState.value.gameId
+    if (activeAnalysisId.isNotEmpty()) {
+      val allCards = BlunderDrillManager.extractCards(games, _ratingScale.value)
+      val gameCards = allCards.filter { it.gameId == activeAnalysisId }
+      val dueForGame = BlunderDrillManager.buildSessionQueue(
+        allCards = gameCards,
+        progressByCardId = drillProgressByCardId,
+        nowMillis = now,
+        filterGameId = activeAnalysisId,
+      ).size
+      val nextDueForGame = BlunderDrillManager.nextDueAtMillis(
+        cards = gameCards,
+        progressByCardId = drillProgressByCardId,
+        nowMillis = now,
+      )
+      _analysisState.update { cur ->
+        if (cur.gameId == activeAnalysisId) {
+          cur.copy(
+            dueDrillMistakeCount = dueForGame,
+            nextDrillDueAtMillis = nextDueForGame,
+          )
+        } else cur
+      }
+    }
+
+    drillDueRefreshJob?.cancel()
+    val nextDueAt = summary.nextDueAtMillis
+    if (nextDueAt != null) {
+      drillDueRefreshJob = viewModelScope.launch {
+        val waitMs = (nextDueAt - System.currentTimeMillis()).coerceAtLeast(50L)
+        delay(waitMs)
+        refreshDrillSummary(_homeState.value.savedGames)
+      }
     }
   }
 
@@ -832,6 +960,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       flipped = game.mode == GameMode.VS_BOT && game.playerSide == PieceColor.BLACK,
     )
     recomputeAnalysisBoard()
+    refreshDrillSummary(_homeState.value.savedGames)
 
     if (cached == null && game.moves.isNotEmpty()) {
       val evalGen = liveEvalTracker.currentGeneration()
@@ -886,6 +1015,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             )
           }
           recomputeAnalysisBoard()
+          refreshDrillSummary(_homeState.value.savedGames)
         } catch (ce: CancellationException) {
           throw ce
         } catch (_: Throwable) {
@@ -1463,5 +1593,741 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         arrows = arrows,
       )
     }
+  }
+
+  // ---- Blunder Drill Flashcard Stack ----
+
+  fun openBlunderDrill(gameId: String? = null) {
+    drillEvalJob?.cancel()
+    drillBotJob?.cancel()
+    viewModelScope.launch {
+      val games = _homeState.value.savedGames.ifEmpty { repository.loadAllGames() }
+      if (drillProgressByCardId.isEmpty()) {
+        drillProgressByCardId = drillRepository.loadAllProgress()
+      }
+      val now = System.currentTimeMillis()
+      val allCards = BlunderDrillManager.extractCards(games, _ratingScale.value)
+      val scopedCards = if (gameId != null) {
+        allCards.filter { it.gameId == gameId }
+      } else {
+        allCards
+      }
+      val scopedTitle = gameId?.let { gid ->
+        val g = games.firstOrNull { it.id == gid }
+        when (g?.mode) {
+          GameMode.IMPORTED_PGN -> "${g.whiteName ?: "White"} vs ${g.blackName ?: "Black"}"
+          GameMode.LOCAL_PASS_AND_PLAY -> "Pass & Play Mistakes"
+          GameMode.VS_BOT -> "Game Mistakes"
+          null -> "Game Mistakes"
+        }
+      }
+      val sessionQueue = BlunderDrillManager.buildSessionQueue(
+        allCards = allCards,
+        progressByCardId = drillProgressByCardId,
+        nowMillis = now,
+        filterGameId = gameId,
+      )
+      val masteredTotal = scopedCards.count { drillProgressByCardId[it.cardId]?.isMastered == true }
+      val nextDue = BlunderDrillManager.nextDueAtMillis(
+        cards = scopedCards,
+        progressByCardId = drillProgressByCardId,
+        nowMillis = now,
+      )
+
+      val baseState = BlunderDrillUiState(
+        scopedGameId = gameId,
+        scopedTitle = scopedTitle,
+        queue = sessionQueue,
+        initialQueueCount = sessionQueue.size,
+        totalMasteredInDeck = masteredTotal,
+        totalCardsInDeck = scopedCards.size,
+        nextDueAtMillis = nextDue,
+      )
+      _drillState.value = prepareDrillCardState(baseState, sessionQueue.firstOrNull())
+      refreshDrillSummary(games)
+    }
+  }
+
+  fun flipDrillBoard() {
+    emitHaptic(ChessHaptic.STEP)
+    _drillState.update { it.copy(flipped = !it.flipped) }
+  }
+
+  fun revealDrillHint() {
+    val state = _drillState.value
+    val card = state.currentCard ?: return
+    if (state.phase != DrillCardPhase.ATTEMPTING || state.hintTier >= 2) return
+
+    val nextTier = state.hintTier + 1
+    emitHaptic(ChessHaptic.STEP)
+
+    if (nextTier == 1) {
+      _drillState.update {
+        it.copy(
+          hintTier = 1,
+          usedHintOnCurrentCard = true,
+        )
+      }
+    } else {
+      val board = buildDrillBoard(state)
+      val bestFromSq = ChessHelpers.uciSquareToIndex(card.bestMoveUci.take(2))
+      val legalFromPiece = if (bestFromSq != null) {
+        val fromSq = ChessHelpers.indexToSquare(bestFromSq)
+        board.legalMoves()
+          .filter { it.from == fromSq }
+          .map { ChessHelpers.squareToIndex(it.to) }
+          .toSet()
+      } else emptySet()
+
+      _drillState.update {
+        it.copy(
+          hintTier = 2,
+          usedHintOnCurrentCard = true,
+          selectedSquare = if (legalFromPiece.isNotEmpty()) bestFromSq else it.selectedSquare,
+          legalTargets = if (legalFromPiece.isNotEmpty()) legalFromPiece else it.legalTargets,
+        )
+      }
+    }
+  }
+
+  fun skipCurrentDrillCard() {
+    val state = _drillState.value
+    if (state.phase == DrillCardPhase.EVALUATING ||
+      state.isResolved ||
+      state.hasPassedCurrentCard ||
+      state.currentCard == null
+    ) return
+    drillEvalJob?.cancel()
+    drillBotJob?.cancel()
+    emitHaptic(ChessHaptic.STEP)
+    val nextQueue = BlunderDrillManager.nextSessionQueue(state.queue, DrillQueueAction.SKIP)
+    val nextState = state.copy(
+      queue = nextQueue,
+      skippedCount = state.skippedCount + 1,
+    )
+    _drillState.value = prepareDrillCardState(nextState, nextQueue.firstOrNull())
+  }
+
+  fun retryCurrentDrillCard() {
+    val state = _drillState.value
+    val card = state.currentCard ?: return
+    val canRetry = state.phase == DrillCardPhase.RESOLVED_FAIL ||
+      state.phase == DrillCardPhase.RESOLVED_PASS ||
+      state.hasPassedCurrentCard
+    if (!canRetry) return
+    drillEvalJob?.cancel()
+    drillBotJob?.cancel()
+    emitHaptic(ChessHaptic.STEP)
+    val preserveCleanPass = state.hasPassedCurrentCard || state.phase == DrillCardPhase.RESOLVED_PASS
+    val reset = prepareDrillCardState(state, card)
+    _drillState.value = if (preserveCleanPass) {
+      reset.copy(
+        hasPassedCurrentCard = true,
+        pendingQueueAction = DrillQueueAction.CLEAN_PASS,
+      )
+    } else {
+      reset
+    }
+  }
+
+  fun startDrillOpponentPlayOut() {
+    val state = _drillState.value
+    val card = state.currentCard ?: return
+    val grade = state.lastGrade ?: return
+    if (!state.isResolved || state.isAttemptPositionTerminal) return
+    drillBotJob?.cancel()
+    emitHaptic(ChessHaptic.STEP)
+
+    val playBoard = Board().apply { runCatching { loadFromFen(grade.fenAfterAttempt) } }
+    val statusNote = terminalStatusNote(playBoard)
+    val updated = state.copy(
+      isPlayingOutWithBot = true,
+      isBotThinking = false,
+      playOutBaseFen = grade.fenAfterAttempt,
+      playOutStatusNote = statusNote,
+      sandboxMoves = emptyList(),
+      selectedSquare = null,
+      legalTargets = emptySet(),
+      pendingPromotion = null,
+    )
+    _drillState.value = recomputeDrillBoardVisuals(updated)
+    if (statusNote == null) {
+      triggerDrillBotReplyIfNeeded()
+    }
+  }
+
+  fun stopDrillOpponentPlayOut() {
+    val state = _drillState.value
+    if (!state.isPlayingOutWithBot) return
+    drillBotJob?.cancel()
+    emitHaptic(ChessHaptic.STEP)
+    val updated = state.copy(
+      isPlayingOutWithBot = false,
+      isBotThinking = false,
+      playOutBaseFen = null,
+      playOutStatusNote = null,
+      sandboxMoves = emptyList(),
+      selectedSquare = null,
+      legalTargets = emptySet(),
+      pendingPromotion = null,
+    )
+    _drillState.value = recomputeDrillBoardVisuals(updated)
+  }
+
+  fun undoDrillSandbox() {
+    val state = _drillState.value
+    val card = state.currentCard ?: return
+    if (!state.isPlayingOutWithBot || state.isBotThinking || state.sandboxMoves.isEmpty()) return
+    val userMoveLast = state.sandboxMoves.last().isWhiteMove == card.isWhiteToMove
+    val updatedMoves = when {
+      userMoveLast -> state.sandboxMoves.dropLast(1)
+      state.sandboxMoves.size >= 2 -> state.sandboxMoves.dropLast(2)
+      else -> return
+    }
+    emitHaptic(ChessHaptic.STEP)
+    val updated = state.copy(
+      sandboxMoves = updatedMoves,
+      playOutStatusNote = null,
+      selectedSquare = null,
+      legalTargets = emptySet(),
+      pendingPromotion = null,
+    )
+    _drillState.value = recomputeDrillBoardVisuals(updated)
+  }
+
+  fun advanceToNextDrillCard() {
+    val state = _drillState.value
+    if ((!state.isResolved && !state.hasPassedCurrentCard) || state.currentCard == null) return
+    drillEvalJob?.cancel()
+    drillBotJob?.cancel()
+    val action = if (state.hasPassedCurrentCard) {
+      DrillQueueAction.CLEAN_PASS
+    } else {
+      state.pendingQueueAction ?: DrillQueueAction.CLEAN_PASS
+    }
+    emitHaptic(ChessHaptic.STEP)
+    val nextQueue = BlunderDrillManager.nextSessionQueue(state.queue, action)
+    val nextState = state.copy(queue = nextQueue)
+    _drillState.value = prepareDrillCardState(nextState, nextQueue.firstOrNull())
+  }
+
+  fun resetDrillSandbox() {
+    val state = _drillState.value
+    if (!state.isResolved || state.sandboxMoves.isEmpty()) return
+    drillBotJob?.cancel()
+    emitHaptic(ChessHaptic.STEP)
+    val cleared = state.copy(
+      sandboxMoves = emptyList(),
+      isBotThinking = false,
+      playOutStatusNote = null,
+      selectedSquare = null,
+      legalTargets = emptySet(),
+      pendingPromotion = null,
+    )
+    _drillState.value = recomputeDrillBoardVisuals(cleared)
+    if (state.isPlayingOutWithBot) {
+      triggerDrillBotReplyIfNeeded()
+    }
+  }
+
+  fun onDrillSquareTap(squareIndex: Int) {
+    val state = _drillState.value
+    val card = state.currentCard ?: return
+    if (state.phase == DrillCardPhase.EVALUATING || state.isBotThinking || state.pendingPromotion != null) return
+    if (state.phase == DrillCardPhase.RESOLVED_FAIL && !state.isPlayingOutWithBot) return
+
+    val board = buildDrillBoard(state)
+    if (board.isMated || board.isStaleMate || board.isDraw) {
+      _drillState.update { it.copy(selectedSquare = null, legalTargets = emptySet()) }
+      return
+    }
+    if (state.isPlayingOutWithBot) {
+      val userSide = if (card.isWhiteToMove) Side.WHITE else Side.BLACK
+      if (board.sideToMove != userSide) return
+    }
+
+    val currentSelected = state.selectedSquare
+    if (currentSelected != null && squareIndex in state.legalTargets) {
+      tryDrillMove(board, currentSelected, squareIndex)
+      return
+    }
+
+    if (currentSelected == squareIndex) {
+      _drillState.update { it.copy(selectedSquare = null, legalTargets = emptySet()) }
+      return
+    }
+
+    val sq = ChessHelpers.indexToSquare(squareIndex)
+    val piece = board.getPiece(sq)
+    if (piece != Piece.NONE && piece.pieceSide == board.sideToMove) {
+      val targets = board.legalMoves()
+        .filter { it.from == sq }
+        .map { ChessHelpers.squareToIndex(it.to) }
+        .toSet()
+      if (targets.isNotEmpty()) emitHaptic(ChessHaptic.PICKUP)
+      _drillState.update {
+        it.copy(
+          selectedSquare = if (targets.isNotEmpty()) squareIndex else null,
+          legalTargets = targets,
+        )
+      }
+    } else {
+      _drillState.update { it.copy(selectedSquare = null, legalTargets = emptySet()) }
+    }
+  }
+
+  fun onDrillDragMove(fromSq: Int, toSq: Int) {
+    val state = _drillState.value
+    val card = state.currentCard ?: return
+    if (state.phase == DrillCardPhase.EVALUATING || state.isBotThinking || state.pendingPromotion != null) return
+    if (state.phase == DrillCardPhase.RESOLVED_FAIL && !state.isPlayingOutWithBot) return
+
+    val board = buildDrillBoard(state)
+    if (board.isMated || board.isStaleMate || board.isDraw) {
+      _drillState.update { it.copy(selectedSquare = null, legalTargets = emptySet()) }
+      return
+    }
+    if (state.isPlayingOutWithBot) {
+      val userSide = if (card.isWhiteToMove) Side.WHITE else Side.BLACK
+      if (board.sideToMove != userSide) return
+    }
+    tryDrillMove(board, fromSq, toSq)
+  }
+
+  fun chooseDrillPromotion(pieceType: PieceType) {
+    val state = _drillState.value
+    val promo = state.pendingPromotion ?: return
+    _drillState.update { it.copy(pendingPromotion = null) }
+    val board = buildDrillBoard(state)
+    val move = ChessHelpers.findLegalMove(board, promo.fromSquare, promo.toSquare, pieceType) ?: return
+    handleLegalDrillMove(board, move)
+  }
+
+  fun cancelDrillPromotion() {
+    _drillState.update {
+      it.copy(pendingPromotion = null, selectedSquare = null, legalTargets = emptySet())
+    }
+  }
+
+  private fun tryDrillMove(board: Board, fromSq: Int, toSq: Int) {
+    if (ChessHelpers.needsPromotionChoice(board, fromSq, toSq)) {
+      val sideColor = if (board.sideToMove == Side.WHITE) PieceColor.WHITE else PieceColor.BLACK
+      _drillState.update {
+        it.copy(
+          pendingPromotion = PendingPromotion(fromSq, toSq, sideColor),
+          selectedSquare = null,
+          legalTargets = emptySet(),
+        )
+      }
+      return
+    }
+
+    val move = ChessHelpers.findLegalMove(board, fromSq, toSq) ?: run {
+      _drillState.update { it.copy(selectedSquare = null, legalTargets = emptySet()) }
+      return
+    }
+    handleLegalDrillMove(board, move)
+  }
+
+  private fun handleLegalDrillMove(board: Board, move: Move) {
+    val state = _drillState.value
+    val card = state.currentCard ?: return
+
+    // After a card is resolved, any follow-up moves are strictly ephemeral exploration:
+    // they NEVER trigger new grades or add new blunders to the stack.
+    if (state.isResolved) {
+      val fenBefore = board.fen
+      val isWhite = board.sideToMove == Side.WHITE
+      val san = ChessHelpers.computeSan(board, move)
+      val uci = ChessHelpers.moveToUci(move)
+      val movedPiece = board.getPiece(move.from)
+      val isCapture = board.getPiece(move.to) != Piece.NONE ||
+        (movedPiece.pieceType == LibPieceType.PAWN && move.from.file != move.to.file)
+      if (!board.doMove(move, true)) return
+
+      emitHaptic(hapticForBoardMove(san, isCapture, board))
+      val sandboxRec = MoveRecord(
+        ply = state.sandboxMoves.size + 1,
+        san = san,
+        uci = uci,
+        fenBefore = fenBefore,
+        fenAfter = board.fen,
+        isWhiteMove = isWhite,
+      )
+      val statusNote = terminalStatusNote(board)
+      val nextState = state.copy(
+        sandboxMoves = state.sandboxMoves + sandboxRec,
+        playOutStatusNote = statusNote,
+        selectedSquare = null,
+        legalTargets = emptySet(),
+        pendingPromotion = null,
+      )
+      _drillState.value = recomputeDrillBoardVisuals(nextState)
+      if (state.isPlayingOutWithBot && statusNote == null) {
+        triggerDrillBotReplyIfNeeded()
+      }
+      return
+    }
+
+    if (state.phase != DrillCardPhase.ATTEMPTING) return
+    val movedPiece = board.getPiece(move.from)
+    val san = ChessHelpers.computeSan(board, move)
+    val isCapture = board.getPiece(move.to) != Piece.NONE ||
+      (movedPiece.pieceType == LibPieceType.PAWN && move.from.file != move.to.file)
+    val simBoard = board.clone().apply { doMove(move, true) }
+    emitHaptic(hapticForBoardMove(san, isCapture, simBoard))
+
+    val activeCardId = card.cardId
+    val usedHint = state.usedHintOnCurrentCard
+    val passAlreadyLocked = state.hasPassedCurrentCard
+    _drillState.update {
+      it.copy(
+        phase = DrillCardPhase.EVALUATING,
+        selectedSquare = null,
+        legalTargets = emptySet(),
+        pendingPromotion = null,
+      )
+    }
+
+    drillEvalJob?.cancel()
+    drillEvalJob = viewModelScope.launch {
+      val grade = try {
+        BlunderDrillManager.gradeAttempt(
+          engine = engine,
+          card = card,
+          move = move,
+          usedHint = usedHint,
+        )
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
+        _drillState.update { cur ->
+          if (cur.currentCard?.cardId == activeCardId) {
+            cur.copy(phase = DrillCardPhase.ATTEMPTING)
+          } else cur
+        }
+        return@launch
+      }
+
+      val now = System.currentTimeMillis()
+      val (resolvedProgress, resolvedQueueAction) = BlunderDrillManager.resolveOutcomeProgress(
+        existing = drillProgressByCardId[card.cardId],
+        cardId = card.cardId,
+        outcome = grade.outcome,
+        hasPriorCleanPassOnCard = passAlreadyLocked,
+        nowMillis = now,
+      )
+      if (!passAlreadyLocked && resolvedProgress != null) {
+        drillProgressByCardId = drillProgressByCardId + (card.cardId to resolvedProgress)
+        drillRepository.saveAllProgress(drillProgressByCardId)
+      }
+
+      val games = _homeState.value.savedGames
+      if (!passAlreadyLocked) {
+        refreshDrillSummary(games)
+      }
+      val allCards = BlunderDrillManager.extractCards(games, _ratingScale.value)
+      val activeScopedGameId = _drillState.value.scopedGameId
+      val scopedCards = if (activeScopedGameId != null) {
+        allCards.filter { it.gameId == activeScopedGameId }
+      } else {
+        allCards
+      }
+      val totalMastered = scopedCards.count { drillProgressByCardId[it.cardId]?.isMastered == true }
+      val nextDue = BlunderDrillManager.nextDueAtMillis(
+        cards = scopedCards,
+        progressByCardId = drillProgressByCardId,
+        nowMillis = now,
+      )
+
+      val nextPhase = when (grade.outcome) {
+        DrillOutcome.CLEAN_PASS -> DrillCardPhase.RESOLVED_PASS
+        DrillOutcome.HINT_SOLVED -> DrillCardPhase.RESOLVED_HINT
+        DrillOutcome.FAILED -> DrillCardPhase.RESOLVED_FAIL
+      }
+      val attemptBoard = Board().apply { runCatching { loadFromFen(grade.fenAfterAttempt) } }
+      val attemptTerminal = terminalStatusNote(attemptBoard) != null
+
+      _drillState.update { cur ->
+        if (cur.currentCard?.cardId != activeCardId) {
+          cur
+        } else {
+          val passNowLocked = cur.hasPassedCurrentCard || grade.outcome == DrillOutcome.CLEAN_PASS
+          val countThisAttempt = !cur.hasPassedCurrentCard
+          val resolved = cur.copy(
+            phase = nextPhase,
+            lastGrade = grade,
+            hasPassedCurrentCard = passNowLocked,
+            pendingQueueAction = if (passNowLocked) DrillQueueAction.CLEAN_PASS else resolvedQueueAction,
+            currentProgress = resolvedProgress ?: cur.currentProgress,
+            totalMasteredInDeck = totalMastered,
+            totalCardsInDeck = scopedCards.size,
+            nextDueAtMillis = nextDue,
+            completedCleanCount = cur.completedCleanCount +
+              if (countThisAttempt && grade.outcome == DrillOutcome.CLEAN_PASS) 1 else 0,
+            hintSolvedCount = cur.hintSolvedCount +
+              if (countThisAttempt && grade.outcome == DrillOutcome.HINT_SOLVED) 1 else 0,
+            failedCount = cur.failedCount +
+              if (countThisAttempt && grade.outcome == DrillOutcome.FAILED) 1 else 0,
+            isAttemptPositionTerminal = attemptTerminal,
+            isPlayingOutWithBot = false,
+            isBotThinking = false,
+            playOutBaseFen = null,
+            playOutStatusNote = null,
+            sandboxMoves = emptyList(),
+            selectedSquare = null,
+            legalTargets = emptySet(),
+          )
+          recomputeDrillBoardVisuals(resolved)
+        }
+      }
+    }
+  }
+
+  private fun triggerDrillBotReplyIfNeeded() {
+    val state = _drillState.value
+    val card = state.currentCard ?: return
+    if (!state.isPlayingOutWithBot) return
+
+    val board = buildDrillBoard(state)
+    val preStatus = terminalStatusNote(board)
+    if (preStatus != null) {
+      _drillState.update { it.copy(isBotThinking = false, playOutStatusNote = preStatus) }
+      return
+    }
+    val userSide = if (card.isWhiteToMove) Side.WHITE else Side.BLACK
+    if (board.sideToMove == userSide) return
+
+    val targetCardId = card.cardId
+    val expectedSandboxSize = state.sandboxMoves.size
+    val fen = board.fen
+    val level = state.opponentBotLevel
+
+    drillBotJob?.cancel()
+    _drillState.update { it.copy(isBotThinking = true) }
+
+    drillBotJob = viewModelScope.launch {
+      val start = System.currentTimeMillis()
+      val result = try {
+        engine.chooseBotMove(fen, level)
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
+        _drillState.update { cur ->
+          if (cur.currentCard?.cardId == targetCardId) cur.copy(isBotThinking = false) else cur
+        }
+        return@launch
+      }
+
+      val elapsed = System.currentTimeMillis() - start
+      if (elapsed < 180L) delay(180L - elapsed)
+
+      val latest = _drillState.value
+      if (latest.currentCard?.cardId != targetCardId ||
+        !latest.isPlayingOutWithBot ||
+        latest.sandboxMoves.size != expectedSandboxSize
+      ) {
+        return@launch
+      }
+
+      val liveBotBoard = buildDrillBoard(latest)
+      val legalMoves = liveBotBoard.legalMoves()
+      val picked = result.bestMoveUci?.let { ChessHelpers.uciToMove(it, liveBotBoard.sideToMove) }
+      val matchedLegal = picked?.let { m ->
+        legalMoves.firstOrNull { it.from == m.from && it.to == m.to && it.promotion == m.promotion }
+      } ?: legalMoves.firstOrNull()
+
+      if (matchedLegal == null) {
+        _drillState.update { cur ->
+          if (cur.currentCard?.cardId == targetCardId) {
+            cur.copy(isBotThinking = false, playOutStatusNote = terminalStatusNote(liveBotBoard))
+          } else cur
+        }
+        return@launch
+      }
+
+      val fenBefore = liveBotBoard.fen
+      val isWhite = liveBotBoard.sideToMove == Side.WHITE
+      val san = ChessHelpers.computeSan(liveBotBoard, matchedLegal)
+      val uci = ChessHelpers.moveToUci(matchedLegal)
+      val movedPiece = liveBotBoard.getPiece(matchedLegal.from)
+      val isCapture = liveBotBoard.getPiece(matchedLegal.to) != Piece.NONE ||
+        (movedPiece.pieceType == LibPieceType.PAWN && matchedLegal.from.file != matchedLegal.to.file)
+      if (!liveBotBoard.doMove(matchedLegal, true)) {
+        _drillState.update { it.copy(isBotThinking = false) }
+        return@launch
+      }
+
+      emitHaptic(hapticForBoardMove(san, isCapture, liveBotBoard))
+      val botRec = MoveRecord(
+        ply = latest.sandboxMoves.size + 1,
+        san = san,
+        uci = uci,
+        fenBefore = fenBefore,
+        fenAfter = liveBotBoard.fen,
+        isWhiteMove = isWhite,
+      )
+      val postStatus = terminalStatusNote(liveBotBoard)
+      _drillState.update { cur ->
+        if (cur.currentCard?.cardId != targetCardId || !cur.isPlayingOutWithBot) {
+          cur
+        } else {
+          val updated = cur.copy(
+            sandboxMoves = cur.sandboxMoves + botRec,
+            isBotThinking = false,
+            playOutStatusNote = postStatus,
+            selectedSquare = null,
+            legalTargets = emptySet(),
+          )
+          recomputeDrillBoardVisuals(updated)
+        }
+      }
+    }
+  }
+
+  private fun terminalStatusNote(board: Board): String? = when {
+    board.isMated -> {
+      val winner = if (board.sideToMove == Side.BLACK) "White" else "Black"
+      "Checkmate — $winner wins"
+    }
+    board.isStaleMate -> "Stalemate"
+    board.isInsufficientMaterial -> "Draw — insufficient material"
+    board.isRepetition(3) -> "Draw — repetition"
+    board.isDraw -> "Draw"
+    else -> null
+  }
+
+  private fun prepareDrillCardState(
+    baseState: BlunderDrillUiState,
+    card: BlunderDrillCard?,
+  ): BlunderDrillUiState {
+    if (card == null) {
+      return baseState.copy(
+        currentProgress = null,
+        phase = DrillCardPhase.ATTEMPTING,
+        hintTier = 0,
+        usedHintOnCurrentCard = false,
+        hasPassedCurrentCard = false,
+        lastGrade = null,
+        pendingQueueAction = null,
+        opponentBotLevel = _homeState.value.selectedBotLevel,
+        isOpponentEloFromGame = false,
+        isAttemptPositionTerminal = false,
+        isPlayingOutWithBot = false,
+        isBotThinking = false,
+        playOutBaseFen = null,
+        playOutStatusNote = null,
+        sandboxMoves = emptyList(),
+        displayPieces = emptyMap(),
+        selectedSquare = null,
+        legalTargets = emptySet(),
+        lastMoveFrom = null,
+        lastMoveTo = null,
+        checkSquare = null,
+        arrows = emptyList(),
+        pendingPromotion = null,
+      )
+    }
+
+    val resolvedOpponent = BlunderDrillManager.resolveOpponentDifficulty(
+      card = card,
+      fallbackBotLevel = _homeState.value.selectedBotLevel,
+    )
+    val resetState = baseState.copy(
+      currentProgress = drillProgressByCardId[card.cardId],
+      phase = DrillCardPhase.ATTEMPTING,
+      hintTier = 0,
+      usedHintOnCurrentCard = false,
+      hasPassedCurrentCard = false,
+      lastGrade = null,
+      pendingQueueAction = null,
+      opponentBotLevel = resolvedOpponent,
+      isOpponentEloFromGame = card.opponentBotElo != null,
+      isAttemptPositionTerminal = false,
+      isPlayingOutWithBot = false,
+      isBotThinking = false,
+      playOutBaseFen = null,
+      playOutStatusNote = null,
+      sandboxMoves = emptyList(),
+      flipped = !card.isWhiteToMove,
+      selectedSquare = null,
+      legalTargets = emptySet(),
+      pendingPromotion = null,
+    )
+    return recomputeDrillBoardVisuals(resetState)
+  }
+
+  private fun buildDrillBoard(state: BlunderDrillUiState): Board {
+    val card = state.currentCard ?: return Board()
+    val lastSandbox = state.sandboxMoves.lastOrNull()
+    val fen = when {
+      lastSandbox != null -> lastSandbox.fenAfter
+      state.playOutBaseFen != null -> state.playOutBaseFen
+      (state.phase == DrillCardPhase.RESOLVED_PASS || state.phase == DrillCardPhase.RESOLVED_HINT) &&
+        state.lastGrade != null -> state.lastGrade.fenAfterAttempt
+      else -> card.fenBefore
+    }
+    return Board().apply {
+      runCatching { loadFromFen(fen) }
+    }
+  }
+
+  private fun recomputeDrillBoardVisuals(state: BlunderDrillUiState): BlunderDrillUiState {
+    val card = state.currentCard ?: return state
+    val board = buildDrillBoard(state)
+    val checkSq = if (board.isKingAttacked) {
+      board.getKingSquare(board.sideToMove)?.let { ChessHelpers.squareToIndex(it) }
+    } else null
+
+    val lastSandbox = state.sandboxMoves.lastOrNull()
+    val (lastFrom, lastTo) = when {
+      lastSandbox != null -> {
+        ChessHelpers.uciSquareToIndex(lastSandbox.uci.take(2)) to
+          ChessHelpers.uciSquareToIndex(lastSandbox.uci.substring(2, 4))
+      }
+      state.playOutBaseFen != null && state.lastGrade != null -> {
+        ChessHelpers.uciSquareToIndex(state.lastGrade.playedUci.take(2)) to
+          ChessHelpers.uciSquareToIndex(state.lastGrade.playedUci.substring(2, 4))
+      }
+      (state.phase == DrillCardPhase.RESOLVED_PASS || state.phase == DrillCardPhase.RESOLVED_HINT) &&
+        state.lastGrade != null -> {
+        ChessHelpers.uciSquareToIndex(state.lastGrade.playedUci.take(2)) to
+          ChessHelpers.uciSquareToIndex(state.lastGrade.playedUci.substring(2, 4))
+      }
+      else -> card.opponentLastMoveFrom to card.opponentLastMoveTo
+    }
+
+    val arrows = if (state.sandboxMoves.isNotEmpty() || state.isPlayingOutWithBot) {
+      emptyList()
+    } else when (state.phase) {
+      DrillCardPhase.RESOLVED_PASS, DrillCardPhase.RESOLVED_HINT -> {
+        val g = state.lastGrade
+        if (g != null && g.playedUci.length >= 4) {
+          val pf = ChessHelpers.uciSquareToIndex(g.playedUci.take(2))
+          val pt = ChessHelpers.uciSquareToIndex(g.playedUci.substring(2, 4))
+          if (pf != null && pt != null) listOf(BoardArrow(pf, pt, ArrowBestGreen)) else emptyList()
+        } else emptyList()
+      }
+      DrillCardPhase.RESOLVED_FAIL -> buildList {
+        val g = state.lastGrade
+        if (g != null && g.playedUci.length >= 4) {
+          val pf = ChessHelpers.uciSquareToIndex(g.playedUci.take(2))
+          val pt = ChessHelpers.uciSquareToIndex(g.playedUci.substring(2, 4))
+          if (pf != null && pt != null) add(BoardArrow(pf, pt, ArrowBlunderRed))
+        }
+        val bf = ChessHelpers.uciSquareToIndex(card.bestMoveUci.take(2))
+        val bt = ChessHelpers.uciSquareToIndex(card.bestMoveUci.substring(2, 4))
+        if (bf != null && bt != null) add(BoardArrow(bf, bt, ArrowBestGreen))
+      }
+      else -> emptyList()
+    }
+
+    return state.copy(
+      displayPieces = ChessHelpers.boardToUiPieces(board),
+      lastMoveFrom = lastFrom,
+      lastMoveTo = lastTo,
+      checkSquare = checkSq,
+      arrows = arrows,
+    )
   }
 }

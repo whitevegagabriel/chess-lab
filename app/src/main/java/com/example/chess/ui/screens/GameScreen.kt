@@ -128,6 +128,7 @@ fun GameScreen(
   themeBrightness: ThemeBrightness = ThemeBrightness.SYSTEM,
   blendColorScheme: BlendColorScheme = BlendColorScheme.COBALT_ROYAL,
   royalPrototype: RoyalPrototype = RoyalPrototype.TACTILE,
+  hasSampleData: Boolean = false,
   onToggleHaptics: (Boolean) -> Unit = {},
   onSelectRatingScale: (RatingScale) -> Unit = {},
   onSelectDesignLanguage: (DesignLanguage) -> Unit = {},
@@ -135,6 +136,8 @@ fun GameScreen(
   onSelectThemeBrightness: (ThemeBrightness) -> Unit = {},
   onSelectBlendColorScheme: (BlendColorScheme) -> Unit = {},
   onSelectRoyalPrototype: (RoyalPrototype) -> Unit = {},
+  onInjectSampleData: () -> Unit = {},
+  onClearSampleData: () -> Unit = {},
   onNavigateBack: () -> Unit,
   onSquareTap: (Int) -> Unit,
   onDragMove: (Int, Int) -> Unit,
@@ -521,6 +524,7 @@ fun GameScreen(
       themeBrightness = themeBrightness,
       blendColorScheme = blendColorScheme,
       royalPrototype = royalPrototype,
+      hasSampleData = hasSampleData,
       onToggleHaptics = onToggleHaptics,
       onSelectRatingScale = onSelectRatingScale,
       onSelectDesignLanguage = onSelectDesignLanguage,
@@ -528,6 +532,8 @@ fun GameScreen(
       onSelectThemeBrightness = onSelectThemeBrightness,
       onSelectBlendColorScheme = onSelectBlendColorScheme,
       onSelectRoyalPrototype = onSelectRoyalPrototype,
+      onInjectSampleData = onInjectSampleData,
+      onClearSampleData = onClearSampleData,
       onDismiss = { showSettingsDialog = false },
     )
   }

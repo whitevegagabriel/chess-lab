@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentPaste
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.UploadFile
@@ -77,8 +79,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.chess.engine.BlunderDrillManager
 import com.example.chess.engine.PgnParseResult
 import com.example.chess.model.BlendColorScheme
+import com.example.chess.model.BlunderDrillSummary
 import com.example.chess.model.BotDifficulty
 import com.example.chess.model.BotDifficultyCatalog
 import com.example.chess.model.DesignLanguage
@@ -114,6 +118,7 @@ fun HomeScreen(
   selectedSide: SideChoice,
   selectedTimeControl: TimeControl,
   savedGames: List<SavedGame>,
+  drillSummary: BlunderDrillSummary = BlunderDrillSummary(),
   hapticsEnabled: Boolean = true,
   ratingScale: RatingScale = RatingScale.CHESS_COM,
   designLanguage: DesignLanguage = DesignLanguage.MATERIAL_EXPRESSIVE,
@@ -121,12 +126,14 @@ fun HomeScreen(
   themeBrightness: ThemeBrightness = ThemeBrightness.SYSTEM,
   blendColorScheme: BlendColorScheme = BlendColorScheme.COBALT_ROYAL,
   royalPrototype: RoyalPrototype = RoyalPrototype.TACTILE,
+  hasSampleData: Boolean = false,
   onSelectMode: (GameMode) -> Unit,
   onSelectBotLevel: (Int) -> Unit,
   onSelectDifficulty: (DifficultyPreset) -> Unit,
   onSelectSide: (SideChoice) -> Unit,
   onSelectTimeControl: (TimeControl) -> Unit,
   onStartGame: () -> Unit,
+  onOpenBlunderDrill: () -> Unit = {},
   onOpenSavedGame: (SavedGame) -> Unit,
   onDeleteSavedGame: (String) -> Unit,
   onImportPgn: (String) -> PgnParseResult,
@@ -137,6 +144,8 @@ fun HomeScreen(
   onSelectThemeBrightness: (ThemeBrightness) -> Unit = {},
   onSelectBlendColorScheme: (BlendColorScheme) -> Unit = {},
   onSelectRoyalPrototype: (RoyalPrototype) -> Unit = {},
+  onInjectSampleData: () -> Unit = {},
+  onClearSampleData: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val style = KnightLabTheme.style
@@ -488,7 +497,10 @@ fun HomeScreen(
                               .clip(CircleShape)
                               .background(
                                 Brush.horizontalGradient(
-                                  listOf(Color(0xFFFDF8EE), Color(0xFF282522)),
+                                  listOf(
+                                    com.example.ui.theme.ChessPieceTokens.whiteFill,
+                                    com.example.ui.theme.ChessPieceTokens.blackFill,
+                                  ),
                                 ),
                               )
                               .border(1.dp, style.outline, CircleShape),
@@ -580,6 +592,17 @@ fun HomeScreen(
             }
           }
         }
+      }
+
+      // Blunder Drill Flashcard Stack Entry Card (always shown, with empty state when 0 cards)
+      item {
+        BlunderDrillEntryCard(
+          summary = drillSummary,
+          onClick = onOpenBlunderDrill,
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        )
       }
 
       // Saved Games Header
@@ -803,6 +826,7 @@ fun HomeScreen(
       themeBrightness = themeBrightness,
       blendColorScheme = blendColorScheme,
       royalPrototype = royalPrototype,
+      hasSampleData = hasSampleData,
       onToggleHaptics = onToggleHaptics,
       onSelectRatingScale = onSelectRatingScale,
       onSelectDesignLanguage = onSelectDesignLanguage,
@@ -810,6 +834,8 @@ fun HomeScreen(
       onSelectThemeBrightness = onSelectThemeBrightness,
       onSelectBlendColorScheme = onSelectBlendColorScheme,
       onSelectRoyalPrototype = onSelectRoyalPrototype,
+      onInjectSampleData = onInjectSampleData,
+      onClearSampleData = onClearSampleData,
       onDismiss = { showSettingsDialog = false },
     )
   }
@@ -1080,6 +1106,156 @@ private fun SavedGameRow(
         tint = style.textMuted,
         modifier = Modifier.size(20.dp),
       )
+    }
+  }
+}
+
+@Composable
+private fun BlunderDrillEntryCard(
+  summary: BlunderDrillSummary,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val style = KnightLabTheme.style
+  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  val chipShape = if (isM3) CircleShape else RoundedCornerShape(style.chipRadius)
+  val hasDue = summary.dueCards > 0
+  val hasCards = summary.totalCards > 0
+  val allMastered = hasCards && summary.masteredCards >= summary.totalCards
+  val nextReviewWait = if (hasCards && !hasDue) {
+    summary.nextDueAtMillis?.let {
+      BlunderDrillManager.formatRemainingTime(it, System.currentTimeMillis())
+    }
+  } else null
+
+  val accentTint = when {
+    hasDue -> style.evalBlunder
+    hasCards -> style.evalBest
+    else -> style.accentPrimary
+  }
+
+  val subtitleText = when {
+    hasDue -> "${summary.dueCards} due • ${summary.masteredCards}/${summary.totalCards} mastered"
+    allMastered -> "All ${summary.totalCards} mastered"
+    nextReviewWait != null ->
+      "Cleared • Next in $nextReviewWait • ${summary.masteredCards}/${summary.totalCards} mastered"
+    hasCards -> "Cleared • ${summary.masteredCards}/${summary.totalCards} mastered"
+    summary.unanalyzedGamesCount > 0 ->
+      "Analyze ${summary.unanalyzedGamesCount} saved ${if (summary.unanalyzedGamesCount == 1) "game" else "games"} to build deck"
+    else -> "Play or import a game to start building your stack"
+  }
+
+  val actionLabel = when {
+    hasDue -> "Drill ${summary.dueCards}"
+    allMastered -> "Mastered"
+    hasCards -> "Cleared"
+    else -> "Empty"
+  }
+
+  Box(modifier = modifier) {
+    // Back card edge peeking below only when flashcards exist in the stack
+    if (hasCards) {
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 14.dp)
+          .height(18.dp)
+          .align(Alignment.BottomCenter)
+          .clip(RoundedCornerShape(style.panelRadius))
+          .background(style.surfaceRecessed)
+          .border(0.75.dp, style.hairline, RoundedCornerShape(style.panelRadius)),
+      )
+    }
+
+    ThemedPanel(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(bottom = if (hasCards) 5.dp else 0.dp)
+        .clickable(onClick = onClick)
+        .testTag("home_blunder_drill_card"),
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Box(
+          modifier = Modifier
+            .size(40.dp)
+            .clip(if (isM3) CircleShape else RoundedCornerShape(style.controlRadius))
+            .background(accentTint.copy(alpha = if (hasCards) 0.16f else 0.10f)),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.School,
+            contentDescription = null,
+            tint = if (hasCards) accentTint else style.textSecondary,
+            modifier = Modifier.size(21.dp),
+          )
+        }
+
+        Column(
+          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          Text(
+            text = "Blunder Drill",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = style.textPrimary,
+          )
+          Text(
+            text = subtitleText,
+            style = MaterialTheme.typography.labelMedium,
+            color = style.textSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+
+        val actionInk = when {
+          hasDue -> com.example.ui.theme.contrastInkOn(accentTint)
+          hasCards -> style.textPrimary
+          else -> style.textSecondary
+        }
+        Surface(
+          color = when {
+            hasDue -> accentTint
+            hasCards -> style.surfaceElevated
+            else -> style.surfaceRecessed
+          },
+          shape = chipShape,
+          modifier = if (!hasDue && !isM3) {
+            Modifier.border(1.dp, if (hasCards) style.outline else style.hairline, chipShape)
+          } else {
+            Modifier
+          },
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+          ) {
+            Text(
+              text = actionLabel,
+              style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (hasDue) FontWeight.Bold else FontWeight.Medium,
+              ),
+              color = actionInk,
+              maxLines = 1,
+            )
+            if (hasDue) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                contentDescription = null,
+                tint = actionInk,
+                modifier = Modifier.size(15.dp),
+              )
+            }
+          }
+        }
+      }
     }
   }
 }

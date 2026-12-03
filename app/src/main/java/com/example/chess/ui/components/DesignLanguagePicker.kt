@@ -917,16 +917,16 @@ private fun ColorSchemePreviewCard(
       modifier = Modifier
         .size(44.dp)
         .clip(RoundedCornerShape(preview.chipRadius))
-        .border(1.dp, preview.boardFrameBorder, RoundedCornerShape(preview.chipRadius)),
+        .border(1.dp, preview.board.frameBorder, RoundedCornerShape(preview.chipRadius)),
     ) {
       val half = size.minDimension / 2f
-      drawRect(preview.boardLightSquare, Offset(0f, 0f), Size(half, half))
-      drawRect(preview.boardDarkSquare, Offset(half, 0f), Size(half, half))
-      drawRect(preview.boardDarkSquare, Offset(0f, half), Size(half, half))
-      drawRect(preview.boardLastMoveLight, Offset(half, half), Size(half, half))
+      drawRect(preview.board.lightSquare, Offset(0f, 0f), Size(half, half))
+      drawRect(preview.board.darkSquare, Offset(half, 0f), Size(half, half))
+      drawRect(preview.board.darkSquare, Offset(0f, half), Size(half, half))
+      drawRect(preview.board.lastMoveLight, Offset(half, half), Size(half, half))
       drawCircle(
-        color = preview.accentPrimary,
-        radius = half * 0.28f,
+        color = preview.board.legalDotOnLight,
+        radius = half * 0.24f,
         center = Offset(half * 0.5f, half * 0.5f),
       )
     }

@@ -5,9 +5,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -16,6 +20,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.chess.model.DesignLanguage
 import com.example.chess.ui.haptics.rememberChessHapticPlayer
 import com.example.chess.ui.screens.AnalysisScreen
+import com.example.chess.ui.screens.BlunderDrillScreen
 import com.example.chess.ui.screens.GameScreen
 import com.example.chess.ui.screens.HomeScreen
 import com.example.chess.ui.viewmodel.ChessViewModel
@@ -33,6 +38,9 @@ data object GameRoute
 
 @Serializable
 data object AnalysisRoute
+
+@Serializable
+data object BlunderDrillRoute
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,7 +95,23 @@ class MainActivity : ComponentActivity() {
         val homeState by chessViewModel.homeState.collectAsStateWithLifecycle()
         val gameState by chessViewModel.gameState.collectAsStateWithLifecycle()
         val analysisState by chessViewModel.analysisState.collectAsStateWithLifecycle()
+        val drillSummary by chessViewModel.drillSummary.collectAsStateWithLifecycle()
+        val drillState by chessViewModel.drillState.collectAsStateWithLifecycle()
+        val hasSampleData by chessViewModel.hasSampleData.collectAsStateWithLifecycle()
         val ratingScale by chessViewModel.ratingScale.collectAsStateWithLifecycle()
+
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner, chessViewModel) {
+          val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+              chessViewModel.refreshDrillSchedule()
+            }
+          }
+          lifecycleOwner.lifecycle.addObserver(observer)
+          onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+          }
+        }
 
         LaunchedEffect(chessViewModel, hapticPlayer) {
           chessViewModel.hapticEvents.collect { hapticType ->
@@ -106,6 +130,7 @@ class MainActivity : ComponentActivity() {
               selectedSide = homeState.selectedSide,
               selectedTimeControl = homeState.selectedTimeControl,
               savedGames = homeState.savedGames,
+              drillSummary = drillSummary,
               hapticsEnabled = hapticsEnabled,
               ratingScale = ratingScale,
               designLanguage = designLanguage,
@@ -113,6 +138,7 @@ class MainActivity : ComponentActivity() {
               themeBrightness = themeBrightness,
               blendColorScheme = blendColorScheme,
               royalPrototype = royalPrototype,
+              hasSampleData = hasSampleData,
               onSelectMode = chessViewModel::selectMode,
               onSelectBotLevel = chessViewModel::selectBotLevel,
               onSelectDifficulty = chessViewModel::selectDifficulty,
@@ -121,6 +147,10 @@ class MainActivity : ComponentActivity() {
               onStartGame = {
                 chessViewModel.startNewGame()
                 navController.navigate(GameRoute)
+              },
+              onOpenBlunderDrill = {
+                chessViewModel.openBlunderDrill(gameId = null)
+                navController.navigate(BlunderDrillRoute)
               },
               onOpenSavedGame = { savedGame ->
                 chessViewModel.openAnalysisForSavedGame(savedGame)
@@ -141,6 +171,8 @@ class MainActivity : ComponentActivity() {
               onSelectThemeBrightness = chessViewModel::setThemeBrightness,
               onSelectBlendColorScheme = chessViewModel::setBlendColorScheme,
               onSelectRoyalPrototype = chessViewModel::setRoyalPrototype,
+              onInjectSampleData = chessViewModel::injectSampleBlunders,
+              onClearSampleData = chessViewModel::clearSampleBlunders,
             )
           }
 
@@ -154,6 +186,7 @@ class MainActivity : ComponentActivity() {
               themeBrightness = themeBrightness,
               blendColorScheme = blendColorScheme,
               royalPrototype = royalPrototype,
+              hasSampleData = hasSampleData,
               onToggleHaptics = chessViewModel::setHapticsEnabled,
               onSelectRatingScale = chessViewModel::setRatingScale,
               onSelectDesignLanguage = chessViewModel::setDesignLanguage,
@@ -161,6 +194,8 @@ class MainActivity : ComponentActivity() {
               onSelectThemeBrightness = chessViewModel::setThemeBrightness,
               onSelectBlendColorScheme = chessViewModel::setBlendColorScheme,
               onSelectRoyalPrototype = chessViewModel::setRoyalPrototype,
+              onInjectSampleData = chessViewModel::injectSampleBlunders,
+              onClearSampleData = chessViewModel::clearSampleBlunders,
               onNavigateBack = { navController.popBackStack() },
               onSquareTap = chessViewModel::onSquareTap,
               onDragMove = chessViewModel::onDragMove,
@@ -187,6 +222,7 @@ class MainActivity : ComponentActivity() {
               themeBrightness = themeBrightness,
               blendColorScheme = blendColorScheme,
               royalPrototype = royalPrototype,
+              hasSampleData = hasSampleData,
               onToggleHaptics = chessViewModel::setHapticsEnabled,
               onSelectRatingScale = chessViewModel::setRatingScale,
               onSelectDesignLanguage = chessViewModel::setDesignLanguage,
@@ -194,6 +230,8 @@ class MainActivity : ComponentActivity() {
               onSelectThemeBrightness = chessViewModel::setThemeBrightness,
               onSelectBlendColorScheme = chessViewModel::setBlendColorScheme,
               onSelectRoyalPrototype = chessViewModel::setRoyalPrototype,
+              onInjectSampleData = chessViewModel::injectSampleBlunders,
+              onClearSampleData = chessViewModel::clearSampleBlunders,
               onNavigateBack = { navController.popBackStack() },
               onFlipBoard = chessViewModel::flipAnalysisBoard,
               onSelectPly = chessViewModel::selectAnalysisPly,
@@ -210,6 +248,31 @@ class MainActivity : ComponentActivity() {
               onSelectExplorationPly = chessViewModel::selectExplorationPly,
               onExitExploration = chessViewModel::exitExploration,
               onRetryAnalysis = chessViewModel::retryAnalysis,
+              onDrillGameMistakes = {
+                chessViewModel.openBlunderDrill(gameId = analysisState.gameId)
+                navController.navigate(BlunderDrillRoute)
+              },
+            )
+          }
+
+          composable<BlunderDrillRoute> {
+            BlunderDrillScreen(
+              state = drillState,
+              ratingScale = ratingScale,
+              onNavigateBack = { navController.popBackStack() },
+              onFlipBoard = chessViewModel::flipDrillBoard,
+              onSquareTap = chessViewModel::onDrillSquareTap,
+              onDragMove = chessViewModel::onDrillDragMove,
+              onChoosePromotion = chessViewModel::chooseDrillPromotion,
+              onCancelPromotion = chessViewModel::cancelDrillPromotion,
+              onRevealHint = chessViewModel::revealDrillHint,
+              onSkipCard = chessViewModel::skipCurrentDrillCard,
+              onRetryCard = chessViewModel::retryCurrentDrillCard,
+              onStartOpponentPlayOut = chessViewModel::startDrillOpponentPlayOut,
+              onStopOpponentPlayOut = chessViewModel::stopDrillOpponentPlayOut,
+              onUndoSandboxMove = chessViewModel::undoDrillSandbox,
+              onNextCard = chessViewModel::advanceToNextDrillCard,
+              onResetSandbox = chessViewModel::resetDrillSandbox,
             )
           }
         }

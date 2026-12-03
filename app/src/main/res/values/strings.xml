@@ -9,4 +9,6 @@
     <string name="play_refutation">Play Refutation</string>
     <string name="stop_refutation">Reset Line</string>
     <string name="promote_pawn">Promote Pawn</string>
+    <string name="blunder_drill">Blunder Drill</string>
+    <string name="drill_skip_for_now">Skip for now</string>
 </resources>
