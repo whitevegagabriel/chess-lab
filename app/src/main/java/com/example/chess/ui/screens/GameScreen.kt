@@ -56,34 +56,31 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.chess.model.BlendColorScheme
 import com.example.chess.model.BotDifficulty
 import com.example.chess.model.BotDifficultyCatalog
+import com.example.chess.model.DesignLanguage
 import com.example.chess.model.DifficultyPreset
 import com.example.chess.model.GameMode
+import com.example.chess.model.MaterialPalette
 import com.example.chess.model.MoveRecord
 import com.example.chess.model.RatingScale
+import com.example.chess.model.RoyalPrototype
+import com.example.chess.model.ThemeBrightness
 import com.example.chess.model.TimeControl
 import com.example.chess.ui.components.ChessBoardView
 import com.example.chess.ui.components.ChessPieceIcon
+import com.example.chess.ui.components.KnightLabBackdrop
 import com.example.chess.ui.components.MoveHistoryStrip
 import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
 import com.example.chess.ui.components.SettingsDialog
+import com.example.chess.ui.components.ThemedLcdWell
+import com.example.chess.ui.components.ThemedPrimaryButton
+import com.example.chess.ui.components.ThemedStatusDot
 import com.example.chess.ui.components.UiPiece
-import com.example.ui.theme.EvalBlunderRed
-import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.LichessBg
-import com.example.ui.theme.LichessGold
-import com.example.ui.theme.LichessGreen
-import com.example.ui.theme.LichessGreenBright
-import com.example.ui.theme.LichessHairline
-import com.example.ui.theme.LichessOutline
-import com.example.ui.theme.LichessSurface
-import com.example.ui.theme.LichessSurfaceElevated
-import com.example.ui.theme.LichessSurfaceRecessed
-import com.example.ui.theme.LichessTextMuted
-import com.example.ui.theme.LichessTextPrimary
-import com.example.ui.theme.LichessTextSecondary
+import com.example.ui.theme.KnightLabTheme
+import com.example.ui.theme.contrastInkOn
 import java.util.Locale
 
 data class PendingPromotion(
@@ -126,8 +123,18 @@ fun GameScreen(
   state: GameUiState,
   hapticsEnabled: Boolean = true,
   ratingScale: RatingScale = RatingScale.CHESS_COM,
+  designLanguage: DesignLanguage = DesignLanguage.MATERIAL_EXPRESSIVE,
+  materialPalette: MaterialPalette = MaterialPalette.EXPRESSIVE_COBALT,
+  themeBrightness: ThemeBrightness = ThemeBrightness.SYSTEM,
+  blendColorScheme: BlendColorScheme = BlendColorScheme.COBALT_ROYAL,
+  royalPrototype: RoyalPrototype = RoyalPrototype.TACTILE,
   onToggleHaptics: (Boolean) -> Unit = {},
   onSelectRatingScale: (RatingScale) -> Unit = {},
+  onSelectDesignLanguage: (DesignLanguage) -> Unit = {},
+  onSelectMaterialPalette: (MaterialPalette) -> Unit = {},
+  onSelectThemeBrightness: (ThemeBrightness) -> Unit = {},
+  onSelectBlendColorScheme: (BlendColorScheme) -> Unit = {},
+  onSelectRoyalPrototype: (RoyalPrototype) -> Unit = {},
   onNavigateBack: () -> Unit,
   onSquareTap: (Int) -> Unit,
   onDragMove: (Int, Int) -> Unit,
@@ -141,6 +148,8 @@ fun GameScreen(
   modifier: Modifier = Modifier,
 ) {
   BackHandler(onBack = onNavigateBack)
+  val style = KnightLabTheme.style
+  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   var showResignConfirm by remember { mutableStateOf(false) }
   var showSettingsDialog by remember { mutableStateOf(false) }
 
@@ -162,20 +171,18 @@ fun GameScreen(
     (state.mode == GameMode.LOCAL_PASS_AND_PLAY ||
       (state.isWhiteTurn == (state.playerSide == PieceColor.WHITE)))
 
-  Column(
+  KnightLabBackdrop(
     modifier = modifier
-      .fillMaxSize()
-      .background(LichessBg)
       .windowInsetsPadding(WindowInsets.statusBars)
       .windowInsetsPadding(WindowInsets.navigationBars),
-    horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Column(
       modifier = Modifier
         .widthIn(max = 600.dp)
-        .fillMaxSize(),
+        .fillMaxSize()
+        .align(Alignment.TopCenter),
     ) {
-      // Compact Single-Line Lichess Header
+      // Compact Single-Line Header
       Row(
         modifier = Modifier
           .fillMaxWidth()
@@ -190,7 +197,7 @@ fun GameScreen(
           Icon(
             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
             contentDescription = "Back to Home",
-            tint = LichessTextPrimary,
+            tint = style.textPrimary,
           )
         }
         Text(
@@ -200,54 +207,64 @@ fun GameScreen(
             "Pass & Play"
           },
           style = MaterialTheme.typography.titleMedium,
-          color = LichessTextPrimary,
+          color = style.textPrimary,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f),
         )
         if (state.isBotThinking) {
           Row(
-            modifier = Modifier.padding(end = 12.dp),
+            modifier = Modifier.padding(end = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             CircularProgressIndicator(
               modifier = Modifier.size(16.dp),
               strokeWidth = 2.dp,
-              color = LichessGold,
+              color = style.accentPrimary,
             )
             Text(
               text = "Thinking",
               style = MaterialTheme.typography.labelSmall,
-              color = LichessGold,
+              color = style.accentPrimary,
             )
           }
         } else if (isInspectingPast) {
+          val liveShape = if (isM3) CircleShape else RoundedCornerShape(style.chipRadius)
           Surface(
-            color = LichessSurfaceElevated,
-            shape = RoundedCornerShape(4.dp),
+            color = if (isM3) MaterialTheme.colorScheme.primaryContainer else style.surfaceElevated,
+            shape = liveShape,
             modifier = Modifier
               .padding(end = 8.dp)
+              .clip(liveShape)
+              .then(
+                if (isM3) Modifier else Modifier.border(1.dp, style.accentPrimary.copy(alpha = 0.65f), liveShape),
+              )
               .clickable { onSelectInspectPly(state.moves.size) },
           ) {
             Text(
               text = "Live position",
               style = MaterialTheme.typography.labelSmall,
-              color = LichessGold,
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              color = if (isM3) MaterialTheme.colorScheme.onPrimaryContainer else style.accentPrimary,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             )
           }
         } else {
+          val tcShape = if (isM3) CircleShape else RoundedCornerShape(style.chipRadius)
           Surface(
-            color = LichessSurface,
-            shape = RoundedCornerShape(4.dp),
-            modifier = Modifier.padding(end = 4.dp),
+            color = if (isM3) MaterialTheme.colorScheme.secondaryContainer else style.surface,
+            shape = tcShape,
+            modifier = Modifier
+              .padding(end = 4.dp)
+              .then(
+                if (isM3) Modifier else Modifier.border(1.dp, style.hairline, tcShape),
+              ),
           ) {
             Text(
               text = state.timeControl.label,
               style = MaterialTheme.typography.labelSmall,
-              color = LichessTextSecondary,
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              color = if (isM3) MaterialTheme.colorScheme.onSecondaryContainer else style.textSecondary,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             )
           }
         }
@@ -258,12 +275,12 @@ fun GameScreen(
           Icon(
             imageVector = Icons.Outlined.Settings,
             contentDescription = "Settings",
-            tint = LichessTextSecondary,
+            tint = style.textSecondary,
           )
         }
       }
 
-      // Full-bleed Horizontal SAN Move Strip
+      // Horizontal SAN Move Strip
       MoveHistoryStrip(
         moves = state.moves,
         selectedPly = activePly,
@@ -283,7 +300,7 @@ fun GameScreen(
         timeRemainingMs = if (topSide == PieceColor.WHITE) state.whiteTimeRemainingMs else state.blackTimeRemainingMs,
       )
 
-      // Full-Bleed Chessboard
+      // Chessboard
       Box(
         modifier = Modifier
           .fillMaxWidth()
@@ -318,14 +335,14 @@ fun GameScreen(
 
       Spacer(modifier = Modifier.weight(0.15f))
 
-      // Compact Game Over Strip
+      // Game Over Banner
       AnimatedVisibility(visible = state.isGameOver) {
         Column(modifier = Modifier.fillMaxWidth()) {
-          HorizontalDivider(thickness = 1.dp, color = LichessHairline)
+          HorizontalDivider(thickness = 1.dp, color = style.hairline)
           Row(
             modifier = Modifier
               .fillMaxWidth()
-              .background(LichessSurfaceElevated)
+              .background(style.surfaceElevated)
               .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -333,35 +350,47 @@ fun GameScreen(
             Text(
               text = "${state.result} • ${state.resultReason}",
               style = MaterialTheme.typography.titleMedium,
-              color = LichessGold,
+              color = style.accentPrimary,
               modifier = Modifier.weight(1f),
             )
-            Button(
+            val analyzeInk = contrastInkOn(style.accentSecondary)
+            ThemedPrimaryButton(
               onClick = onAnalyzeGame,
-              colors = ButtonDefaults.buttonColors(containerColor = LichessGreen),
-              shape = RoundedCornerShape(6.dp),
-              contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+              accentColor = style.accentSecondary,
+              height = 40.dp,
               modifier = Modifier.testTag("banner_analyze_button"),
             ) {
               Icon(
                 imageVector = Icons.Outlined.Analytics,
                 contentDescription = null,
+                tint = analyzeInk,
                 modifier = Modifier.size(18.dp),
               )
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Analyze", color = Color.White)
+              Text(
+                text = "Analyze",
+                style = MaterialTheme.typography.labelLarge,
+                color = analyzeInk,
+              )
             }
           }
         }
       }
 
-      // Sleek Lichess Bottom Action Bar
-      HorizontalDivider(thickness = 1.dp, color = LichessHairline)
+      // Bottom Action Bar
+      if (!isM3) {
+        HorizontalDivider(thickness = 1.dp, color = style.hairline)
+      }
+      val bottomBarShape = if (isM3) {
+        RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+      } else {
+        RoundedCornerShape(0.dp)
+      }
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .background(LichessSurface)
-          .padding(vertical = 4.dp),
+          .clip(bottomBarShape)
+          .background(style.surface)
+          .padding(horizontal = if (isM3) 8.dp else 0.dp, vertical = if (isM3) 6.dp else 4.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
       ) {
@@ -387,7 +416,7 @@ fun GameScreen(
           icon = Icons.Outlined.Flag,
           label = "Resign",
           enabled = !state.isGameOver && state.moves.isNotEmpty(),
-          tint = if (!state.isGameOver && state.moves.isNotEmpty()) EvalBlunderRed else LichessTextMuted,
+          tint = if (!state.isGameOver && state.moves.isNotEmpty()) style.evalBlunder else style.textMuted,
           onClick = { showResignConfirm = true },
           modifier = Modifier
             .weight(1f)
@@ -397,7 +426,7 @@ fun GameScreen(
           icon = Icons.Outlined.Analytics,
           label = "Analyze",
           enabled = state.isGameOver && state.moves.isNotEmpty(),
-          tint = if (state.isGameOver && state.moves.isNotEmpty()) LichessGreenBright else LichessTextMuted,
+          tint = if (state.isGameOver && state.moves.isNotEmpty()) style.accentPrimary else style.textMuted,
           onClick = onAnalyzeGame,
           modifier = Modifier
             .weight(1f)
@@ -410,14 +439,16 @@ fun GameScreen(
   // Pawn Promotion Dialog
   val promo = state.pendingPromotion
   if (promo != null) {
+    val tileShape = RoundedCornerShape(style.controlRadius)
     AlertDialog(
       onDismissRequest = onCancelPromotion,
-      containerColor = LichessSurface,
+      containerColor = style.dialogSurface,
+      shape = RoundedCornerShape(style.panelRadius),
       title = {
         Text(
           text = "Promote Pawn",
           style = MaterialTheme.typography.titleLarge,
-          color = LichessTextPrimary,
+          color = style.textPrimary,
         )
       },
       text = {
@@ -429,9 +460,9 @@ fun GameScreen(
             Box(
               modifier = Modifier
                 .size(60.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(LichessSurfaceElevated)
-                .border(1.dp, LichessOutline, RoundedCornerShape(8.dp))
+                .clip(tileShape)
+                .background(style.surfaceElevated)
+                .border(1.dp, style.outline, tileShape)
                 .clickable { onChoosePromotion(type) }
                 .testTag("promote_${type.name.lowercase()}"),
               contentAlignment = Alignment.Center,
@@ -447,7 +478,7 @@ fun GameScreen(
       confirmButton = {},
       dismissButton = {
         TextButton(onClick = onCancelPromotion) {
-          Text("Cancel", color = LichessTextSecondary)
+          Text("Cancel", color = style.textSecondary)
         }
       },
     )
@@ -457,16 +488,17 @@ fun GameScreen(
   if (showResignConfirm) {
     AlertDialog(
       onDismissRequest = { showResignConfirm = false },
-      containerColor = LichessSurface,
-      title = { Text("Resign?", color = LichessTextPrimary) },
+      containerColor = style.dialogSurface,
+      shape = RoundedCornerShape(style.panelRadius),
+      title = { Text("Resign?", color = style.textPrimary) },
       confirmButton = {
         Button(
           onClick = {
             showResignConfirm = false
             onResign()
           },
-          shape = RoundedCornerShape(6.dp),
-          colors = ButtonDefaults.buttonColors(containerColor = EvalBlunderRed),
+          shape = if (isM3) CircleShape else RoundedCornerShape(style.controlRadius),
+          colors = ButtonDefaults.buttonColors(containerColor = style.evalBlunder),
           modifier = Modifier.testTag("confirm_resign_button"),
         ) {
           Text("Resign", color = Color.White)
@@ -474,7 +506,7 @@ fun GameScreen(
       },
       dismissButton = {
         TextButton(onClick = { showResignConfirm = false }) {
-          Text("Cancel", color = LichessTextSecondary)
+          Text("Cancel", color = style.textSecondary)
         }
       },
     )
@@ -484,8 +516,18 @@ fun GameScreen(
     SettingsDialog(
       hapticsEnabled = hapticsEnabled,
       ratingScale = ratingScale,
+      designLanguage = designLanguage,
+      materialPalette = materialPalette,
+      themeBrightness = themeBrightness,
+      blendColorScheme = blendColorScheme,
+      royalPrototype = royalPrototype,
       onToggleHaptics = onToggleHaptics,
       onSelectRatingScale = onSelectRatingScale,
+      onSelectDesignLanguage = onSelectDesignLanguage,
+      onSelectMaterialPalette = onSelectMaterialPalette,
+      onSelectThemeBrightness = onSelectThemeBrightness,
+      onSelectBlendColorScheme = onSelectBlendColorScheme,
+      onSelectRoyalPrototype = onSelectRoyalPrototype,
       onDismiss = { showSettingsDialog = false },
     )
   }
@@ -514,20 +556,20 @@ private fun PlayerBar(
   timeRemainingMs: Long,
   modifier: Modifier = Modifier,
 ) {
+  val style = KnightLabTheme.style
+  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  val barShape = if (isM3) RoundedCornerShape(16.dp) else RoundedCornerShape(0.dp)
   Row(
     modifier = modifier
       .fillMaxWidth()
-      .background(if (isActiveTurn) LichessSurface else LichessBg)
+      .padding(horizontal = if (isM3) 12.dp else 0.dp, vertical = if (isM3) 2.dp else 0.dp)
+      .clip(barShape)
+      .background(if (isActiveTurn) style.surface else Color.Transparent)
       .padding(horizontal = 12.dp, vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    Box(
-      modifier = Modifier
-        .size(8.dp)
-        .clip(CircleShape)
-        .background(if (isActiveTurn) LichessGreenBright else LichessOutline.copy(alpha = 0.5f)),
-    )
+    ThemedStatusDot(active = isActiveTurn)
 
     ChessPieceIcon(
       piece = UiPiece(PieceType.KING, side),
@@ -544,7 +586,7 @@ private fun PlayerBar(
         style = MaterialTheme.typography.titleMedium.copy(
           fontWeight = if (isActiveTurn) FontWeight.Bold else FontWeight.Medium,
         ),
-        color = if (isActiveTurn) LichessTextPrimary else LichessTextSecondary,
+        color = if (isActiveTurn) style.textPrimary else style.textSecondary,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
@@ -568,7 +610,7 @@ private fun PlayerBar(
             Text(
               text = "+$materialAdvantage",
               style = MaterialTheme.typography.labelSmall,
-              color = LichessGold,
+              color = style.accentPrimary,
             )
           }
         }
@@ -577,22 +619,37 @@ private fun PlayerBar(
 
     if (timeControl != TimeControl.UNTIMED) {
       val lowTime = timeRemainingMs < 30_000L
+      val activeClockBg = when {
+        isActiveTurn && lowTime -> style.evalBlunder
+        isActiveTurn -> style.lcdBg
+        else -> style.surfaceRecessed
+      }
+      val clockShape = if (isM3) CircleShape else RoundedCornerShape(style.chipRadius)
       Surface(
-        color = when {
-          isActiveTurn && lowTime -> EvalBlunderRed
-          isActiveTurn -> LichessGreen
-          else -> LichessSurfaceRecessed
+        color = activeClockBg,
+        shape = clockShape,
+        modifier = if (isM3) {
+          Modifier
+        } else {
+          Modifier.border(
+            width = 1.dp,
+            color = if (isActiveTurn) style.accentPrimary else style.hairline,
+            shape = clockShape,
+          )
         },
-        shape = RoundedCornerShape(4.dp),
       ) {
         Text(
           text = formatClock(timeRemainingMs),
           style = MaterialTheme.typography.titleMedium.copy(
             fontWeight = FontWeight.Bold,
-            fontFamily = JetBrainsMonoFamily,
+            fontFamily = style.monoFontFamily,
             fontFeatureSettings = "tnum",
           ),
-          color = if (isActiveTurn) Color.White else LichessTextSecondary,
+          color = when {
+            isActiveTurn && lowTime -> Color.White
+            isActiveTurn -> style.lcdText
+            else -> style.textSecondary
+          },
           modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
         )
       }
@@ -607,11 +664,13 @@ private fun BottomActionButton(
   enabled: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
-  tint: Color = LichessTextPrimary,
+  tint: Color = KnightLabTheme.style.textPrimary,
 ) {
+  val style = KnightLabTheme.style
+  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   Column(
     modifier = modifier
-      .clip(RoundedCornerShape(6.dp))
+      .clip(if (isM3) RoundedCornerShape(16.dp) else RoundedCornerShape(style.controlRadius))
       .clickable(enabled = enabled, onClick = onClick)
       .padding(vertical = 8.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -620,13 +679,13 @@ private fun BottomActionButton(
     Icon(
       imageVector = icon,
       contentDescription = label,
-      tint = if (enabled) tint else LichessTextMuted.copy(alpha = 0.35f),
+      tint = if (enabled) tint else style.textMuted.copy(alpha = 0.50f),
       modifier = Modifier.size(21.dp),
     )
     Text(
       text = label,
       style = MaterialTheme.typography.labelSmall,
-      color = if (enabled) LichessTextSecondary else LichessTextMuted.copy(alpha = 0.35f),
+      color = if (enabled) style.textSecondary else style.textMuted.copy(alpha = 0.50f),
       maxLines = 1,
       softWrap = false,
     )

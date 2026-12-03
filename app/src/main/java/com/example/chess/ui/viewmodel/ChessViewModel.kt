@@ -11,15 +11,20 @@ import com.example.chess.engine.LivePositionEvalTracker
 import com.example.chess.engine.PgnParseResult
 import com.example.chess.engine.PgnParser
 import com.example.chess.engine.PureKotlinChessEngine
+import com.example.chess.model.BlendColorScheme
 import com.example.chess.model.BotDifficulty
 import com.example.chess.model.BotDifficultyCatalog
+import com.example.chess.model.DesignLanguage
 import com.example.chess.model.DifficultyPreset
 import com.example.chess.model.GameMode
+import com.example.chess.model.MaterialPalette
 import com.example.chess.model.MoveQuality
 import com.example.chess.model.MoveRecord
 import com.example.chess.model.RatingScale
+import com.example.chess.model.RoyalPrototype
 import com.example.chess.model.SavedGame
 import com.example.chess.model.SideChoice
+import com.example.chess.model.ThemeBrightness
 import com.example.chess.model.TimeControl
 import com.example.chess.storage.AppPreferences
 import com.example.chess.storage.GameRepository
@@ -86,6 +91,21 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   private val _ratingScale = MutableStateFlow(appPreferences.getRatingScale())
   val ratingScale: StateFlow<RatingScale> = _ratingScale.asStateFlow()
 
+  private val _designLanguage = MutableStateFlow(appPreferences.getDesignLanguage())
+  val designLanguage: StateFlow<DesignLanguage> = _designLanguage.asStateFlow()
+
+  private val _blendColorScheme = MutableStateFlow(appPreferences.getBlendColorScheme())
+  val blendColorScheme: StateFlow<BlendColorScheme> = _blendColorScheme.asStateFlow()
+
+  private val _royalPrototype = MutableStateFlow(appPreferences.getRoyalPrototype())
+  val royalPrototype: StateFlow<RoyalPrototype> = _royalPrototype.asStateFlow()
+
+  private val _materialPalette = MutableStateFlow(appPreferences.getMaterialPalette())
+  val materialPalette: StateFlow<MaterialPalette> = _materialPalette.asStateFlow()
+
+  private val _themeBrightness = MutableStateFlow(appPreferences.getThemeBrightness())
+  val themeBrightness: StateFlow<ThemeBrightness> = _themeBrightness.asStateFlow()
+
   private val _hapticEvents = MutableSharedFlow<ChessHaptic>(extraBufferCapacity = 16)
   val hapticEvents: SharedFlow<ChessHaptic> = _hapticEvents.asSharedFlow()
 
@@ -118,6 +138,36 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   fun setRatingScale(scale: RatingScale) {
     appPreferences.setRatingScale(scale)
     _ratingScale.value = scale
+    emitHaptic(ChessHaptic.STEP)
+  }
+
+  fun setDesignLanguage(language: DesignLanguage) {
+    appPreferences.setDesignLanguage(language)
+    _designLanguage.value = language
+    emitHaptic(ChessHaptic.STEP)
+  }
+
+  fun setBlendColorScheme(scheme: BlendColorScheme) {
+    appPreferences.setBlendColorScheme(scheme)
+    _blendColorScheme.value = scheme
+    emitHaptic(ChessHaptic.STEP)
+  }
+
+  fun setRoyalPrototype(prototype: RoyalPrototype) {
+    appPreferences.setRoyalPrototype(prototype)
+    _royalPrototype.value = prototype
+    emitHaptic(ChessHaptic.STEP)
+  }
+
+  fun setMaterialPalette(palette: MaterialPalette) {
+    appPreferences.setMaterialPalette(palette)
+    _materialPalette.value = palette
+    emitHaptic(ChessHaptic.STEP)
+  }
+
+  fun setThemeBrightness(brightness: ThemeBrightness) {
+    appPreferences.setThemeBrightness(brightness)
+    _themeBrightness.value = brightness
     emitHaptic(ChessHaptic.STEP)
   }
 

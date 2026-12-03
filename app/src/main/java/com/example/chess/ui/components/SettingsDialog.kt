@@ -7,60 +7,289 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.chess.model.BlendColorScheme
+import com.example.chess.model.DesignLanguage
+import com.example.chess.model.MaterialPalette
 import com.example.chess.model.RatingScale
-import com.example.ui.theme.LichessGold
-import com.example.ui.theme.LichessGreen
-import com.example.ui.theme.LichessGreenBright
-import com.example.ui.theme.LichessHairline
-import com.example.ui.theme.LichessOutline
-import com.example.ui.theme.LichessSurface
-import com.example.ui.theme.LichessSurfaceElevated
-import com.example.ui.theme.LichessSurfaceRecessed
-import com.example.ui.theme.LichessTextPrimary
-import com.example.ui.theme.LichessTextSecondary
+import com.example.chess.model.RoyalPrototype
+import com.example.chess.model.ThemeBrightness
+import com.example.ui.theme.KnightLabTheme
 
 @Composable
 fun SettingsDialog(
   hapticsEnabled: Boolean,
   ratingScale: RatingScale,
+  designLanguage: DesignLanguage = DesignLanguage.MATERIAL_EXPRESSIVE,
+  materialPalette: MaterialPalette = MaterialPalette.EXPRESSIVE_COBALT,
+  themeBrightness: ThemeBrightness = ThemeBrightness.SYSTEM,
+  blendColorScheme: BlendColorScheme = BlendColorScheme.COBALT_ROYAL,
+  royalPrototype: RoyalPrototype = RoyalPrototype.TACTILE,
   onToggleHaptics: (Boolean) -> Unit,
   onSelectRatingScale: (RatingScale) -> Unit,
+  onSelectDesignLanguage: (DesignLanguage) -> Unit = {},
+  onSelectMaterialPalette: (MaterialPalette) -> Unit = {},
+  onSelectThemeBrightness: (ThemeBrightness) -> Unit = {},
+  onSelectBlendColorScheme: (BlendColorScheme) -> Unit = {},
+  onSelectRoyalPrototype: (RoyalPrototype) -> Unit = {},
   onDismiss: () -> Unit,
 ) {
+  val style = KnightLabTheme.style
+  var showSchemePicker by remember { mutableStateOf(false) }
+  var showPrototypePicker by remember { mutableStateOf(false) }
+  var showLanguagePicker by remember { mutableStateOf(false) }
+  val isM3 = designLanguage == DesignLanguage.MATERIAL_EXPRESSIVE
+
   AlertDialog(
     onDismissRequest = onDismiss,
-    containerColor = LichessSurface,
+    containerColor = style.dialogSurface,
+    shape = RoundedCornerShape(style.panelRadius),
     title = {
       Text(
         text = "Settings",
         style = MaterialTheme.typography.titleLarge,
-        color = LichessTextPrimary,
+        color = style.textPrimary,
       )
     },
     text = {
       Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
+        val pickerRowShape = if (isM3) RoundedCornerShape(16.dp) else RoundedCornerShape(style.controlRadius)
+
+        // Design System selector
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(pickerRowShape)
+            .background(style.surfaceRecessed)
+            .then(
+              if (isM3) Modifier else Modifier.border(1.dp, style.outline, pickerRowShape),
+            )
+            .clickable { showLanguagePicker = true }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("settings_design_language_button"),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.AutoAwesome,
+              contentDescription = null,
+              tint = style.accentPrimary,
+              modifier = Modifier.size(20.dp),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+              Text(
+                text = "Design system",
+                style = MaterialTheme.typography.titleMedium,
+                color = style.textPrimary,
+              )
+              Text(
+                text = designLanguage.title,
+                style = MaterialTheme.typography.labelMedium,
+                color = style.accentPrimary,
+              )
+            }
+          }
+          Icon(
+            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = "Choose design system",
+            tint = style.textSecondary,
+          )
+        }
+
+        if (isM3) {
+          // Material 3 Palette & Brightness directly in Settings
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+              text = "Material color",
+              style = MaterialTheme.typography.titleMedium,
+              color = style.textPrimary,
+            )
+            val palettes = MaterialPalette.entries
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              palettes.forEach { palette ->
+                val selected = palette == materialPalette
+                ThemedChoiceTile(
+                  selected = selected,
+                  onClick = { onSelectMaterialPalette(palette) },
+                  height = 44.dp,
+                  modifier = Modifier
+                    .weight(1f)
+                    .testTag("settings_m3_palette_${palette.name.lowercase()}"),
+                ) {
+                  Text(
+                    text = palette.shortTitle,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                      fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = if (selected) style.lcdText else style.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              ThemeBrightness.entries.forEach { brightness ->
+                val selected = brightness == themeBrightness
+                ThemedChoiceTile(
+                  selected = selected,
+                  onClick = { onSelectThemeBrightness(brightness) },
+                  height = 42.dp,
+                  modifier = Modifier
+                    .weight(1f)
+                    .testTag("settings_m3_brightness_${brightness.name.lowercase()}"),
+                ) {
+                  Text(
+                    text = brightness.label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                      fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = if (selected) style.lcdText else style.textSecondary,
+                    maxLines = 1,
+                  )
+                }
+              }
+            }
+          }
+        } else if (designLanguage == DesignLanguage.HARDWARE_GLASS) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(pickerRowShape)
+              .background(style.surfaceRecessed)
+              .border(1.dp, style.outline, pickerRowShape)
+              .clickable { showPrototypePicker = true }
+              .padding(horizontal = 12.dp, vertical = 10.dp)
+              .testTag("settings_prototype_button"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              modifier = Modifier.weight(1f),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.Tune,
+                contentDescription = null,
+                tint = style.accentPrimary,
+                modifier = Modifier.size(20.dp),
+              )
+              Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                  text = "Material prototype",
+                  style = MaterialTheme.typography.titleMedium,
+                  color = style.textPrimary,
+                )
+                Text(
+                  text = royalPrototype.title,
+                  style = MaterialTheme.typography.labelMedium,
+                  color = style.accentPrimary,
+                )
+              }
+            }
+            Icon(
+              imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+              contentDescription = "Choose material prototype",
+              tint = style.textSecondary,
+            )
+          }
+
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(pickerRowShape)
+              .background(style.surfaceRecessed)
+              .border(1.dp, style.outline, pickerRowShape)
+              .clickable { showSchemePicker = true }
+              .padding(horizontal = 12.dp, vertical = 10.dp)
+              .testTag("settings_color_scheme_button"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              modifier = Modifier.weight(1f),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.Palette,
+                contentDescription = null,
+                tint = style.accentPrimary,
+                modifier = Modifier.size(20.dp),
+              )
+              Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                  text = "Color scheme",
+                  style = MaterialTheme.typography.titleMedium,
+                  color = style.textPrimary,
+                )
+                Text(
+                  text = "${blendColorScheme.family.label} • ${blendColorScheme.title}",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = style.accentPrimary,
+                )
+              }
+            }
+            Icon(
+              imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+              contentDescription = "Choose color scheme",
+              tint = style.textSecondary,
+            )
+          }
+        }
+
+        HorizontalDivider(thickness = 1.dp, color = style.hairline)
+
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -73,35 +302,44 @@ fun SettingsDialog(
             Text(
               text = "Haptic feedback",
               style = MaterialTheme.typography.titleMedium,
-              color = LichessTextPrimary,
+              color = style.textPrimary,
             )
             Text(
               text = "Moves, captures & checks",
               style = MaterialTheme.typography.labelMedium,
-              color = LichessTextSecondary,
+              color = style.textSecondary,
             )
           }
           Switch(
             checked = hapticsEnabled,
             onCheckedChange = onToggleHaptics,
+            thumbContent = {
+              Icon(
+                imageVector = if (hapticsEnabled) Icons.Outlined.Check else Icons.Outlined.Close,
+                contentDescription = null,
+                modifier = Modifier.size(SwitchDefaults.IconSize),
+              )
+            },
             colors = SwitchDefaults.colors(
-              checkedThumbColor = Color.White,
-              checkedTrackColor = LichessGreen,
-              uncheckedThumbColor = LichessTextSecondary,
-              uncheckedTrackColor = LichessSurfaceElevated,
-              uncheckedBorderColor = LichessOutline,
+              checkedThumbColor = style.onAccentPrimary,
+              checkedIconColor = style.accentPrimary,
+              checkedTrackColor = style.accentPrimary,
+              uncheckedThumbColor = style.textSecondary,
+              uncheckedIconColor = style.dialogSurface,
+              uncheckedTrackColor = style.surfaceElevated,
+              uncheckedBorderColor = style.outline,
             ),
             modifier = Modifier.testTag("settings_haptics_switch"),
           )
         }
 
-        HorizontalDivider(thickness = 1.dp, color = LichessHairline)
+        HorizontalDivider(thickness = 1.dp, color = style.hairline)
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
             text = "Elo rating scale",
             style = MaterialTheme.typography.titleMedium,
-            color = LichessTextPrimary,
+            color = style.textPrimary,
           )
           val scales = RatingScale.entries
           Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -148,10 +386,98 @@ fun SettingsDialog(
         onClick = onDismiss,
         modifier = Modifier.testTag("settings_done_button"),
       ) {
-        Text("Done", color = LichessTextPrimary)
+        Text("Done", color = style.accentPrimary, fontWeight = FontWeight.Bold)
       }
     },
   )
+
+  if (showLanguagePicker) {
+    AlertDialog(
+      onDismissRequest = { showLanguagePicker = false },
+      containerColor = style.dialogSurface,
+      shape = RoundedCornerShape(style.panelRadius),
+      title = {
+        Text("Design System", style = MaterialTheme.typography.titleLarge, color = style.textPrimary)
+      },
+      text = {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          DesignLanguage.entries.forEach { lang ->
+            val selected = lang == designLanguage
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(if (selected) style.lcdBg else style.surfaceRecessed)
+                .border(
+                  width = if (selected) 1.5.dp else 1.dp,
+                  color = if (selected) style.accentPrimary else style.outline,
+                  shape = RoundedCornerShape(16.dp),
+                )
+                .clickable {
+                  onSelectDesignLanguage(lang)
+                  showLanguagePicker = false
+                }
+                .padding(12.dp)
+                .testTag("design_language_option_${lang.name.lowercase()}"),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                  text = lang.title,
+                  style = MaterialTheme.typography.titleMedium,
+                  color = if (selected) style.lcdText else style.textPrimary,
+                )
+                Text(
+                  text = lang.subtitle,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = if (selected) style.lcdText.copy(alpha = 0.8f) else style.textSecondary,
+                )
+              }
+              if (selected) {
+                Icon(
+                  imageVector = Icons.Outlined.Check,
+                  contentDescription = "Selected",
+                  tint = style.accentPrimary,
+                  modifier = Modifier
+                    .padding(start = 8.dp)
+                    .clip(CircleShape)
+                    .size(20.dp),
+                )
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showLanguagePicker = false }) {
+          Text("Done", color = style.accentPrimary, fontWeight = FontWeight.Bold)
+        }
+      },
+    )
+  }
+
+  if (showSchemePicker) {
+    ColorSchemePickerDialog(
+      selectedScheme = blendColorScheme,
+      onSelectScheme = onSelectBlendColorScheme,
+      onDismiss = { showSchemePicker = false },
+    )
+  }
+
+  if (showPrototypePicker) {
+    RoyalPrototypePickerDialog(
+      selectedPrototype = royalPrototype,
+      selectedScheme = blendColorScheme,
+      onSelectPrototype = onSelectRoyalPrototype,
+      onDismiss = { showPrototypePicker = false },
+    )
+  }
 }
 
 @Composable
@@ -161,34 +487,37 @@ private fun ScaleTile(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  Column(
-    modifier = modifier
-      .height(48.dp)
-      .clip(RoundedCornerShape(6.dp))
-      .background(if (selected) LichessSurfaceElevated else LichessSurfaceRecessed)
-      .border(
-        width = if (selected) 1.5.dp else 1.dp,
-        color = if (selected) LichessGreenBright else LichessHairline,
-        shape = RoundedCornerShape(6.dp),
-      )
-      .clickable(onClick = onClick)
-      .padding(horizontal = 10.dp)
-      .testTag("settings_scale_${scale.name.lowercase()}"),
-    verticalArrangement = Arrangement.Center,
+  val style = KnightLabTheme.style
+  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  ThemedChoiceTile(
+    selected = selected,
+    onClick = onClick,
+    selectedBorderColor = style.accentPrimary,
+    horizontal = false,
+    height = 48.dp,
+    modifier = modifier.testTag("settings_scale_${scale.name.lowercase()}"),
   ) {
     Text(
       text = scale.shortLabel,
       style = MaterialTheme.typography.labelLarge.copy(
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
       ),
-      color = if (selected) LichessTextPrimary else LichessTextSecondary,
+      color = when {
+        isM3 && selected -> style.lcdText
+        selected -> style.textPrimary
+        else -> style.textSecondary
+      },
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
     )
     Text(
       text = "${scale.convertFromBase(1200)} mid",
       style = MaterialTheme.typography.labelSmall,
-      color = if (selected) LichessGold else LichessTextSecondary.copy(alpha = 0.7f),
+      color = when {
+        isM3 && selected -> style.lcdSubtle
+        selected -> style.accentPrimary
+        else -> style.textMuted
+      },
       maxLines = 1,
     )
   }

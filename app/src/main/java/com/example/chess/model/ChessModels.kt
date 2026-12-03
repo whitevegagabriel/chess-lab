@@ -227,3 +227,170 @@ data class SavedGame(
   val mistakeCount: Int
     get() = analysis?.count { isHighlightedMove(it) && it.quality == MoveQuality.MISTAKE } ?: 0
 }
+
+@Serializable
+enum class DesignLanguage(
+  val title: String,
+  val shortTitle: String,
+  val subtitle: String,
+) {
+  MATERIAL_EXPRESSIVE(
+    title = "Material 3 Expressive",
+    shortTitle = "Material 3",
+    subtitle = "Latest Google Material tonal color, dynamic palettes & morphing pills",
+  ),
+  HARDWARE_GLASS(
+    title = "Hardware × Glass",
+    shortTitle = "Blend",
+    subtitle = "Machined titanium chassis, smoked crystal glass & keycaps",
+  ),
+  TACTILE_HARDWARE(
+    title = "Tactile Hardware",
+    shortTitle = "H/W",
+    subtitle = "Matte chassis, recessed LCD & mechanical keys",
+  ),
+  FRUTIGER_AERO(
+    title = "Frutiger Aero",
+    shortTitle = "Aero",
+    subtitle = "Glossy aqua gel, daylight depth & ivory jade",
+  ),
+  MID_2000S_UTILITARIAN(
+    title = "Mid-2000s Tool",
+    shortTitle = "2000s",
+    subtitle = "Gunmetal 3D bevels, sharp corners & engine chrome",
+  ),
+  GLASSMORPHISM(
+    title = "Glassmorphism",
+    shortTitle = "Glass",
+    subtitle = "Frosted layers, aurora backdrop & luminous rims",
+  ),
+}
+
+@Serializable
+enum class MaterialPalette(
+  val title: String,
+  val shortTitle: String,
+  val subtitle: String,
+) {
+  DYNAMIC(
+    title = "Dynamic Color",
+    shortTitle = "Dynamic",
+    subtitle = "Material You wallpaper palette on Android 12+",
+  ),
+  EXPRESSIVE_COBALT(
+    title = "Expressive Cobalt",
+    shortTitle = "Cobalt",
+    subtitle = "Sapphire tonal surfaces, periwinkle containers & deep ink",
+  ),
+  BOTANICAL_SAGE(
+    title = "Botanical Sage",
+    shortTitle = "Sage",
+    subtitle = "Organic emerald surfaces, mint pills & warm mineral slate",
+  ),
+  WARM_TERRACOTTA(
+    title = "Terracotta Clay",
+    shortTitle = "Clay",
+    subtitle = "Baked clay containers, warm linen surfaces & plum accents",
+  ),
+}
+
+@Serializable
+enum class ThemeBrightness(
+  val label: String,
+) {
+  SYSTEM("Auto"),
+  LIGHT("Light"),
+  DARK("Dark"),
+}
+
+@Serializable
+enum class SchemeFamily(val label: String) {
+  COBALT("Cobalt"),
+  BRASS("Brass"),
+}
+
+@Serializable
+enum class BlendColorScheme(
+  val family: SchemeFamily,
+  val title: String,
+  val shortTitle: String,
+  val subtitle: String,
+) {
+  COBALT_ICE(
+    family = SchemeFamily.COBALT,
+    title = "Cobalt & Ice",
+    shortTitle = "Ice",
+    subtitle = "Midnight cobalt aluminum, smoked glass & glacier keycaps",
+  ),
+  COBALT_ROYAL(
+    family = SchemeFamily.COBALT,
+    title = "Cobalt & Royal",
+    shortTitle = "Royal",
+    subtitle = "Deep indigo-cobalt chassis, sapphire glass & royal keys",
+  ),
+  COBALT_FROST(
+    family = SchemeFamily.COBALT,
+    title = "Frost & Royal",
+    shortTitle = "Frost",
+    subtitle = "Silver-cobalt aluminum, crystal glass & royal blue keys",
+  ),
+  BRASS_OLIVE(
+    family = SchemeFamily.BRASS,
+    title = "Olive & Brass",
+    shortTitle = "Olive",
+    subtitle = "Anodized pine gunmetal, bottle glass & brushed brass keys",
+  ),
+  BRASS_OBSIDIAN(
+    family = SchemeFamily.BRASS,
+    title = "Obsidian & Gold",
+    shortTitle = "Obsidian",
+    subtitle = "Carbon gunmetal, smoked quartz & champagne gold keys",
+  ),
+  BRASS_CREAM(
+    family = SchemeFamily.BRASS,
+    title = "Ivory & Bronze",
+    shortTitle = "Ivory",
+    subtitle = "Stone-ivory chassis, frosted glass & burnished bronze keys",
+  );
+
+  companion object {
+    fun fromStoredName(raw: String?): BlendColorScheme = when (raw) {
+      "RACING_BRASS" -> BRASS_OLIVE
+      "COBALT_AMBER" -> COBALT_ROYAL
+      null -> COBALT_ICE
+      else -> runCatching { valueOf(raw) }.getOrDefault(COBALT_ICE)
+    }
+  }
+}
+
+@Serializable
+enum class RoyalPrototype(
+  val title: String,
+  val shortTitle: String,
+  val subtitle: String,
+  val tactileSummary: String,
+  val glassSummary: String,
+) {
+  TACTILE(
+    title = "Pure Tactile",
+    shortTitle = "Tactile",
+    subtitle = "Top-left directional lighting, recessed cavities, latched keys & console fader",
+    tactileSummary = "Single top-left light source, inverted cavity shadows, latched LED switches, chamfered fader & spring keycap travel",
+    glassSummary = "Opaque matte anodized chassis with zero translucency or backdrop blur",
+  ),
+  GLASS(
+    title = "Pure Glass",
+    shortTitle = "Glass",
+    subtitle = "Real GPU backdrop blur, smoked frosted panes, 1px specular rims & glass droplet lens",
+    tactileSummary = "Flush floating touch surfaces with quiet scale & smooth optical compression",
+    glassSummary = "Hardware-accelerated backdrop blur over optical arcs, smoked glass fill, directional edge rim & translucent lens",
+  ),
+  HYBRID(
+    title = "Tactile × Glass",
+    shortTitle = "Blend",
+    subtitle = "Hardware key travel & latched LEDs seated inside blurred smoked glass",
+    tactileSummary = "Seated switch sockets, spring keycap travel, latched LEDs & precision fader markers",
+    glassSummary = "Real backdrop blur behind smoked sapphire panes with directional anodized rims",
+  ),
+}
+

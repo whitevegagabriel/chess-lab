@@ -1,8 +1,13 @@
 package com.example.chess.storage
 
 import android.content.Context
+import com.example.chess.model.BlendColorScheme
 import com.example.chess.model.BotDifficultyCatalog
+import com.example.chess.model.DesignLanguage
+import com.example.chess.model.MaterialPalette
 import com.example.chess.model.RatingScale
+import com.example.chess.model.RoyalPrototype
+import com.example.chess.model.ThemeBrightness
 
 class AppPreferences(context: Context) {
   private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -30,10 +35,93 @@ class AppPreferences(context: Context) {
     prefs.edit().putInt(KEY_BOT_BASE_ELO, baseElo).apply()
   }
 
+  fun getDesignLanguage(): DesignLanguage {
+    if (!prefs.getBoolean(KEY_M3_EXPRESSIVE_ROLLOUT, false)) {
+      prefs.edit()
+        .putBoolean(KEY_M3_EXPRESSIVE_ROLLOUT, true)
+        .putString(KEY_DESIGN_LANGUAGE, DesignLanguage.MATERIAL_EXPRESSIVE.name)
+        .apply()
+      return DesignLanguage.MATERIAL_EXPRESSIVE
+    }
+    val raw = prefs.getString(KEY_DESIGN_LANGUAGE, DesignLanguage.MATERIAL_EXPRESSIVE.name)
+    return runCatching { DesignLanguage.valueOf(raw ?: DesignLanguage.MATERIAL_EXPRESSIVE.name) }
+      .getOrDefault(DesignLanguage.MATERIAL_EXPRESSIVE)
+  }
+
+  fun setDesignLanguage(language: DesignLanguage) {
+    prefs.edit()
+      .putBoolean(KEY_M3_EXPRESSIVE_ROLLOUT, true)
+      .putString(KEY_DESIGN_LANGUAGE, language.name)
+      .apply()
+  }
+
+  fun getMaterialPalette(): MaterialPalette {
+    val raw = prefs.getString(KEY_MATERIAL_PALETTE, MaterialPalette.EXPRESSIVE_COBALT.name)
+    return runCatching {
+      MaterialPalette.valueOf(raw ?: MaterialPalette.EXPRESSIVE_COBALT.name)
+    }.getOrDefault(MaterialPalette.EXPRESSIVE_COBALT)
+  }
+
+  fun setMaterialPalette(palette: MaterialPalette) {
+    prefs.edit().putString(KEY_MATERIAL_PALETTE, palette.name).apply()
+  }
+
+  fun getThemeBrightness(): ThemeBrightness {
+    val raw = prefs.getString(KEY_THEME_BRIGHTNESS, ThemeBrightness.SYSTEM.name)
+    return runCatching {
+      ThemeBrightness.valueOf(raw ?: ThemeBrightness.SYSTEM.name)
+    }.getOrDefault(ThemeBrightness.SYSTEM)
+  }
+
+  fun setThemeBrightness(brightness: ThemeBrightness) {
+    prefs.edit().putString(KEY_THEME_BRIGHTNESS, brightness.name).apply()
+  }
+
+  fun getBlendColorScheme(): BlendColorScheme {
+    if (!prefs.getBoolean(KEY_ROYAL_FOCUS_ROLLOUT, false)) {
+      prefs.edit()
+        .putBoolean(KEY_ROYAL_FOCUS_ROLLOUT, true)
+        .putString(KEY_BLEND_COLOR_SCHEME, BlendColorScheme.COBALT_ROYAL.name)
+        .apply()
+      return BlendColorScheme.COBALT_ROYAL
+    }
+    val raw = prefs.getString(KEY_BLEND_COLOR_SCHEME, BlendColorScheme.COBALT_ROYAL.name)
+    val resolved = BlendColorScheme.fromStoredName(raw)
+    if (raw != resolved.name) {
+      prefs.edit().putString(KEY_BLEND_COLOR_SCHEME, resolved.name).apply()
+    }
+    return resolved
+  }
+
+  fun setBlendColorScheme(scheme: BlendColorScheme) {
+    prefs.edit()
+      .putBoolean(KEY_ROYAL_FOCUS_ROLLOUT, true)
+      .putString(KEY_BLEND_COLOR_SCHEME, scheme.name)
+      .apply()
+  }
+
+  fun getRoyalPrototype(): RoyalPrototype {
+    val raw = prefs.getString(KEY_ROYAL_PROTOTYPE, RoyalPrototype.TACTILE.name)
+    return runCatching {
+      RoyalPrototype.valueOf(raw ?: RoyalPrototype.TACTILE.name)
+    }.getOrDefault(RoyalPrototype.TACTILE)
+  }
+
+  fun setRoyalPrototype(prototype: RoyalPrototype) {
+    prefs.edit().putString(KEY_ROYAL_PROTOTYPE, prototype.name).apply()
+  }
+
   private companion object {
     const val PREFS_NAME = "knightlab_prefs"
     const val KEY_HAPTICS_ENABLED = "haptics_enabled"
     const val KEY_RATING_SCALE = "rating_scale"
     const val KEY_BOT_BASE_ELO = "bot_base_elo"
+    const val KEY_DESIGN_LANGUAGE = "design_language"
+    const val KEY_M3_EXPRESSIVE_ROLLOUT = "m3_expressive_rollout_v1"
+    const val KEY_MATERIAL_PALETTE = "material_palette"
+    const val KEY_THEME_BRIGHTNESS = "theme_brightness"
+    const val KEY_BLEND_COLOR_SCHEME = "blend_color_scheme"
+    const val KEY_ROYAL_FOCUS_ROLLOUT = "royal_focus_rollout_v1"
+    const val KEY_ROYAL_PROTOTYPE = "royal_prototype"
   }
 }

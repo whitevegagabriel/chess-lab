@@ -6,18 +6,23 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.chess.model.DesignLanguage
 import com.example.chess.ui.haptics.rememberChessHapticPlayer
 import com.example.chess.ui.screens.AnalysisScreen
 import com.example.chess.ui.screens.GameScreen
 import com.example.chess.ui.screens.HomeScreen
 import com.example.chess.ui.viewmodel.ChessViewModel
 import com.example.ui.theme.KnightLabTheme
+import com.example.ui.theme.rememberPlatformDynamicScheme
+import com.example.ui.theme.resolveM3IsDark
+import com.example.ui.theme.styleFor
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -32,20 +37,56 @@ data object AnalysisRoute
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    enableEdgeToEdge(
-      statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-      navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-    )
+    enableEdgeToEdge()
     setContent {
-      KnightLabTheme {
+      val chessViewModel: ChessViewModel = viewModel()
+      val designLanguage by chessViewModel.designLanguage.collectAsStateWithLifecycle()
+      val materialPalette by chessViewModel.materialPalette.collectAsStateWithLifecycle()
+      val themeBrightness by chessViewModel.themeBrightness.collectAsStateWithLifecycle()
+      val blendColorScheme by chessViewModel.blendColorScheme.collectAsStateWithLifecycle()
+      val royalPrototype by chessViewModel.royalPrototype.collectAsStateWithLifecycle()
+      val hapticsEnabled by chessViewModel.hapticsEnabled.collectAsStateWithLifecycle()
+
+      val isDark = resolveM3IsDark(themeBrightness)
+      val dynamicScheme = rememberPlatformDynamicScheme(materialPalette, isDark)
+      val activeStyle = styleFor(
+        language = designLanguage,
+        blendColorScheme = blendColorScheme,
+        royalPrototype = royalPrototype,
+        materialPalette = materialPalette,
+        isDark = isDark,
+        dynamicScheme = dynamicScheme,
+      )
+
+      SideEffect {
+        val barStyle = if (activeStyle.isDark) {
+          SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        } else {
+          SystemBarStyle.light(
+            android.graphics.Color.TRANSPARENT,
+            android.graphics.Color.TRANSPARENT,
+          )
+        }
+        enableEdgeToEdge(
+          statusBarStyle = barStyle,
+          navigationBarStyle = barStyle,
+        )
+      }
+
+      KnightLabTheme(
+        designLanguage = designLanguage,
+        blendColorScheme = blendColorScheme,
+        royalPrototype = royalPrototype,
+        materialPalette = materialPalette,
+        themeBrightness = themeBrightness,
+        hapticsEnabled = hapticsEnabled,
+      ) {
         val navController = rememberNavController()
-        val chessViewModel: ChessViewModel = viewModel()
         val hapticPlayer = rememberChessHapticPlayer()
 
         val homeState by chessViewModel.homeState.collectAsStateWithLifecycle()
         val gameState by chessViewModel.gameState.collectAsStateWithLifecycle()
         val analysisState by chessViewModel.analysisState.collectAsStateWithLifecycle()
-        val hapticsEnabled by chessViewModel.hapticsEnabled.collectAsStateWithLifecycle()
         val ratingScale by chessViewModel.ratingScale.collectAsStateWithLifecycle()
 
         LaunchedEffect(chessViewModel, hapticPlayer) {
@@ -67,6 +108,11 @@ class MainActivity : ComponentActivity() {
               savedGames = homeState.savedGames,
               hapticsEnabled = hapticsEnabled,
               ratingScale = ratingScale,
+              designLanguage = designLanguage,
+              materialPalette = materialPalette,
+              themeBrightness = themeBrightness,
+              blendColorScheme = blendColorScheme,
+              royalPrototype = royalPrototype,
               onSelectMode = chessViewModel::selectMode,
               onSelectBotLevel = chessViewModel::selectBotLevel,
               onSelectDifficulty = chessViewModel::selectDifficulty,
@@ -90,6 +136,11 @@ class MainActivity : ComponentActivity() {
               },
               onToggleHaptics = chessViewModel::setHapticsEnabled,
               onSelectRatingScale = chessViewModel::setRatingScale,
+              onSelectDesignLanguage = chessViewModel::setDesignLanguage,
+              onSelectMaterialPalette = chessViewModel::setMaterialPalette,
+              onSelectThemeBrightness = chessViewModel::setThemeBrightness,
+              onSelectBlendColorScheme = chessViewModel::setBlendColorScheme,
+              onSelectRoyalPrototype = chessViewModel::setRoyalPrototype,
             )
           }
 
@@ -98,8 +149,18 @@ class MainActivity : ComponentActivity() {
               state = gameState,
               hapticsEnabled = hapticsEnabled,
               ratingScale = ratingScale,
+              designLanguage = designLanguage,
+              materialPalette = materialPalette,
+              themeBrightness = themeBrightness,
+              blendColorScheme = blendColorScheme,
+              royalPrototype = royalPrototype,
               onToggleHaptics = chessViewModel::setHapticsEnabled,
               onSelectRatingScale = chessViewModel::setRatingScale,
+              onSelectDesignLanguage = chessViewModel::setDesignLanguage,
+              onSelectMaterialPalette = chessViewModel::setMaterialPalette,
+              onSelectThemeBrightness = chessViewModel::setThemeBrightness,
+              onSelectBlendColorScheme = chessViewModel::setBlendColorScheme,
+              onSelectRoyalPrototype = chessViewModel::setRoyalPrototype,
               onNavigateBack = { navController.popBackStack() },
               onSquareTap = chessViewModel::onSquareTap,
               onDragMove = chessViewModel::onDragMove,
@@ -121,8 +182,18 @@ class MainActivity : ComponentActivity() {
               state = analysisState,
               hapticsEnabled = hapticsEnabled,
               ratingScale = ratingScale,
+              designLanguage = designLanguage,
+              materialPalette = materialPalette,
+              themeBrightness = themeBrightness,
+              blendColorScheme = blendColorScheme,
+              royalPrototype = royalPrototype,
               onToggleHaptics = chessViewModel::setHapticsEnabled,
               onSelectRatingScale = chessViewModel::setRatingScale,
+              onSelectDesignLanguage = chessViewModel::setDesignLanguage,
+              onSelectMaterialPalette = chessViewModel::setMaterialPalette,
+              onSelectThemeBrightness = chessViewModel::setThemeBrightness,
+              onSelectBlendColorScheme = chessViewModel::setBlendColorScheme,
+              onSelectRoyalPrototype = chessViewModel::setRoyalPrototype,
               onNavigateBack = { navController.popBackStack() },
               onFlipBoard = chessViewModel::flipAnalysisBoard,
               onSelectPly = chessViewModel::selectAnalysisPly,

@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FileOpen
@@ -41,15 +42,19 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,7 +63,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,36 +78,31 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.chess.engine.PgnParseResult
+import com.example.chess.model.BlendColorScheme
 import com.example.chess.model.BotDifficulty
 import com.example.chess.model.BotDifficultyCatalog
+import com.example.chess.model.DesignLanguage
 import com.example.chess.model.DifficultyPreset
 import com.example.chess.model.GameMode
+import com.example.chess.model.MaterialPalette
 import com.example.chess.model.RatingScale
+import com.example.chess.model.RoyalPrototype
 import com.example.chess.model.SavedGame
 import com.example.chess.model.SideChoice
+import com.example.chess.model.ThemeBrightness
 import com.example.chess.model.TimeControl
 import com.example.chess.ui.components.ChessPieceIcon
+import com.example.chess.ui.components.KnightLabBackdrop
 import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
 import com.example.chess.ui.components.SettingsDialog
+import com.example.chess.ui.components.ThemedChoiceTile
+import com.example.chess.ui.components.ThemedLcdWell
+import com.example.chess.ui.components.ThemedPanel
+import com.example.chess.ui.components.ThemedPrimaryButton
+import com.example.chess.ui.components.ThemedStrengthSlider
 import com.example.chess.ui.components.UiPiece
-import com.example.ui.theme.EvalBlunderRed
-import com.example.ui.theme.EvalMistakeOrange
-import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.LichessBg
-import com.example.ui.theme.LichessBlue
-import com.example.ui.theme.LichessGold
-import com.example.ui.theme.LichessGreen
-import com.example.ui.theme.LichessGreenBright
-import com.example.ui.theme.LichessGreenDark
-import com.example.ui.theme.LichessHairline
-import com.example.ui.theme.LichessOutline
-import com.example.ui.theme.LichessSurface
-import com.example.ui.theme.LichessSurfaceElevated
-import com.example.ui.theme.LichessSurfaceRecessed
-import com.example.ui.theme.LichessTextMuted
-import com.example.ui.theme.LichessTextPrimary
-import com.example.ui.theme.LichessTextSecondary
+import com.example.ui.theme.KnightLabTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -117,6 +116,11 @@ fun HomeScreen(
   savedGames: List<SavedGame>,
   hapticsEnabled: Boolean = true,
   ratingScale: RatingScale = RatingScale.CHESS_COM,
+  designLanguage: DesignLanguage = DesignLanguage.MATERIAL_EXPRESSIVE,
+  materialPalette: MaterialPalette = MaterialPalette.EXPRESSIVE_COBALT,
+  themeBrightness: ThemeBrightness = ThemeBrightness.SYSTEM,
+  blendColorScheme: BlendColorScheme = BlendColorScheme.COBALT_ROYAL,
+  royalPrototype: RoyalPrototype = RoyalPrototype.TACTILE,
   onSelectMode: (GameMode) -> Unit,
   onSelectBotLevel: (Int) -> Unit,
   onSelectDifficulty: (DifficultyPreset) -> Unit,
@@ -128,8 +132,15 @@ fun HomeScreen(
   onImportPgn: (String) -> PgnParseResult,
   onToggleHaptics: (Boolean) -> Unit = {},
   onSelectRatingScale: (RatingScale) -> Unit = {},
+  onSelectDesignLanguage: (DesignLanguage) -> Unit = {},
+  onSelectMaterialPalette: (MaterialPalette) -> Unit = {},
+  onSelectThemeBrightness: (ThemeBrightness) -> Unit = {},
+  onSelectBlendColorScheme: (BlendColorScheme) -> Unit = {},
+  onSelectRoyalPrototype: (RoyalPrototype) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
+  val style = KnightLabTheme.style
+  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   var showImportDialog by remember { mutableStateOf(false) }
   var showSettingsDialog by remember { mutableStateOf(false) }
   var pgnDraft by remember { mutableStateOf("") }
@@ -162,114 +173,197 @@ fun HomeScreen(
     }
   }
 
-  Box(
-    modifier = modifier
-      .fillMaxSize()
-      .background(LichessBg)
-      .windowInsetsPadding(WindowInsets.safeDrawing),
-    contentAlignment = Alignment.TopCenter,
+  KnightLabBackdrop(
+    modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing),
   ) {
     LazyColumn(
       modifier = Modifier
         .widthIn(max = 600.dp)
-        .fillMaxSize(),
+        .fillMaxSize()
+        .align(Alignment.TopCenter),
       contentPadding = PaddingValues(bottom = 24.dp),
     ) {
-      // Compact Lichess-style Top Bar
+      // Top Bar
       item {
         Column(modifier = Modifier.fillMaxWidth()) {
           Row(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(horizontal = 16.dp, vertical = 12.dp),
+              .padding(horizontal = 16.dp, vertical = if (isM3) 12.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             ChessPieceIcon(
               piece = UiPiece(PieceType.KNIGHT, PieceColor.WHITE),
-              modifier = Modifier.size(28.dp),
+              modifier = Modifier.size(if (isM3) 32.dp else 28.dp),
             )
             Text(
               text = "KnightLab",
-              style = MaterialTheme.typography.titleLarge,
-              color = LichessTextPrimary,
+              style = if (isM3) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
+              color = style.textPrimary,
               modifier = Modifier.weight(1f),
             )
-            Row(
-              modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(LichessSurface)
-                .border(1.dp, LichessOutline, RoundedCornerShape(6.dp))
-                .clickable {
+            if (isM3) {
+              FilledTonalButton(
+                onClick = {
                   importError = null
                   showImportDialog = true
-                }
-                .padding(horizontal = 12.dp, vertical = 9.dp)
-                .testTag("import_pgn_button"),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-              Icon(
-                imageVector = Icons.Outlined.UploadFile,
-                contentDescription = null,
-                tint = LichessBlue,
-                modifier = Modifier.size(16.dp),
-              )
-              Text(
-                text = "Import PGN",
-                style = MaterialTheme.typography.labelLarge,
-                color = LichessTextPrimary,
-              )
-            }
-            IconButton(
-              onClick = { showSettingsDialog = true },
-              modifier = Modifier.testTag("home_settings_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Outlined.Settings,
-                contentDescription = "Settings",
-                tint = LichessTextSecondary,
-              )
+                },
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.testTag("import_pgn_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.UploadFile,
+                  contentDescription = null,
+                  modifier = Modifier.size(17.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = "Import PGN",
+                  style = MaterialTheme.typography.labelLarge,
+                  maxLines = 1,
+                )
+              }
+              FilledTonalIconButton(
+                onClick = { showSettingsDialog = true },
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                  containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                  contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+                modifier = Modifier.testTag("home_settings_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Settings,
+                  contentDescription = "Settings",
+                )
+              }
+            } else {
+              val importShape = RoundedCornerShape(style.controlRadius)
+              Row(
+                modifier = Modifier
+                  .clip(importShape)
+                  .background(style.surface)
+                  .border(1.dp, style.outline, importShape)
+                  .clickable {
+                    importError = null
+                    showImportDialog = true
+                  }
+                  .padding(horizontal = 12.dp, vertical = 9.dp)
+                  .testTag("import_pgn_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.UploadFile,
+                  contentDescription = null,
+                  tint = style.accentPrimary,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text(
+                  text = "Import PGN",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = style.textPrimary,
+                )
+              }
+              IconButton(
+                onClick = { showSettingsDialog = true },
+                modifier = Modifier.testTag("home_settings_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Settings,
+                  contentDescription = "Settings",
+                  tint = style.textSecondary,
+                )
+              }
             }
           }
-          HorizontalDivider(thickness = 1.dp, color = LichessHairline)
+          if (!isM3) {
+            HorizontalDivider(thickness = 1.dp, color = style.hairline)
+          }
         }
       }
 
-      // Lichess-style Game Setup Panel
+      // Game Setup Panel
       item {
-        Column(
+        ThemedPanel(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 12.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(LichessSurface)
-            .border(1.dp, LichessHairline, RoundedCornerShape(8.dp)),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         ) {
-          // Flat Mode Tabs with bottom indicator line
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .background(LichessSurfaceRecessed),
-          ) {
-            ModeTab(
-              selected = selectedMode == GameMode.VS_BOT,
-              label = "vs Computer",
-              icon = Icons.Outlined.SmartToy,
-              onClick = { onSelectMode(GameMode.VS_BOT) },
+          if (isM3) {
+            SingleChoiceSegmentedButtonRow(
               modifier = Modifier
-                .weight(1f)
-                .testTag("mode_vs_bot"),
-            )
-            ModeTab(
-              selected = selectedMode == GameMode.LOCAL_PASS_AND_PLAY,
-              label = "Pass & Play",
-              icon = Icons.Outlined.Group,
-              onClick = { onSelectMode(GameMode.LOCAL_PASS_AND_PLAY) },
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 14.dp, top = 14.dp),
+            ) {
+              val modes = listOf(
+                Triple(GameMode.VS_BOT, "vs Computer", "mode_vs_bot") to Icons.Outlined.SmartToy,
+                Triple(GameMode.LOCAL_PASS_AND_PLAY, "Pass & Play", "mode_pass_and_play") to Icons.Outlined.Group,
+              )
+              modes.forEachIndexed { index, (meta, iconVector) ->
+                val (mode, label, tag) = meta
+                val isSelected = selectedMode == mode
+                SegmentedButton(
+                  selected = isSelected,
+                  onClick = { onSelectMode(mode) },
+                  shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                  icon = {
+                    SegmentedButtonDefaults.Icon(active = isSelected) {
+                      Icon(
+                        imageVector = iconVector,
+                        contentDescription = null,
+                        modifier = Modifier.size(SegmentedButtonDefaults.IconSize),
+                      )
+                    }
+                  },
+                  colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                  ),
+                  modifier = Modifier.testTag(tag),
+                ) {
+                  Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+            }
+          } else {
+            // Mode Tabs
+            Row(
               modifier = Modifier
-                .weight(1f)
-                .testTag("mode_pass_and_play"),
-            )
+                .fillMaxWidth()
+                .background(style.surfaceRecessed),
+            ) {
+              ModeTab(
+                selected = selectedMode == GameMode.VS_BOT,
+                label = "vs Computer",
+                icon = Icons.Outlined.SmartToy,
+                onClick = { onSelectMode(GameMode.VS_BOT) },
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("mode_vs_bot"),
+              )
+              ModeTab(
+                selected = selectedMode == GameMode.LOCAL_PASS_AND_PLAY,
+                label = "Pass & Play",
+                icon = Icons.Outlined.Group,
+                onClick = { onSelectMode(GameMode.LOCAL_PASS_AND_PLAY) },
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("mode_pass_and_play"),
+              )
+            }
+
+            HorizontalDivider(thickness = 1.dp, color = style.hairline)
           }
 
           Column(
@@ -278,7 +372,7 @@ fun HomeScreen(
           ) {
             AnimatedVisibility(visible = selectedMode == GameMode.VS_BOT) {
               Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                // Granular Strength Slider + Quick Presets
+                // Granular Strength Slider + Recessed LCD / Readout
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                   Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -288,53 +382,55 @@ fun HomeScreen(
                     Text(
                       text = "Strength",
                       style = MaterialTheme.typography.labelLarge,
-                      color = LichessTextSecondary,
+                      color = style.textSecondary,
                     )
                     Row(
                       verticalAlignment = Alignment.CenterVertically,
                       horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                      Text(
-                        text = "${selectedBotLevel.tierTitle} • ${ratingScale.formatRating(selectedBotLevel.baseRating)}",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = LichessGold,
-                        modifier = Modifier.testTag("selected_strength_label"),
-                      )
+                      ThemedLcdWell(
+                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                      ) {
+                        Text(
+                          text = "${selectedBotLevel.tierTitle} • ${ratingScale.formatRating(selectedBotLevel.baseRating)}",
+                          style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum",
+                          ),
+                          color = style.lcdText,
+                          modifier = Modifier.testTag("selected_strength_label"),
+                        )
+                      }
+                      val badgeShape = if (isM3) CircleShape else RoundedCornerShape(style.chipRadius)
                       Surface(
-                        color = LichessSurfaceRecessed,
-                        shape = RoundedCornerShape(4.dp),
+                        color = if (isM3) MaterialTheme.colorScheme.secondaryContainer else style.surfaceRecessed,
+                        shape = badgeShape,
                         modifier = Modifier
-                          .clip(RoundedCornerShape(4.dp))
-                          .border(1.dp, LichessHairline, RoundedCornerShape(4.dp))
+                          .clip(badgeShape)
+                          .then(
+                            if (isM3) Modifier else Modifier.border(1.dp, style.outline, badgeShape),
+                          )
                           .clickable { showSettingsDialog = true }
                           .testTag("strength_scale_badge"),
                       ) {
                         Text(
                           text = ratingScale.shortLabel,
                           style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                          color = LichessTextSecondary,
-                          modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                          color = if (isM3) MaterialTheme.colorScheme.onSecondaryContainer else style.textSecondary,
+                          modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         )
                       }
                     }
                   }
 
                   val levels = BotDifficultyCatalog.levels
-                  Slider(
-                    value = selectedBotLevel.index.toFloat(),
-                    onValueChange = { raw ->
-                      val idx = raw.roundToInt().coerceIn(0, levels.lastIndex)
-                      onSelectBotLevel(levels[idx].baseRating)
+                  ThemedStrengthSlider(
+                    valueIndex = selectedBotLevel.index,
+                    maxIndex = levels.lastIndex,
+                    majorIndices = setOf(4, 8, 12, 16),
+                    onValueIndexChange = { idx ->
+                      onSelectBotLevel(levels[idx.coerceIn(0, levels.lastIndex)].baseRating)
                     },
-                    valueRange = 0f..levels.lastIndex.toFloat(),
-                    steps = levels.size - 2,
-                    colors = SliderDefaults.colors(
-                      thumbColor = LichessGreenBright,
-                      activeTrackColor = LichessGreenBright,
-                      inactiveTrackColor = LichessSurfaceRecessed,
-                      activeTickColor = Color.White.copy(alpha = 0.45f),
-                      inactiveTickColor = LichessTextMuted.copy(alpha = 0.35f),
-                    ),
                     modifier = Modifier
                       .fillMaxWidth()
                       .testTag("strength_slider"),
@@ -361,7 +457,7 @@ fun HomeScreen(
                   Text(
                     text = "Play as",
                     style = MaterialTheme.typography.labelLarge,
-                    color = LichessTextSecondary,
+                    color = style.textSecondary,
                   )
                   Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -369,21 +465,13 @@ fun HomeScreen(
                   ) {
                     SideChoice.entries.forEach { side ->
                       val isSelected = selectedSide == side
-                      Row(
+                      ThemedChoiceTile(
+                        selected = isSelected,
+                        onClick = { onSelectSide(side) },
+                        selectedBorderColor = style.accentPrimary,
                         modifier = Modifier
                           .weight(1f)
-                          .height(48.dp)
-                          .clip(RoundedCornerShape(6.dp))
-                          .background(if (isSelected) LichessSurfaceElevated else LichessSurfaceRecessed)
-                          .border(
-                            width = if (isSelected) 1.5.dp else 1.dp,
-                            color = if (isSelected) LichessGold else LichessHairline,
-                            shape = RoundedCornerShape(6.dp),
-                          )
-                          .clickable { onSelectSide(side) }
                           .testTag("side_choice_${side.name.lowercase()}"),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
                       ) {
                         when (side) {
                           SideChoice.WHITE -> ChessPieceIcon(
@@ -403,14 +491,19 @@ fun HomeScreen(
                                   listOf(Color(0xFFFDF8EE), Color(0xFF282522)),
                                 ),
                               )
-                              .border(1.dp, LichessOutline, CircleShape),
+                              .border(1.dp, style.outline, CircleShape),
                           )
                         }
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                           text = side.label,
                           style = MaterialTheme.typography.labelLarge,
-                          color = if (isSelected) LichessTextPrimary else LichessTextSecondary,
+                          color = when {
+                            isM3 && isSelected -> style.lcdText
+                            isSelected -> style.textPrimary
+                            else -> style.textSecondary
+                          },
+                          maxLines = 1,
                         )
                       }
                     }
@@ -424,7 +517,7 @@ fun HomeScreen(
               Text(
                 text = "Time control",
                 style = MaterialTheme.typography.labelLarge,
-                color = LichessTextSecondary,
+                color = style.textSecondary,
               )
               Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -432,73 +525,58 @@ fun HomeScreen(
               ) {
                 TimeControl.entries.forEach { tc ->
                   val isSelected = selectedTimeControl == tc
-                  Row(
+                  ThemedChoiceTile(
+                    selected = isSelected,
+                    onClick = { onSelectTimeControl(tc) },
+                    selectedBorderColor = style.accentPrimary,
                     modifier = Modifier
                       .weight(1f)
-                      .height(48.dp)
-                      .clip(RoundedCornerShape(6.dp))
-                      .background(if (isSelected) LichessSurfaceElevated else LichessSurfaceRecessed)
-                      .border(
-                        width = if (isSelected) 1.5.dp else 1.dp,
-                        color = if (isSelected) LichessGold else LichessHairline,
-                        shape = RoundedCornerShape(6.dp),
-                      )
-                      .clickable { onSelectTimeControl(tc) }
                       .testTag("time_control_${tc.name.lowercase()}"),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
                   ) {
                     Icon(
                       imageVector = Icons.Outlined.Schedule,
                       contentDescription = null,
-                      tint = if (isSelected) LichessGold else LichessTextMuted,
+                      tint = when {
+                        isM3 && isSelected -> style.lcdText
+                        isSelected -> style.accentPrimary
+                        else -> style.textMuted
+                      },
                       modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                       text = tc.label,
                       style = MaterialTheme.typography.labelLarge,
-                      color = if (isSelected) LichessTextPrimary else LichessTextSecondary,
+                      color = when {
+                        isM3 && isSelected -> style.lcdText
+                        isSelected -> style.textPrimary
+                        else -> style.textSecondary
+                      },
+                      maxLines = 1,
                     )
                   }
                 }
               }
             }
 
-            // Classic Lichess beveled Play button
-            Box(
+            // Signature Design-Language Primary Button
+            ThemedPrimaryButton(
+              onClick = onStartGame,
               modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(LichessGreen)
-                .drawBehind {
-                  drawRect(
-                    color = LichessGreenDark,
-                    topLeft = Offset(0f, size.height - 3.dp.toPx()),
-                    size = androidx.compose.ui.geometry.Size(size.width, 3.dp.toPx()),
-                  )
-                }
-                .clickable(onClick = onStartGame)
                 .testTag("start_game_button"),
-              contentAlignment = Alignment.Center,
             ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.PlayArrow,
-                  contentDescription = null,
-                  tint = Color.White,
-                  modifier = Modifier.size(22.dp),
-                )
-                Text(
-                  text = "Play",
-                  style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                  color = Color.White,
-                )
-              }
+              Icon(
+                imageVector = Icons.Rounded.PlayArrow,
+                contentDescription = null,
+                tint = style.onAccentPrimary,
+                modifier = Modifier.size(22.dp),
+              )
+              Text(
+                text = "Play",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = style.onAccentPrimary,
+              )
             }
           }
         }
@@ -509,20 +587,20 @@ fun HomeScreen(
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(
             text = "Recent Games",
             style = MaterialTheme.typography.titleMedium,
-            color = LichessTextPrimary,
+            color = style.textPrimary,
           )
           if (savedGames.isNotEmpty()) {
             Text(
               text = "${savedGames.size}",
               style = MaterialTheme.typography.labelMedium,
-              color = LichessTextMuted,
+              color = style.textMuted,
             )
           }
         }
@@ -530,33 +608,35 @@ fun HomeScreen(
 
       if (savedGames.isEmpty()) {
         item {
-          Column(
+          ThemedPanel(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(horizontal = 12.dp)
-              .clip(RoundedCornerShape(8.dp))
-              .background(LichessSurface)
-              .border(1.dp, LichessHairline, RoundedCornerShape(8.dp))
-              .padding(vertical = 22.dp, horizontal = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+              .padding(horizontal = 12.dp),
           ) {
-            Icon(
-              imageVector = Icons.Outlined.Analytics,
-              contentDescription = null,
-              tint = LichessTextMuted,
-              modifier = Modifier.size(28.dp),
-            )
-            Text(
-              text = "No games yet",
-              style = MaterialTheme.typography.titleMedium,
-              color = LichessTextPrimary,
-            )
-            Text(
-              text = "Play a game or import a PGN.",
-              style = MaterialTheme.typography.bodyMedium,
-              color = LichessTextSecondary,
-            )
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 22.dp, horizontal = 18.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.Analytics,
+                contentDescription = null,
+                tint = style.textMuted,
+                modifier = Modifier.size(28.dp),
+              )
+              Text(
+                text = "No games yet",
+                style = MaterialTheme.typography.titleMedium,
+                color = style.textPrimary,
+              )
+              Text(
+                text = "Play a game or import a PGN.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = style.textSecondary,
+              )
+            }
           }
         }
       } else {
@@ -575,7 +655,11 @@ fun HomeScreen(
               onDelete = { onDeleteSavedGame(game.id) },
             )
             if (index < savedGames.lastIndex) {
-              HorizontalDivider(thickness = 1.dp, color = LichessHairline)
+              if (isM3) {
+                Spacer(modifier = Modifier.height(3.dp))
+              } else {
+                HorizontalDivider(thickness = 1.dp, color = style.hairline)
+              }
             }
           }
         }
@@ -586,12 +670,13 @@ fun HomeScreen(
   if (showImportDialog) {
     AlertDialog(
       onDismissRequest = { showImportDialog = false },
-      containerColor = LichessSurface,
+      containerColor = style.dialogSurface,
+      shape = RoundedCornerShape(style.panelRadius),
       title = {
         Text(
           text = "Import PGN",
           style = MaterialTheme.typography.titleLarge,
-          color = LichessTextPrimary,
+          color = style.textPrimary,
         )
       },
       text = {
@@ -610,7 +695,9 @@ fun HomeScreen(
                   importError = "Clipboard is empty."
                 }
               },
-              shape = RoundedCornerShape(6.dp),
+              shape = RoundedCornerShape(style.controlRadius),
+              colors = ButtonDefaults.outlinedButtonColors(contentColor = style.textPrimary),
+              border = androidx.compose.foundation.BorderStroke(1.dp, style.outline),
               contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
               modifier = Modifier
                 .weight(1f)
@@ -622,7 +709,9 @@ fun HomeScreen(
             }
             OutlinedButton(
               onClick = { pgnFileLauncher.launch(arrayOf("*/*")) },
-              shape = RoundedCornerShape(6.dp),
+              shape = RoundedCornerShape(style.controlRadius),
+              colors = ButtonDefaults.outlinedButtonColors(contentColor = style.textPrimary),
+              border = androidx.compose.foundation.BorderStroke(1.dp, style.outline),
               contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
               modifier = Modifier
                 .weight(1f)
@@ -644,20 +733,20 @@ fun HomeScreen(
             placeholder = {
               Text(
                 text = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ...",
-                color = LichessTextMuted,
+                color = style.textMuted,
               )
             },
             minLines = 5,
             maxLines = 8,
             textStyle = MaterialTheme.typography.labelMedium.copy(
-              fontFamily = JetBrainsMonoFamily,
-              color = LichessTextPrimary,
+              fontFamily = style.monoFontFamily,
+              color = style.textPrimary,
             ),
             colors = OutlinedTextFieldDefaults.colors(
-              focusedBorderColor = LichessBlue,
-              unfocusedBorderColor = LichessOutline,
-              focusedContainerColor = LichessSurfaceRecessed,
-              unfocusedContainerColor = LichessSurfaceRecessed,
+              focusedBorderColor = style.accentPrimary,
+              unfocusedBorderColor = style.outline,
+              focusedContainerColor = style.surfaceRecessed,
+              unfocusedContainerColor = style.surfaceRecessed,
             ),
             modifier = Modifier
               .fillMaxWidth()
@@ -668,7 +757,7 @@ fun HomeScreen(
             Text(
               text = importError!!,
               style = MaterialTheme.typography.bodyMedium,
-              color = EvalBlunderRed,
+              color = style.evalBlunder,
             )
           }
         }
@@ -687,16 +776,19 @@ fun HomeScreen(
               }
             }
           },
-          shape = RoundedCornerShape(6.dp),
-          colors = ButtonDefaults.buttonColors(containerColor = LichessGreen),
+          shape = RoundedCornerShape(style.controlRadius),
+          colors = ButtonDefaults.buttonColors(
+            containerColor = style.accentPrimary,
+            contentColor = style.onAccentPrimary,
+          ),
           modifier = Modifier.testTag("pgn_submit_button"),
         ) {
-          Text("Import", color = Color.White)
+          Text("Import")
         }
       },
       dismissButton = {
         TextButton(onClick = { showImportDialog = false }) {
-          Text("Cancel", color = LichessTextSecondary)
+          Text("Cancel", color = style.textSecondary)
         }
       },
     )
@@ -706,8 +798,18 @@ fun HomeScreen(
     SettingsDialog(
       hapticsEnabled = hapticsEnabled,
       ratingScale = ratingScale,
+      designLanguage = designLanguage,
+      materialPalette = materialPalette,
+      themeBrightness = themeBrightness,
+      blendColorScheme = blendColorScheme,
+      royalPrototype = royalPrototype,
       onToggleHaptics = onToggleHaptics,
       onSelectRatingScale = onSelectRatingScale,
+      onSelectDesignLanguage = onSelectDesignLanguage,
+      onSelectMaterialPalette = onSelectMaterialPalette,
+      onSelectThemeBrightness = onSelectThemeBrightness,
+      onSelectBlendColorScheme = onSelectBlendColorScheme,
+      onSelectRoyalPrototype = onSelectRoyalPrototype,
       onDismiss = { showSettingsDialog = false },
     )
   }
@@ -721,14 +823,15 @@ private fun ModeTab(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val style = KnightLabTheme.style
   Box(
     modifier = modifier
       .height(48.dp)
-      .background(if (selected) LichessSurface else LichessSurfaceRecessed)
+      .background(if (selected) style.surface else style.surfaceRecessed)
       .drawBehind {
         if (selected) {
           drawRect(
-            color = LichessGreenBright,
+            color = style.accentPrimary,
             topLeft = Offset(0f, size.height - 2.5.dp.toPx()),
             size = androidx.compose.ui.geometry.Size(size.width, 2.5.dp.toPx()),
           )
@@ -744,14 +847,14 @@ private fun ModeTab(
       Icon(
         imageVector = icon,
         contentDescription = null,
-        tint = if (selected) LichessGreenBright else LichessTextMuted,
+        tint = if (selected) style.accentPrimary else style.textMuted,
         modifier = Modifier.size(18.dp),
       )
       Spacer(modifier = Modifier.width(6.dp))
       Text(
         text = label,
         style = MaterialTheme.typography.labelLarge,
-        color = if (selected) LichessTextPrimary else LichessTextSecondary,
+        color = if (selected) style.textPrimary else style.textSecondary,
       )
     }
   }
@@ -765,34 +868,36 @@ private fun DifficultyChip(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  Column(
-    modifier = modifier
-      .height(48.dp)
-      .clip(RoundedCornerShape(6.dp))
-      .background(if (selected) LichessSurfaceElevated else LichessSurfaceRecessed)
-      .border(
-        width = if (selected) 1.5.dp else 1.dp,
-        color = if (selected) LichessGreenBright else LichessHairline,
-        shape = RoundedCornerShape(6.dp),
-      )
-      .clickable(onClick = onClick)
-      .padding(horizontal = 6.dp)
-      .testTag("difficulty_${preset.name.lowercase()}"),
-    horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.Center,
+  val style = KnightLabTheme.style
+  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  ThemedChoiceTile(
+    selected = selected,
+    onClick = onClick,
+    selectedBorderColor = style.accentPrimary,
+    horizontal = false,
+    height = 48.dp,
+    modifier = modifier.testTag("difficulty_${preset.name.lowercase()}"),
   ) {
     Text(
       text = preset.title,
       style = MaterialTheme.typography.labelMedium.copy(
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
       ),
-      color = if (selected) LichessTextPrimary else LichessTextSecondary,
+      color = when {
+        isM3 && selected -> style.lcdText
+        selected -> style.textPrimary
+        else -> style.textSecondary
+      },
       maxLines = 1,
     )
     Text(
       text = ratingText,
       style = MaterialTheme.typography.labelSmall,
-      color = if (selected) LichessGold else LichessTextMuted,
+      color = when {
+        isM3 && selected -> style.lcdSubtle
+        selected -> style.accentPrimary
+        else -> style.textMuted
+      },
       maxLines = 1,
     )
   }
@@ -807,6 +912,8 @@ private fun SavedGameRow(
   onClick: () -> Unit,
   onDelete: () -> Unit,
 ) {
+  val style = KnightLabTheme.style
+  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val dateStr = SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(game.createdAtMillis))
   val opponentTitle = when (game.mode) {
     GameMode.LOCAL_PASS_AND_PLAY -> "Pass & Play"
@@ -825,52 +932,73 @@ private fun SavedGameRow(
   val stripeColor = when {
     game.mode == GameMode.VS_BOT &&
       ((game.playerSide == PieceColor.WHITE && game.result == "1-0") ||
-        (game.playerSide == PieceColor.BLACK && game.result == "0-1")) -> LichessGreenBright
+        (game.playerSide == PieceColor.BLACK && game.result == "0-1")) -> style.accentSecondary
     game.mode == GameMode.VS_BOT &&
       ((game.playerSide == PieceColor.WHITE && game.result == "0-1") ||
-        (game.playerSide == PieceColor.BLACK && game.result == "1-0")) -> EvalBlunderRed
-    game.mode == GameMode.IMPORTED_PGN -> LichessBlue
-    else -> LichessTextMuted
+        (game.playerSide == PieceColor.BLACK && game.result == "1-0")) -> style.evalBlunder
+    game.mode == GameMode.IMPORTED_PGN -> style.accentPrimary
+    else -> style.textMuted
   }
 
+  val outerR = if (isM3) 20.dp else style.panelRadius
+  val innerR = if (isM3) 6.dp else 0.dp
   val shape = when {
-    isFirst && isLast -> RoundedCornerShape(8.dp)
-    isFirst -> RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
-    isLast -> RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)
-    else -> RoundedCornerShape(0.dp)
+    isFirst && isLast -> RoundedCornerShape(outerR)
+    isFirst -> RoundedCornerShape(topStart = outerR, topEnd = outerR, bottomStart = innerR, bottomEnd = innerR)
+    isLast -> RoundedCornerShape(topStart = innerR, topEnd = innerR, bottomStart = outerR, bottomEnd = outerR)
+    else -> RoundedCornerShape(innerR)
   }
 
   Row(
     modifier = Modifier
       .fillMaxWidth()
       .clip(shape)
-      .background(LichessSurface)
+      .background(style.surface)
+      .then(
+        if (isM3) Modifier else Modifier.border(0.75.dp, style.hairline, shape),
+      )
       .clickable(onClick = onClick)
       .testTag("saved_game_${game.id}"),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Box(
-      modifier = Modifier
-        .width(4.dp)
-        .height(60.dp)
-        .background(stripeColor),
-    )
-
-    Spacer(modifier = Modifier.width(10.dp))
-
-    Surface(
-      color = LichessSurfaceRecessed,
-      shape = RoundedCornerShape(4.dp),
-    ) {
-      Text(
-        text = if (game.result == "1/2-1/2") "½-½" else game.result,
-        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-        color = LichessGold,
-        modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+    if (isM3) {
+      Spacer(modifier = Modifier.width(12.dp))
+      Box(
+        modifier = Modifier
+          .size(width = 46.dp, height = 34.dp)
+          .clip(CircleShape)
+          .background(stripeColor.copy(alpha = 0.16f)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = if (game.result == "1/2-1/2") "½-½" else game.result,
+          style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+          color = stripeColor,
+        )
+      }
+      Spacer(modifier = Modifier.width(12.dp))
+    } else {
+      Box(
+        modifier = Modifier
+          .width(4.dp)
+          .height(60.dp)
+          .background(stripeColor),
       )
-    }
 
-    Spacer(modifier = Modifier.width(10.dp))
+      Spacer(modifier = Modifier.width(10.dp))
+
+      ThemedLcdWell(
+        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp),
+      ) {
+        Text(
+          text = if (game.result == "1/2-1/2") "½-½" else game.result,
+          style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+          color = style.lcdText,
+        )
+      }
+
+      Spacer(modifier = Modifier.width(10.dp))
+    }
 
     Column(
       modifier = Modifier
@@ -885,20 +1013,21 @@ private fun SavedGameRow(
         Text(
           text = opponentTitle,
           style = MaterialTheme.typography.titleMedium,
-          color = LichessTextPrimary,
+          color = style.textPrimary,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f, fill = false),
         )
         if (game.mode == GameMode.IMPORTED_PGN) {
+          val badgeShape = RoundedCornerShape(style.chipRadius)
           Surface(
-            color = LichessBlue.copy(alpha = 0.16f),
-            shape = RoundedCornerShape(4.dp),
+            color = style.accentPrimary.copy(alpha = 0.16f),
+            shape = badgeShape,
           ) {
             Text(
               text = "PGN",
               style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-              color = LichessBlue,
+              color = style.accentPrimary,
               modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
             )
           }
@@ -911,7 +1040,7 @@ private fun SavedGameRow(
         Text(
           text = "${game.resultReason} • ${(game.moves.size + 1) / 2} moves • $dateStr",
           style = MaterialTheme.typography.labelSmall,
-          color = LichessTextSecondary,
+          color = style.textSecondary,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
@@ -920,21 +1049,21 @@ private fun SavedGameRow(
             Text(
               text = "${game.blunderCount}??",
               style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-              color = EvalBlunderRed,
+              color = style.evalBlunder,
             )
           }
           if (game.mistakeCount > 0) {
             Text(
               text = "${game.mistakeCount}?",
               style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-              color = EvalMistakeOrange,
+              color = style.evalMistake,
             )
           }
           if (game.blunderCount == 0 && game.mistakeCount == 0) {
             Text(
               text = "Clean",
               style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-              color = LichessGreenBright,
+              color = style.evalBest,
             )
           }
         }
@@ -948,7 +1077,7 @@ private fun SavedGameRow(
       Icon(
         imageVector = Icons.Outlined.Delete,
         contentDescription = "Delete saved game",
-        tint = LichessTextMuted,
+        tint = style.textMuted,
         modifier = Modifier.size(20.dp),
       )
     }

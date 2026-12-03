@@ -4,13 +4,17 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,6 +24,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -27,26 +33,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.BoardCheckCenter
-import com.example.ui.theme.BoardCheckEdge
-import com.example.ui.theme.BoardDarkSquare
-import com.example.ui.theme.BoardDragTargetHalo
-import com.example.ui.theme.BoardLastMoveDark
-import com.example.ui.theme.BoardLastMoveLight
-import com.example.ui.theme.BoardLegalCaptureCorner
-import com.example.ui.theme.BoardLegalDot
-import com.example.ui.theme.BoardLightSquare
-import com.example.ui.theme.BoardSelectedSquare
-import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.chess.model.DesignLanguage
+import com.example.chess.model.RoyalPrototype
+import com.example.ui.theme.KnightLabTheme
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -77,6 +77,7 @@ fun ChessBoardView(
   onDragMove: (from: Int, to: Int) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier,
 ) {
+  val style = KnightLabTheme.style
   val textMeasurer = rememberTextMeasurer()
 
   var draggingFrom by remember { mutableStateOf<Int?>(null) }
@@ -128,10 +129,90 @@ fun ChessBoardView(
     contentAlignment = Alignment.Center,
   ) {
     val boardSideDp = minOf(maxWidth, maxHeight, 540.dp)
+    val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+    val isBlend = style.language == DesignLanguage.HARDWARE_GLASS
+    val bezelPadding = when {
+      isM3 -> 6.dp
+      isBlend && style.royalPrototype == RoyalPrototype.TACTILE -> 4.dp
+      isBlend && style.royalPrototype == RoyalPrototype.GLASS -> 3.dp
+      isBlend -> 2.5.dp
+      else -> 0.dp
+    }
+    val frameShape = RoundedCornerShape(
+      when {
+        isM3 -> 20.dp
+        isBlend && style.royalPrototype == RoyalPrototype.TACTILE -> 6.dp
+        isBlend && style.royalPrototype == RoyalPrototype.GLASS -> 12.dp
+        isBlend -> 8.dp
+        else -> 0.dp
+      },
+    )
 
     Box(
       modifier = Modifier
         .size(boardSideDp)
+        .clip(frameShape)
+        .then(
+          when {
+            isM3 -> Modifier
+              .background(style.surfaceRecessed)
+              .border(1.dp, style.boardFrameBorder, frameShape)
+              .padding(bezelPadding)
+              .clip(RoundedCornerShape(14.dp))
+
+            isBlend && style.royalPrototype == RoyalPrototype.TACTILE -> Modifier
+              .background(style.surfaceRecessed)
+              .drawBehind {
+                // Machined recessed anodized board pocket: top/left inner shadow + bottom catchlight
+                drawLine(
+                  color = style.bevelHighlight,
+                  start = Offset.Zero,
+                  end = Offset(size.width, 0f),
+                  strokeWidth = 1.dp.toPx(),
+                )
+                drawRect(
+                  brush = Brush.verticalGradient(
+                    colors = listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent),
+                    startY = 0f,
+                    endY = 5.dp.toPx(),
+                  ),
+                )
+                drawLine(
+                  color = Color.White.copy(alpha = 0.10f),
+                  start = Offset(2.dp.toPx(), size.height - 1f),
+                  end = Offset(size.width - 2.dp.toPx(), size.height - 1f),
+                  strokeWidth = 1.dp.toPx(),
+                )
+              }
+              .border(1.dp, style.outline, frameShape)
+              .padding(bezelPadding)
+              .border(1.dp, Color.Black.copy(alpha = 0.72f))
+
+            isBlend && style.royalPrototype == RoyalPrototype.GLASS -> Modifier
+              .background(style.surface.copy(alpha = 0.55f))
+              .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                  colors = listOf(
+                    Color.White.copy(alpha = 0.55f),
+                    style.accentPrimaryLight.copy(alpha = 0.35f),
+                    Color.White.copy(alpha = 0.12f),
+                  ),
+                ),
+                shape = frameShape,
+              )
+              .padding(bezelPadding)
+              .clip(RoundedCornerShape(8.dp))
+
+            isBlend -> Modifier
+              .background(style.surfaceRecessed)
+              .border(1.dp, style.boardFrameBorder, frameShape)
+              .padding(bezelPadding)
+              .border(1.dp, style.accentPrimary.copy(alpha = 0.32f))
+
+            else -> Modifier.border(1.5.dp, style.boardFrameBorder)
+          },
+        )
         .testTag("chess_board"),
     ) {
       Canvas(
@@ -207,6 +288,7 @@ fun ChessBoardView(
           },
       ) {
         val squareSize = size.minDimension / 8f
+        if (squareSize <= 0f) return@Canvas
 
         fun squareTopLeft(sq: Int): Offset {
           val file = sq % 8
@@ -230,10 +312,10 @@ fun ChessBoardView(
             val isLastMove = sq == lastMoveFrom || sq == lastMoveTo
 
             val baseColor = when {
-              isLastMove && isLight -> BoardLastMoveLight
-              isLastMove && !isLight -> BoardLastMoveDark
-              isLight -> BoardLightSquare
-              else -> BoardDarkSquare
+              isLastMove && isLight -> style.boardLastMoveLight
+              isLastMove && !isLight -> style.boardLastMoveDark
+              isLight -> style.boardLightSquare
+              else -> style.boardDarkSquare
             }
             drawRect(
               color = baseColor,
@@ -241,21 +323,83 @@ fun ChessBoardView(
               size = Size(squareSize, squareSize),
             )
 
-            if (sq == selectedSquare) {
+            if (isLastMove && isBlend && style.royalPrototype == RoyalPrototype.GLASS) {
               drawRect(
-                color = BoardSelectedSquare,
+                brush = Brush.radialGradient(
+                  colors = listOf(
+                    style.accentPrimary.copy(alpha = 0.24f),
+                    Color.Transparent,
+                  ),
+                  center = Offset(tl.x + squareSize / 2f, tl.y + squareSize / 2f),
+                  radius = (squareSize * 0.72f).coerceAtLeast(1f),
+                ),
                 topLeft = tl,
                 size = Size(squareSize, squareSize),
               )
+            }
+
+            if (sq == selectedSquare) {
+              if (isBlend && style.royalPrototype == RoyalPrototype.GLASS) {
+                drawRect(
+                  brush = Brush.radialGradient(
+                    colors = listOf(
+                      style.accentPrimaryLight.copy(alpha = 0.52f),
+                      style.boardSelectedSquare,
+                    ),
+                    center = Offset(tl.x + squareSize / 2f, tl.y + squareSize / 2f),
+                    radius = (squareSize * 0.72f).coerceAtLeast(1f),
+                  ),
+                  topLeft = tl,
+                  size = Size(squareSize, squareSize),
+                )
+                drawRect(
+                  color = Color.White.copy(alpha = 0.65f),
+                  topLeft = tl,
+                  size = Size(squareSize, squareSize),
+                  style = Stroke(width = 1.4.dp.toPx()),
+                )
+              } else if (isBlend && style.royalPrototype == RoyalPrototype.TACTILE) {
+                drawRect(
+                  color = style.boardSelectedSquare.copy(alpha = 0.48f),
+                  topLeft = tl,
+                  size = Size(squareSize, squareSize),
+                )
+                // Precision Dieter Rams technical corner-bracket reticle inside selected square
+                val padPx = 2.dp.toPx()
+                val arm = squareSize * 0.22f
+                val stroke = 2.dp.toPx()
+                val l = tl.x + padPx
+                val t = tl.y + padPx
+                val r = tl.x + squareSize - padPx
+                val b = tl.y + squareSize - padPx
+                drawLine(style.accentPrimary, Offset(l, t), Offset(l + arm, t), stroke)
+                drawLine(style.accentPrimary, Offset(l, t), Offset(l, t + arm), stroke)
+                drawLine(style.accentPrimary, Offset(r, t), Offset(r - arm, t), stroke)
+                drawLine(style.accentPrimary, Offset(r, t), Offset(r, t + arm), stroke)
+                drawLine(style.accentPrimary, Offset(l, b), Offset(l + arm, b), stroke)
+                drawLine(style.accentPrimary, Offset(l, b), Offset(l, b - arm), stroke)
+                drawLine(style.accentPrimary, Offset(r, b), Offset(r - arm, b), stroke)
+                drawLine(style.accentPrimary, Offset(r, b), Offset(r, b - arm), stroke)
+              } else {
+                drawRect(
+                  color = style.boardSelectedSquare,
+                  topLeft = tl,
+                  size = Size(squareSize, squareSize),
+                )
+              }
             }
 
             if (sq == checkSquare) {
               val center = Offset(tl.x + squareSize / 2f, tl.y + squareSize / 2f)
               drawRect(
                 brush = Brush.radialGradient(
-                  colors = listOf(BoardCheckCenter, BoardCheckCenter.copy(alpha = 0.65f), BoardCheckEdge),
+                  colors = listOf(
+                    style.boardCheckCenter,
+                    style.boardCheckCenter.copy(alpha = 0.65f),
+                    style.boardCheckCenter.copy(alpha = 0f),
+                  ),
                   center = center,
-                  radius = squareSize * 0.68f,
+                  radius = (squareSize * 0.68f).coerceAtLeast(1f),
                 ),
                 topLeft = tl,
                 size = Size(squareSize, squareSize),
@@ -264,7 +408,7 @@ fun ChessBoardView(
           }
         }
 
-        // 1b. Lichess drag-hover target halo under finger
+        // 1b. Drag-hover target halo under finger
         val hoverSq = dragHoverSquare
         if (draggingFrom != null && hoverSq != null) {
           val tl = squareTopLeft(hoverSq)
@@ -272,18 +416,18 @@ fun ChessBoardView(
           val isLegal = hoverSq in legalTargets
           if (isLegal) {
             drawRect(
-              color = Color(0x4D646F40),
+              color = style.boardSelectedSquare.copy(alpha = 0.35f),
               topLeft = tl,
               size = Size(squareSize, squareSize),
             )
             drawCircle(
-              color = Color(0x3814551E),
+              color = style.boardLegalDot.copy(alpha = 0.45f),
               radius = squareSize * 0.78f,
               center = center,
             )
           } else {
             drawRect(
-              color = BoardDragTargetHalo,
+              color = style.boardDragTargetHalo,
               topLeft = tl,
               size = Size(squareSize, squareSize),
             )
@@ -295,9 +439,12 @@ fun ChessBoardView(
           flipped = flipped,
           squareSize = squareSize,
           textMeasurer = textMeasurer,
+          lightColor = style.boardLightSquare,
+          darkColor = style.boardDarkSquare,
+          fontFamily = style.monoFontFamily,
         )
 
-        // 3. Draw Lichess-style legal move indicators (dots & corner capture wedges)
+        // 3. Draw legal move indicators (dots & corner capture wedges)
         legalTargets.forEach { targetSq ->
           val tl = squareTopLeft(targetSq)
           val center = squareCenter(targetSq)
@@ -305,31 +452,40 @@ fun ChessBoardView(
           if (hasTargetPiece) {
             val cornerLen = squareSize * 0.24f
             val corners = Path().apply {
-              // Top-left triangle
               moveTo(tl.x, tl.y)
               lineTo(tl.x + cornerLen, tl.y)
               lineTo(tl.x, tl.y + cornerLen)
               close()
-              // Top-right triangle
               moveTo(tl.x + squareSize, tl.y)
               lineTo(tl.x + squareSize - cornerLen, tl.y)
               lineTo(tl.x + squareSize, tl.y + cornerLen)
               close()
-              // Bottom-left triangle
               moveTo(tl.x, tl.y + squareSize)
               lineTo(tl.x + cornerLen, tl.y + squareSize)
               lineTo(tl.x, tl.y + squareSize - cornerLen)
               close()
-              // Bottom-right triangle
               moveTo(tl.x + squareSize, tl.y + squareSize)
               lineTo(tl.x + squareSize - cornerLen, tl.y + squareSize)
               lineTo(tl.x + squareSize, tl.y + squareSize - cornerLen)
               close()
             }
-            drawPath(corners, color = BoardLegalCaptureCorner)
+            drawPath(corners, color = style.boardLegalCaptureCorner)
+          } else if (isBlend && style.royalPrototype == RoyalPrototype.GLASS) {
+            // Optical sapphire ring + specular glint dot
+            drawCircle(
+              color = style.accentPrimary.copy(alpha = 0.72f),
+              radius = squareSize * 0.17f,
+              center = center,
+              style = Stroke(width = 2.dp.toPx()),
+            )
+            drawCircle(
+              color = Color.White.copy(alpha = 0.78f),
+              radius = squareSize * 0.065f,
+              center = center,
+            )
           } else {
             drawCircle(
-              color = BoardLegalDot,
+              color = style.boardLegalDot,
               radius = squareSize * 0.165f,
               center = center,
             )
@@ -465,9 +621,12 @@ private fun DrawScope.drawBoardCoordinates(
   flipped: Boolean,
   squareSize: Float,
   textMeasurer: TextMeasurer,
+  lightColor: Color,
+  darkColor: Color,
+  fontFamily: FontFamily,
 ) {
   val labelStyle = TextStyle(
-    fontFamily = JetBrainsMonoFamily,
+    fontFamily = fontFamily,
     fontWeight = FontWeight.Bold,
     fontSize = (squareSize / 4.8f).coerceIn(8f, 12f).sp,
   )
@@ -476,7 +635,7 @@ private fun DrawScope.drawBoardCoordinates(
     val fileIndex = if (flipped) 7 - col else col
     val rankIndex = if (flipped) 7 else 0
     val isLight = (rankIndex + fileIndex) % 2 != 0
-    val textColor = if (isLight) BoardDarkSquare else BoardLightSquare
+    val textColor = if (isLight) darkColor else lightColor
     val label = files[fileIndex].toString()
     val measured = textMeasurer.measure(label, labelStyle)
     drawText(
@@ -493,7 +652,7 @@ private fun DrawScope.drawBoardCoordinates(
     val rankIndex = if (flipped) row else 7 - row
     val fileIndex = if (flipped) 7 else 0
     val isLight = (rankIndex + fileIndex) % 2 != 0
-    val textColor = if (isLight) BoardDarkSquare else BoardLightSquare
+    val textColor = if (isLight) darkColor else lightColor
     val label = (rankIndex + 1).toString()
     val measured = textMeasurer.measure(label, labelStyle)
     drawText(

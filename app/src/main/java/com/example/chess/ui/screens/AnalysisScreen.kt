@@ -3,6 +3,7 @@ package com.example.chess.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -48,9 +50,9 @@ import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,40 +77,31 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.chess.model.AnalyzedMove
+import com.example.chess.model.BlendColorScheme
 import com.example.chess.model.BotDifficultyCatalog
+import com.example.chess.model.DesignLanguage
 import com.example.chess.model.GameMode
+import com.example.chess.model.MaterialPalette
 import com.example.chess.model.MoveQuality
 import com.example.chess.model.MoveRecord
 import com.example.chess.model.RatingScale
+import com.example.chess.model.RoyalPrototype
+import com.example.chess.model.ThemeBrightness
 import com.example.chess.ui.components.BoardArrow
 import com.example.chess.ui.components.ChessBoardView
 import com.example.chess.ui.components.ChessPieceIcon
 import com.example.chess.ui.components.EvaluationGraph
+import com.example.chess.ui.components.KnightLabBackdrop
 import com.example.chess.ui.components.MoveHistoryStrip
 import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
 import com.example.chess.ui.components.SettingsDialog
+import com.example.chess.ui.components.ThemedLcdWell
+import com.example.chess.ui.components.ThemedPanel
+import com.example.chess.ui.components.ThemedPrimaryButton
 import com.example.chess.ui.components.UiPiece
-import com.example.ui.theme.EvalBarBlack
-import com.example.ui.theme.EvalBarWhite
-import com.example.ui.theme.EvalBestGreen
-import com.example.ui.theme.EvalBlunderRed
-import com.example.ui.theme.EvalInaccuracyBlue
-import com.example.ui.theme.EvalMistakeOrange
-import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.LichessBg
-import com.example.ui.theme.LichessBlue
-import com.example.ui.theme.LichessGold
-import com.example.ui.theme.LichessGreen
-import com.example.ui.theme.LichessGreenBright
-import com.example.ui.theme.LichessHairline
-import com.example.ui.theme.LichessOutline
-import com.example.ui.theme.LichessSurface
-import com.example.ui.theme.LichessSurfaceElevated
-import com.example.ui.theme.LichessSurfaceRecessed
-import com.example.ui.theme.LichessTextMuted
-import com.example.ui.theme.LichessTextPrimary
-import com.example.ui.theme.LichessTextSecondary
+import com.example.ui.theme.KnightLabTheme
+import com.example.ui.theme.contrastInkOn
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.exp
@@ -134,7 +127,6 @@ data class AnalysisUiState(
   val lastMoveTo: Int? = null,
   val checkSquare: Int? = null,
   val arrows: List<BoardArrow> = emptyList(),
-  // Interactive scenario exploration
   val isExploring: Boolean = false,
   val branchBasePly: Int = 0,
   val branchBaseRefutationStep: Int = 0,
@@ -160,8 +152,18 @@ fun AnalysisScreen(
   state: AnalysisUiState,
   hapticsEnabled: Boolean = true,
   ratingScale: RatingScale = RatingScale.CHESS_COM,
+  designLanguage: DesignLanguage = DesignLanguage.MATERIAL_EXPRESSIVE,
+  materialPalette: MaterialPalette = MaterialPalette.EXPRESSIVE_COBALT,
+  themeBrightness: ThemeBrightness = ThemeBrightness.SYSTEM,
+  blendColorScheme: BlendColorScheme = BlendColorScheme.COBALT_ROYAL,
+  royalPrototype: RoyalPrototype = RoyalPrototype.TACTILE,
   onToggleHaptics: (Boolean) -> Unit = {},
   onSelectRatingScale: (RatingScale) -> Unit = {},
+  onSelectDesignLanguage: (DesignLanguage) -> Unit = {},
+  onSelectMaterialPalette: (MaterialPalette) -> Unit = {},
+  onSelectThemeBrightness: (ThemeBrightness) -> Unit = {},
+  onSelectBlendColorScheme: (BlendColorScheme) -> Unit = {},
+  onSelectRoyalPrototype: (RoyalPrototype) -> Unit = {},
   onNavigateBack: () -> Unit,
   onFlipBoard: () -> Unit,
   onSelectPly: (Int) -> Unit,
@@ -181,6 +183,7 @@ fun AnalysisScreen(
   modifier: Modifier = Modifier,
 ) {
   BackHandler(onBack = onNavigateBack)
+  val style = KnightLabTheme.style
   var showSettingsDialog by remember { mutableStateOf(false) }
 
   val activeMainPly = if (state.isExploring) state.branchBasePly else state.selectedPly
@@ -214,20 +217,18 @@ fun AnalysisScreen(
   val canJumpStart = state.isExploring || state.selectedPly > 0
   val canJumpEnd = state.isExploring || state.selectedPly < state.moves.size
 
-  Column(
+  KnightLabBackdrop(
     modifier = modifier
-      .fillMaxSize()
-      .background(LichessBg)
       .windowInsetsPadding(WindowInsets.statusBars)
       .windowInsetsPadding(WindowInsets.navigationBars),
-    horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Column(
       modifier = Modifier
         .widthIn(max = 600.dp)
-        .fillMaxSize(),
+        .fillMaxSize()
+        .align(Alignment.TopCenter),
     ) {
-      // Compact Lichess Top Bar
+      // Compact Top Bar
       Row(
         modifier = Modifier
           .fillMaxWidth()
@@ -242,7 +243,7 @@ fun AnalysisScreen(
           Icon(
             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
             contentDescription = "Back",
-            tint = LichessTextPrimary,
+            tint = style.textPrimary,
           )
         }
         val headerTitle = if (state.mode == GameMode.VS_BOT && state.botBaseElo != null) {
@@ -255,7 +256,7 @@ fun AnalysisScreen(
           Text(
             text = headerTitle,
             style = MaterialTheme.typography.titleMedium,
-            color = LichessTextPrimary,
+            color = style.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
@@ -272,8 +273,8 @@ fun AnalysisScreen(
             },
             style = MaterialTheme.typography.labelSmall,
             color = when {
-              state.isAnalyzing || state.isExploring -> LichessBlue
-              else -> LichessGold
+              state.isAnalyzing || state.isExploring -> style.accentPrimary
+              else -> style.textSecondary
             },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -286,7 +287,7 @@ fun AnalysisScreen(
           Icon(
             imageVector = Icons.Outlined.Settings,
             contentDescription = "Settings",
-            tint = LichessTextSecondary,
+            tint = style.textSecondary,
           )
         }
         IconButton(
@@ -296,7 +297,7 @@ fun AnalysisScreen(
           Icon(
             imageVector = Icons.Outlined.SwapVert,
             contentDescription = "Flip Board",
-            tint = LichessTextSecondary,
+            tint = style.textSecondary,
           )
         }
       }
@@ -308,12 +309,12 @@ fun AnalysisScreen(
           modifier = Modifier
             .fillMaxWidth()
             .height(3.dp),
-          color = LichessBlue,
-          trackColor = LichessSurfaceRecessed,
+          color = style.accentPrimary,
+          trackColor = style.surfaceRecessed,
         )
       }
 
-      // Full-bleed SAN Move Strip with blunder badges (player-only vs bot, both sides for Pass & Play / PGN)
+      // Horizontal SAN Move Strip
       MoveHistoryStrip(
         moves = state.moves,
         selectedPly = activeMainPly,
@@ -323,8 +324,8 @@ fun AnalysisScreen(
         onSelectPly = onSelectPly,
       )
 
-      // Signature Lichess Horizontal Eval Bar
-      LichessEvalBar(
+      // Horizontal Eval Bar
+      ThemedEvalBar(
         evalWhiteCp = currentEvalCp,
         evalText = evalText,
       )
@@ -394,7 +395,6 @@ fun AnalysisScreen(
             )
           }
         } else {
-          // Lichess Mobile Layout: Pinned Board + Transport Controls, Scrollable Analysis Pane below
           val boardSize = minOf(availWidth, availHeight * 0.45f, 440.dp)
           Column(modifier = Modifier.fillMaxSize()) {
             Box(
@@ -461,14 +461,16 @@ fun AnalysisScreen(
 
   val promo = state.pendingPromotion
   if (promo != null) {
+    val tileShape = RoundedCornerShape(style.controlRadius)
     AlertDialog(
       onDismissRequest = onCancelPromotion,
-      containerColor = LichessSurface,
+      containerColor = style.dialogSurface,
+      shape = RoundedCornerShape(style.panelRadius),
       title = {
         Text(
           text = "Promote Pawn",
           style = MaterialTheme.typography.titleLarge,
-          color = LichessTextPrimary,
+          color = style.textPrimary,
         )
       },
       text = {
@@ -480,9 +482,9 @@ fun AnalysisScreen(
             Box(
               modifier = Modifier
                 .size(60.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(LichessSurfaceElevated)
-                .border(1.dp, LichessOutline, RoundedCornerShape(8.dp))
+                .clip(tileShape)
+                .background(style.surfaceElevated)
+                .border(1.dp, style.outline, tileShape)
                 .clickable { onChoosePromotion(type) }
                 .testTag("analysis_promote_${type.name.lowercase()}"),
               contentAlignment = Alignment.Center,
@@ -498,7 +500,7 @@ fun AnalysisScreen(
       confirmButton = {},
       dismissButton = {
         TextButton(onClick = onCancelPromotion) {
-          Text("Cancel", color = LichessTextSecondary)
+          Text("Cancel", color = style.textSecondary)
         }
       },
     )
@@ -508,18 +510,29 @@ fun AnalysisScreen(
     SettingsDialog(
       hapticsEnabled = hapticsEnabled,
       ratingScale = ratingScale,
+      designLanguage = designLanguage,
+      materialPalette = materialPalette,
+      themeBrightness = themeBrightness,
+      blendColorScheme = blendColorScheme,
+      royalPrototype = royalPrototype,
       onToggleHaptics = onToggleHaptics,
       onSelectRatingScale = onSelectRatingScale,
+      onSelectDesignLanguage = onSelectDesignLanguage,
+      onSelectMaterialPalette = onSelectMaterialPalette,
+      onSelectThemeBrightness = onSelectThemeBrightness,
+      onSelectBlendColorScheme = onSelectBlendColorScheme,
+      onSelectRoyalPrototype = onSelectRoyalPrototype,
       onDismiss = { showSettingsDialog = false },
     )
   }
 }
 
 @Composable
-private fun LichessEvalBar(
+private fun ThemedEvalBar(
   evalWhiteCp: Int,
   evalText: String,
 ) {
+  val style = KnightLabTheme.style
   val targetFraction = if (abs(evalWhiteCp) >= 9000) {
     if (evalWhiteCp > 0) 0.96f else 0.04f
   } else {
@@ -538,24 +551,24 @@ private fun LichessEvalBar(
   Box(
     modifier = Modifier
       .fillMaxWidth()
-      .height(20.dp)
-      .background(EvalBarBlack),
+      .height(21.dp)
+      .background(style.evalBarBlack),
   ) {
     Box(
       modifier = Modifier
         .fillMaxHeight()
         .fillMaxWidth(whiteShare)
-        .background(EvalBarWhite),
+        .background(style.evalBarWhite),
     )
 
     Text(
       text = evalText,
       style = MaterialTheme.typography.labelSmall.copy(
-        fontFamily = JetBrainsMonoFamily,
+        fontFamily = style.monoFontFamily,
         fontWeight = FontWeight.Bold,
         fontFeatureSettings = "tnum",
       ),
-      color = if (whiteAdvantage) Color(0xFF1A1815) else EvalBarWhite,
+      color = if (whiteAdvantage) Color(0xFF15181C) else style.evalBarWhite,
       modifier = Modifier
         .align(if (whiteAdvantage) Alignment.CenterStart else Alignment.CenterEnd)
         .padding(horizontal = 8.dp),
@@ -578,12 +591,18 @@ private fun TransportAndBlunderBar(
   onPrevBlunder: () -> Unit,
   onNextBlunder: () -> Unit,
 ) {
+  val style = KnightLabTheme.style
+  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   Column(
     modifier = Modifier
       .fillMaxWidth()
-      .background(LichessSurfaceRecessed),
+      .padding(horizontal = if (isM3) 12.dp else 0.dp, vertical = if (isM3) 4.dp else 0.dp)
+      .clip(if (isM3) RoundedCornerShape(20.dp) else RoundedCornerShape(0.dp))
+      .background(if (isM3) style.surface else style.surfaceRecessed),
   ) {
-    HorizontalDivider(thickness = 1.dp, color = LichessHairline)
+    if (!isM3) {
+      HorizontalDivider(thickness = 1.dp, color = style.hairline)
+    }
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -601,7 +620,7 @@ private fun TransportAndBlunderBar(
         Icon(
           Icons.Outlined.SkipPrevious,
           contentDescription = "Start",
-          tint = if (canJumpStart) LichessTextPrimary else LichessTextMuted.copy(alpha = 0.35f),
+          tint = if (canJumpStart) style.textPrimary else style.textMuted.copy(alpha = 0.48f),
         )
       }
       IconButton(
@@ -614,7 +633,7 @@ private fun TransportAndBlunderBar(
         Icon(
           Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
           contentDescription = "Previous Move",
-          tint = if (canStepBack) LichessTextPrimary else LichessTextMuted.copy(alpha = 0.35f),
+          tint = if (canStepBack) style.textPrimary else style.textMuted.copy(alpha = 0.48f),
         )
       }
       IconButton(
@@ -627,7 +646,7 @@ private fun TransportAndBlunderBar(
         Icon(
           Icons.AutoMirrored.Outlined.KeyboardArrowRight,
           contentDescription = "Next Move",
-          tint = if (canStepForward) LichessTextPrimary else LichessTextMuted.copy(alpha = 0.35f),
+          tint = if (canStepForward) style.textPrimary else style.textMuted.copy(alpha = 0.48f),
         )
       }
       IconButton(
@@ -640,7 +659,7 @@ private fun TransportAndBlunderBar(
         Icon(
           Icons.Outlined.SkipNext,
           contentDescription = "End",
-          tint = if (canJumpEnd) LichessTextPrimary else LichessTextMuted.copy(alpha = 0.35f),
+          tint = if (canJumpEnd) style.textPrimary else style.textMuted.copy(alpha = 0.48f),
         )
       }
     }
@@ -651,46 +670,99 @@ private fun TransportAndBlunderBar(
         .padding(horizontal = 12.dp, vertical = 6.dp),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      OutlinedButton(
-        onClick = onPrevBlunder,
-        enabled = hasPrevBlunder,
-        shape = RoundedCornerShape(6.dp),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-        modifier = Modifier
-          .weight(1f)
-          .height(36.dp)
-          .testTag("prev_blunder_button"),
-      ) {
-        Icon(Icons.Outlined.FastRewind, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-          text = "Prev Blunder",
-          style = MaterialTheme.typography.labelMedium,
-          maxLines = 1,
-          softWrap = false,
-        )
-      }
-      OutlinedButton(
-        onClick = onNextBlunder,
-        enabled = hasNextBlunder,
-        shape = RoundedCornerShape(6.dp),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-        modifier = Modifier
-          .weight(1f)
-          .height(36.dp)
-          .testTag("next_blunder_button"),
-      ) {
-        Text(
-          text = "Next Blunder",
-          style = MaterialTheme.typography.labelMedium,
-          maxLines = 1,
-          softWrap = false,
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Icon(Icons.Outlined.FastForward, contentDescription = null, modifier = Modifier.size(16.dp))
+      if (isM3) {
+        FilledTonalButton(
+          onClick = onPrevBlunder,
+          enabled = hasPrevBlunder,
+          shape = CircleShape,
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+          modifier = Modifier
+            .weight(1f)
+            .height(38.dp)
+            .testTag("prev_blunder_button"),
+        ) {
+          Icon(Icons.Outlined.FastRewind, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = "Prev Blunder",
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            softWrap = false,
+          )
+        }
+        FilledTonalButton(
+          onClick = onNextBlunder,
+          enabled = hasNextBlunder,
+          shape = CircleShape,
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+          modifier = Modifier
+            .weight(1f)
+            .height(38.dp)
+            .testTag("next_blunder_button"),
+        ) {
+          Text(
+            text = "Next Blunder",
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            softWrap = false,
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Icon(Icons.Outlined.FastForward, contentDescription = null, modifier = Modifier.size(16.dp))
+        }
+      } else {
+        OutlinedButton(
+          onClick = onPrevBlunder,
+          enabled = hasPrevBlunder,
+          shape = RoundedCornerShape(style.controlRadius),
+          colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = style.textPrimary,
+            disabledContentColor = style.textMuted.copy(alpha = 0.55f),
+          ),
+          border = BorderStroke(1.dp, if (hasPrevBlunder) style.outline else style.hairline),
+          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+          modifier = Modifier
+            .weight(1f)
+            .height(36.dp)
+            .testTag("prev_blunder_button"),
+        ) {
+          Icon(Icons.Outlined.FastRewind, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = "Prev Blunder",
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            softWrap = false,
+          )
+        }
+        OutlinedButton(
+          onClick = onNextBlunder,
+          enabled = hasNextBlunder,
+          shape = RoundedCornerShape(style.controlRadius),
+          colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = style.textPrimary,
+            disabledContentColor = style.textMuted.copy(alpha = 0.55f),
+          ),
+          border = BorderStroke(1.dp, if (hasNextBlunder) style.outline else style.hairline),
+          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+          modifier = Modifier
+            .weight(1f)
+            .height(36.dp)
+            .testTag("next_blunder_button"),
+        ) {
+          Text(
+            text = "Next Blunder",
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            softWrap = false,
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Icon(Icons.Outlined.FastForward, contentDescription = null, modifier = Modifier.size(16.dp))
+        }
       }
     }
-    HorizontalDivider(thickness = 1.dp, color = LichessHairline)
+    if (!isM3) {
+      HorizontalDivider(thickness = 1.dp, color = style.hairline)
+    }
   }
 }
 
@@ -705,6 +777,7 @@ private fun AnalysisLowerCards(
   onExitExploration: () -> Unit,
   onRetryAnalysis: () -> Unit,
 ) {
+  val style = KnightLabTheme.style
   Column(
     modifier = Modifier
       .fillMaxWidth()
@@ -718,12 +791,10 @@ private fun AnalysisLowerCards(
         onExitExploration = onExitExploration,
       )
     } else if (state.analysisError != null) {
-      Surface(
-        color = LichessSurface,
-        shape = RoundedCornerShape(8.dp),
+      ThemedPanel(
+        borderColor = style.evalBlunder.copy(alpha = 0.65f),
         modifier = Modifier
           .fillMaxWidth()
-          .border(1.dp, EvalBlunderRed.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
           .testTag("analysis_error_card"),
       ) {
         Row(
@@ -736,18 +807,29 @@ private fun AnalysisLowerCards(
           Text(
             text = state.analysisError,
             style = MaterialTheme.typography.bodyMedium,
-            color = LichessTextPrimary,
+            color = style.textPrimary,
             modifier = Modifier
               .weight(1f)
               .padding(end = 10.dp),
           )
-          OutlinedButton(
-            onClick = onRetryAnalysis,
-            shape = RoundedCornerShape(6.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            modifier = Modifier.testTag("retry_analysis_button"),
-          ) {
-            Text("Retry", style = MaterialTheme.typography.labelMedium, color = LichessTextPrimary)
+          if (style.language == DesignLanguage.MATERIAL_EXPRESSIVE) {
+            FilledTonalButton(
+              onClick = onRetryAnalysis,
+              shape = CircleShape,
+              contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+              modifier = Modifier.testTag("retry_analysis_button"),
+            ) {
+              Text("Retry", style = MaterialTheme.typography.labelMedium)
+            }
+          } else {
+            OutlinedButton(
+              onClick = onRetryAnalysis,
+              shape = RoundedCornerShape(style.controlRadius),
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+              modifier = Modifier.testTag("retry_analysis_button"),
+            ) {
+              Text("Retry", style = MaterialTheme.typography.labelMedium, color = style.textPrimary)
+            }
           }
         }
       }
@@ -759,17 +841,13 @@ private fun AnalysisLowerCards(
         onResetRefutation = onResetRefutation,
       )
     } else {
-      Surface(
-        color = LichessSurface,
-        shape = RoundedCornerShape(8.dp),
-        modifier = Modifier
-          .fillMaxWidth()
-          .border(1.dp, LichessHairline, RoundedCornerShape(8.dp)),
+      ThemedPanel(
+        modifier = Modifier.fillMaxWidth(),
       ) {
         Text(
           text = if (state.isAnalyzing) "Evaluating..." else "Starting position",
           style = MaterialTheme.typography.bodyMedium,
-          color = LichessTextSecondary,
+          color = style.textSecondary,
           modifier = Modifier.padding(12.dp),
         )
       }
@@ -790,6 +868,7 @@ private fun ExplorationScenarioCard(
   onSelectExplorationPly: (Int) -> Unit,
   onExitExploration: () -> Unit,
 ) {
+  val style = KnightLabTheme.style
   val listState = rememberLazyListState()
   LaunchedEffect(state.explorationPly, state.explorationMoves.size) {
     if (state.explorationMoves.isNotEmpty() && state.explorationPly > 0) {
@@ -804,166 +883,172 @@ private fun ExplorationScenarioCard(
     "From move $moveNum"
   }
 
-  Column(
+  ThemedPanel(
+    borderColor = style.accentPrimary.copy(alpha = 0.6f),
     modifier = Modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(8.dp))
-      .background(LichessSurface)
-      .border(1.dp, LichessBlue.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
-      .padding(12.dp)
       .testTag("exploration_scenario_card"),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(12.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        Icon(
-          imageVector = Icons.Outlined.Science,
-          contentDescription = null,
-          tint = LichessBlue,
-          modifier = Modifier.size(18.dp),
-        )
-        Text(
-          text = branchLabel,
-          style = MaterialTheme.typography.titleMedium,
-          color = LichessTextPrimary,
-        )
-      }
-
-      Row(
-        modifier = Modifier
-          .clip(RoundedCornerShape(6.dp))
-          .background(LichessSurfaceElevated)
-          .border(1.dp, LichessOutline, RoundedCornerShape(6.dp))
-          .clickable(onClick = onExitExploration)
-          .padding(horizontal = 10.dp, vertical = 6.dp)
-          .testTag("exit_exploration_button"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        Icon(
-          imageVector = Icons.Outlined.Close,
-          contentDescription = null,
-          tint = LichessTextSecondary,
-          modifier = Modifier.size(14.dp),
-        )
-        Text(
-          text = "Back to game",
-          style = MaterialTheme.typography.labelMedium,
-          color = LichessTextPrimary,
-        )
-      }
-    }
-
-    if (state.explorationMoves.isNotEmpty()) {
-      val baseMainPly = state.branchBasePly + state.branchBaseRefutationStep
-      LazyRow(
-        state = listState,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-          .fillMaxWidth()
-          .clip(RoundedCornerShape(6.dp))
-          .background(LichessSurfaceRecessed)
-          .padding(horizontal = 8.dp, vertical = 6.dp),
-      ) {
-        itemsIndexed(state.explorationMoves, key = { idx, _ -> idx }) { idx, move ->
-          val absolutePly = baseMainPly + idx + 1
-          val moveNum = (absolutePly + 1) / 2
-          val isSelected = state.explorationPly == idx + 1
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            if (move.isWhiteMove) {
-              Text(
-                text = "$moveNum.",
-                style = MaterialTheme.typography.labelMedium,
-                color = LichessTextMuted,
-                modifier = Modifier.padding(start = if (idx == 0) 0.dp else 4.dp, end = 2.dp),
-              )
-            } else if (idx == 0) {
-              Text(
-                text = "$moveNum...",
-                style = MaterialTheme.typography.labelMedium,
-                color = LichessTextMuted,
-                modifier = Modifier.padding(end = 2.dp),
-              )
-            }
-            Text(
-              text = move.san,
-              style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-              ),
-              color = if (isSelected) Color(0xFF8CC5FF) else LichessTextPrimary,
-              modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(if (isSelected) LichessBlue.copy(alpha = 0.25f) else Color.Transparent)
-                .clickable { onSelectExplorationPly(idx + 1) }
-                .padding(horizontal = 6.dp, vertical = 3.dp)
-                .testTag("exploration_move_${idx + 1}"),
-            )
-          }
-        }
-      }
-    }
-
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      if (state.isEvaluatingBranch) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          CircularProgressIndicator(
-            modifier = Modifier.size(14.dp),
-            strokeWidth = 2.dp,
-            color = LichessBlue,
+          Icon(
+            imageVector = Icons.Outlined.Science,
+            contentDescription = null,
+            tint = style.accentPrimary,
+            modifier = Modifier.size(18.dp),
           )
           Text(
-            text = "Evaluating...",
-            style = MaterialTheme.typography.labelMedium,
-            color = LichessTextSecondary,
+            text = branchLabel,
+            style = MaterialTheme.typography.titleMedium,
+            color = style.textPrimary,
           )
         }
-      } else if (state.explorationStatusNote != null) {
-        Text(
-          text = state.explorationStatusNote,
-          style = MaterialTheme.typography.labelLarge,
-          color = LichessGold,
-        )
-      } else if (state.explorationBestMoveSan != null) {
-        Surface(
-          color = EvalBestGreen.copy(alpha = 0.16f),
-          shape = RoundedCornerShape(4.dp),
+
+        val exitShape = RoundedCornerShape(style.controlRadius)
+        Row(
+          modifier = Modifier
+            .clip(exitShape)
+            .background(style.surfaceElevated)
+            .border(1.dp, style.outline, exitShape)
+            .clickable(onClick = onExitExploration)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .testTag("exit_exploration_button"),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+          Icon(
+            imageVector = Icons.Outlined.Close,
+            contentDescription = null,
+            tint = style.textSecondary,
+            modifier = Modifier.size(14.dp),
+          )
           Text(
-            text = "Best reply: ${state.explorationBestMoveSan}",
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-            color = LichessGreenBright,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            text = "Back to game",
+            style = MaterialTheme.typography.labelMedium,
+            color = style.textPrimary,
           )
         }
-      } else {
-        Spacer(modifier = Modifier.width(1.dp))
       }
 
-      val evalCp = state.explorationEvalWhiteCp
-      if (evalCp != null) {
-        Text(
-          text = formatEvalCp(evalCp),
-          style = MaterialTheme.typography.labelMedium.copy(
-            fontWeight = FontWeight.Bold,
-            fontFeatureSettings = "tnum",
-          ),
-          color = LichessTextPrimary,
-        )
+      if (state.explorationMoves.isNotEmpty()) {
+        val baseMainPly = state.branchBasePly + state.branchBaseRefutationStep
+        LazyRow(
+          state = listState,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(style.controlRadius))
+            .background(style.surfaceRecessed)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+          itemsIndexed(state.explorationMoves, key = { idx, _ -> idx }) { idx, move ->
+            val absolutePly = baseMainPly + idx + 1
+            val moveNum = (absolutePly + 1) / 2
+            val isSelected = state.explorationPly == idx + 1
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              if (move.isWhiteMove) {
+                Text(
+                  text = "$moveNum.",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = style.textMuted,
+                  modifier = Modifier.padding(start = if (idx == 0) 0.dp else 4.dp, end = 2.dp),
+                )
+              } else if (idx == 0) {
+                Text(
+                  text = "$moveNum...",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = style.textMuted,
+                  modifier = Modifier.padding(end = 2.dp),
+                )
+              }
+              Text(
+                text = move.san,
+                style = MaterialTheme.typography.labelMedium.copy(
+                  fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                ),
+                color = if (isSelected) style.onAccentPrimary else style.textPrimary,
+                modifier = Modifier
+                  .clip(RoundedCornerShape(style.chipRadius))
+                  .background(if (isSelected) style.accentPrimary else Color.Transparent)
+                  .clickable { onSelectExplorationPly(idx + 1) }
+                  .padding(horizontal = 6.dp, vertical = 3.dp)
+                  .testTag("exploration_move_${idx + 1}"),
+              )
+            }
+          }
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        if (state.isEvaluatingBranch) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(14.dp),
+              strokeWidth = 2.dp,
+              color = style.accentPrimary,
+            )
+            Text(
+              text = "Evaluating...",
+              style = MaterialTheme.typography.labelMedium,
+              color = style.textSecondary,
+            )
+          }
+        } else if (state.explorationStatusNote != null) {
+          Text(
+            text = state.explorationStatusNote,
+            style = MaterialTheme.typography.labelLarge,
+            color = style.accentPrimary,
+          )
+        } else if (state.explorationBestMoveSan != null) {
+          Surface(
+            color = style.evalBest.copy(alpha = 0.16f),
+            shape = RoundedCornerShape(style.chipRadius),
+          ) {
+            Text(
+              text = "Best reply: ${state.explorationBestMoveSan}",
+              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+              color = style.evalBest,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+          }
+        } else {
+          Spacer(modifier = Modifier.width(1.dp))
+        }
+
+        val evalCp = state.explorationEvalWhiteCp
+        if (evalCp != null) {
+          ThemedLcdWell(contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp)) {
+            Text(
+              text = formatEvalCp(evalCp),
+              style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum",
+              ),
+              color = style.lcdText,
+            )
+          }
+        }
       }
     }
   }
@@ -977,24 +1062,24 @@ private fun AnalysisExplainerCard(
   onPlayRefutationStep: () -> Unit,
   onResetRefutation: () -> Unit,
 ) {
+  val style = KnightLabTheme.style
+  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  val chipShape = if (isM3) CircleShape else RoundedCornerShape(style.chipRadius)
   val qualityColor = when (move.quality) {
-    MoveQuality.BLUNDER -> EvalBlunderRed
-    MoveQuality.MISTAKE -> EvalMistakeOrange
-    MoveQuality.INACCURACY -> EvalInaccuracyBlue
-    MoveQuality.BEST -> EvalBestGreen
-    MoveQuality.GOOD -> LichessTextSecondary
+    MoveQuality.BLUNDER -> style.evalBlunder
+    MoveQuality.MISTAKE -> style.evalMistake
+    MoveQuality.INACCURACY -> style.evalInaccuracy
+    MoveQuality.BEST -> style.evalBest
+    MoveQuality.GOOD -> style.textSecondary
   }
   val moveNum = (move.ply + 1) / 2
   val movePrefix = if (move.isWhiteMove) "$moveNum. " else "$moveNum... "
   val hasRefutation = move.refutationPvUci.isNotEmpty() &&
     (move.quality == MoveQuality.BLUNDER || move.quality == MoveQuality.MISTAKE || move.quality == MoveQuality.INACCURACY)
 
-  Row(
+  ThemedPanel(
     modifier = Modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(8.dp))
-      .background(LichessSurface)
-      .border(1.dp, LichessHairline, RoundedCornerShape(8.dp))
       .testTag("analysis_explainer_card"),
   ) {
     Column(
@@ -1017,13 +1102,13 @@ private fun AnalysisExplainerCard(
         ) {
           Text(
             text = "$movePrefix${move.san}${move.quality.symbol}",
-            style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMonoFamily),
-            color = LichessTextPrimary,
+            style = MaterialTheme.typography.titleLarge.copy(fontFamily = style.monoFontFamily),
+            color = style.textPrimary,
             modifier = Modifier.align(Alignment.CenterVertically),
           )
           Surface(
             color = qualityColor.copy(alpha = 0.16f),
-            shape = RoundedCornerShape(4.dp),
+            shape = chipShape,
             modifier = Modifier.align(Alignment.CenterVertically),
           ) {
             Text(
@@ -1036,23 +1121,24 @@ private fun AnalysisExplainerCard(
               },
               style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
               color = qualityColor,
-              modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             )
           }
         }
 
-        Text(
-          text = "${formatEvalCp(move.evalBeforeWhiteCp)} → ${formatEvalCp(move.evalAfterWhiteCp)}",
-          style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-          color = LichessTextSecondary,
-          modifier = Modifier.padding(top = 4.dp),
-        )
+        ThemedLcdWell(contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp)) {
+          Text(
+            text = "${formatEvalCp(move.evalBeforeWhiteCp)} → ${formatEvalCp(move.evalAfterWhiteCp)}",
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = style.lcdText,
+          )
+        }
       }
 
       Text(
         text = move.explanation,
         style = MaterialTheme.typography.bodyLarge,
-        color = LichessTextPrimary,
+        color = style.textPrimary,
       )
 
       if (move.bestMoveSan != null && move.quality != MoveQuality.BEST && move.quality != MoveQuality.GOOD) {
@@ -1061,22 +1147,22 @@ private fun AnalysisExplainerCard(
           verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           Surface(
-            color = EvalBestGreen.copy(alpha = 0.16f),
-            shape = RoundedCornerShape(4.dp),
+            color = style.evalBest.copy(alpha = 0.16f),
+            shape = chipShape,
             modifier = Modifier.align(Alignment.CenterVertically),
           ) {
             Text(
               text = "Best: ${move.bestMoveSan}",
               style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-              color = LichessGreenBright,
-              modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+              color = style.evalBest,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             )
           }
           if (move.bestPvSan.size > 1) {
             Text(
               text = move.bestPvSan.joinToString(" "),
               style = MaterialTheme.typography.labelSmall,
-              color = LichessTextMuted,
+              color = style.textMuted,
               modifier = Modifier.align(Alignment.CenterVertically),
             )
           }
@@ -1094,7 +1180,7 @@ private fun AnalysisExplainerCard(
             Text(
               text = "Refutation: ${move.refutationPvSan.joinToString(" ")}",
               style = MaterialTheme.typography.labelMedium,
-              color = LichessGold,
+              color = style.accentPrimary,
             )
           }
           Row(
@@ -1103,22 +1189,20 @@ private fun AnalysisExplainerCard(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             val atEnd = refutationStep >= move.refutationPvUci.size
-            Button(
+            val refBtnBg = if (atEnd) style.accentPrimary else style.accentSecondary
+            val refBtnInk = contrastInkOn(refBtnBg)
+            ThemedPrimaryButton(
               onClick = if (atEnd) onResetRefutation else onPlayRefutationStep,
-              colors = ButtonDefaults.buttonColors(
-                containerColor = if (atEnd) LichessSurfaceElevated else LichessGreen,
-                contentColor = Color.White,
-              ),
-              shape = RoundedCornerShape(6.dp),
-              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+              accentColor = refBtnBg,
+              height = 40.dp,
               modifier = Modifier.testTag("play_refutation_button"),
             ) {
               Icon(
                 imageVector = if (atEnd) Icons.Outlined.Replay else Icons.Outlined.PlayArrow,
                 contentDescription = null,
+                tint = refBtnInk,
                 modifier = Modifier.size(17.dp),
               )
-              Spacer(modifier = Modifier.width(6.dp))
               Text(
                 text = when {
                   refutationStep == 0 -> "Play Refutation"
@@ -1126,6 +1210,7 @@ private fun AnalysisExplainerCard(
                   else -> "Next Step ($refutationStep/${move.refutationPvUci.size})"
                 },
                 style = MaterialTheme.typography.labelLarge,
+                color = refBtnInk,
                 maxLines = 1,
                 softWrap = false,
               )
@@ -1134,7 +1219,9 @@ private fun AnalysisExplainerCard(
             if (refutationStep > 0 && !atEnd) {
               OutlinedButton(
                 onClick = onResetRefutation,
-                shape = RoundedCornerShape(6.dp),
+                shape = RoundedCornerShape(style.controlRadius),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = style.textPrimary),
+                border = BorderStroke(1.dp, style.outline),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
                 modifier = Modifier.testTag("reset_refutation_button"),
               ) {
