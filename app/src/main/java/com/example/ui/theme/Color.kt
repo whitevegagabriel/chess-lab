@@ -31,8 +31,34 @@ object ChessPieceTokens {
   val whiteDetail = Color(0xFF2C2824)
   val blackFill = Color(0xFF282522)
   val blackStroke = Color(0xFF0D0C0B)
+  val blackRim = Color(0xFFDAD3C5)
   val blackDetail = Color(0xFFD5CFC3)
   val groundShadow = Color(0x38000000)
+}
+
+@Immutable
+object WizardPieceTokens {
+  val whiteStoneBright = Color(0xFFF4EAD8)
+  val whiteStoneMid = Color(0xFFD5C4A6)
+  val whiteStoneShadow = Color(0xFFA89474)
+  val whiteStroke = Color(0xFF2B2014)
+  val whiteCarving = Color(0xFF5A4326)
+  val whiteGoldTrim = Color(0xFFD9A638)
+  val whiteRuneGlow = Color(0xFFFFD978)
+
+  val blackStoneBright = Color(0xFF635E6B)
+  val blackStoneMid = Color(0xFF2B2830)
+  val blackStoneShadow = Color(0xFF121014)
+  val blackStroke = Color(0xFF080709)
+  val blackRim = Color(0xFFCFC1A3)
+  val blackCarving = Color(0xFF9C8B68)
+  val blackGoldTrim = Color(0xFFC9983A)
+  val blackRuneGlow = Color(0xFF5BE09A)
+
+  val strikeAmber = Color(0xFFF7B948)
+  val strikeCrimson = Color(0xFFE04B3E)
+  val dustStone = Color(0xFFCBBBA0)
+  val deepShadow = Color(0x5A060404)
 }
 
 internal fun linearChannel(c: Float): Double {

@@ -90,6 +90,9 @@ import com.example.chess.ui.components.ThemedLcdWell
 import com.example.chess.ui.components.ThemedPanel
 import com.example.chess.ui.components.ThemedPrimaryButton
 import com.example.chess.ui.components.UiPiece
+import com.example.chess.ui.components.themedChipShape
+import com.example.chess.ui.components.themedControlShape
+import com.example.chess.ui.components.themedPanelShape
 import com.example.ui.theme.KnightLabTheme
 import com.example.ui.theme.contrastInkOn
 
@@ -335,6 +338,10 @@ fun BlunderDrillScreen(
                 checkSquare = state.checkSquare,
                 arrows = state.arrows,
                 interactive = isBoardInteractive,
+                isCheckmate = state.checkSquare != null && (
+                  state.playOutStatusNote?.contains("Checkmate", ignoreCase = true) == true ||
+                    state.sandboxMoves.lastOrNull()?.san?.endsWith("#") == true
+                  ),
                 onSquareTap = onSquareTap,
                 onDragMove = onDragMove,
                 modifier = Modifier.fillMaxSize(),
@@ -362,11 +369,11 @@ fun BlunderDrillScreen(
 
   val promo = state.pendingPromotion
   if (promo != null) {
-    val tileShape = RoundedCornerShape(style.controlRadius)
+    val tileShape = themedControlShape(style, isM3)
     AlertDialog(
       onDismissRequest = onCancelPromotion,
       containerColor = style.dialogSurface,
-      shape = RoundedCornerShape(style.panelRadius),
+      shape = themedPanelShape(style),
       title = {
         Text(
           text = "Promote Pawn",
@@ -421,7 +428,9 @@ private fun StackedScenarioCard(
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
-  val chipShape = if (isM3) CircleShape else RoundedCornerShape(style.chipRadius)
+  val isWizard = style.language == DesignLanguage.WIZARD_CHESS
+  val chipShape = themedChipShape(style, isM3)
+  val peekShape = themedPanelShape(style)
   val botLabel = "${state.opponentBotLevel.tierTitle} (${ratingScale.formatRating(state.opponentBotLevel.baseRating)})"
 
   val borderTint = when {
@@ -442,9 +451,9 @@ private fun StackedScenarioCard(
           .padding(top = 6.dp)
           .height(22.dp)
           .align(Alignment.BottomCenter)
-          .clip(RoundedCornerShape(style.panelRadius))
+          .clip(peekShape)
           .background(style.surfaceRecessed)
-          .border(0.75.dp, style.hairline, RoundedCornerShape(style.panelRadius)),
+          .border(0.75.dp, if (isWizard) style.accentPrimary.copy(alpha = 0.4f) else style.hairline, peekShape),
       )
     }
 
@@ -870,7 +879,7 @@ private fun DrillActionFooter(
   onNextCard: () -> Unit,
 ) {
   val style = KnightLabTheme.style
-  val buttonShape = if (isM3) CircleShape else RoundedCornerShape(style.controlRadius)
+  val buttonShape = themedControlShape(style, isM3)
 
   if (state.isResolved) {
     val ctaColor = when (state.phase) {
@@ -1239,7 +1248,7 @@ private fun DrillSessionCompleteView(
         } else {
           OutlinedButton(
             onClick = onNavigateBack,
-            shape = RoundedCornerShape(style.controlRadius),
+            shape = themedControlShape(style, isM3 = false),
             border = BorderStroke(1.dp, style.outline),
             modifier = Modifier
               .fillMaxWidth()
@@ -1262,10 +1271,18 @@ private fun DrillStatChip(
   modifier: Modifier = Modifier,
 ) {
   val style = KnightLabTheme.style
+  val chipShape = themedControlShape(style, isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE)
   Column(
     modifier = modifier
-      .clip(RoundedCornerShape(style.controlRadius))
+      .clip(chipShape)
       .background(style.surfaceRecessed)
+      .then(
+        if (style.language == DesignLanguage.WIZARD_CHESS) {
+          Modifier.border(0.75.dp, style.outline.copy(alpha = 0.65f), chipShape)
+        } else {
+          Modifier
+        },
+      )
       .padding(vertical = 8.dp, horizontal = 6.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(2.dp),

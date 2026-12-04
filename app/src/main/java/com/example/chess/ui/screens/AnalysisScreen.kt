@@ -99,10 +99,14 @@ import com.example.chess.ui.components.MoveHistoryStrip
 import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
 import com.example.chess.ui.components.SettingsDialog
+import com.example.chess.ui.components.ThemedDivider
 import com.example.chess.ui.components.ThemedLcdWell
 import com.example.chess.ui.components.ThemedPanel
 import com.example.chess.ui.components.ThemedPrimaryButton
 import com.example.chess.ui.components.UiPiece
+import com.example.chess.ui.components.themedChipShape
+import com.example.chess.ui.components.themedControlShape
+import com.example.chess.ui.components.themedPanelShape
 import com.example.ui.theme.KnightLabTheme
 import com.example.ui.theme.contrastInkOn
 import java.util.Locale
@@ -361,6 +365,11 @@ fun AnalysisScreen(
                 .height(minOf(availWidth, 320.dp)),
               contentAlignment = Alignment.Center,
             ) {
+              val currentPlySan = if (state.isExploring) {
+                state.explorationMoves.getOrNull(state.explorationPly - 1)?.san
+              } else {
+                state.moves.getOrNull(state.selectedPly - 1)?.san
+              }
               ChessBoardView(
                 pieces = state.displayPieces,
                 flipped = state.flipped,
@@ -371,6 +380,7 @@ fun AnalysisScreen(
                 checkSquare = state.checkSquare,
                 arrows = state.arrows,
                 interactive = !state.isAnalyzing,
+                isCheckmate = state.checkSquare != null && currentPlySan?.endsWith("#") == true,
                 onSquareTap = onSquareTap,
                 onDragMove = onDragMove,
                 modifier = Modifier.fillMaxSize(),
@@ -414,6 +424,11 @@ fun AnalysisScreen(
                 .height(boardSize),
               contentAlignment = Alignment.Center,
             ) {
+              val currentPlySan = if (state.isExploring) {
+                state.explorationMoves.getOrNull(state.explorationPly - 1)?.san
+              } else {
+                state.moves.getOrNull(state.selectedPly - 1)?.san
+              }
               ChessBoardView(
                 pieces = state.displayPieces,
                 flipped = state.flipped,
@@ -424,6 +439,7 @@ fun AnalysisScreen(
                 checkSquare = state.checkSquare,
                 arrows = state.arrows,
                 interactive = !state.isAnalyzing,
+                isCheckmate = state.checkSquare != null && currentPlySan?.endsWith("#") == true,
                 onSquareTap = onSquareTap,
                 onDragMove = onDragMove,
                 modifier = Modifier.fillMaxSize(),
@@ -474,11 +490,11 @@ fun AnalysisScreen(
 
   val promo = state.pendingPromotion
   if (promo != null) {
-    val tileShape = RoundedCornerShape(style.controlRadius)
+    val tileShape = themedControlShape(style)
     AlertDialog(
       onDismissRequest = onCancelPromotion,
       containerColor = style.dialogSurface,
-      shape = RoundedCornerShape(style.panelRadius),
+      shape = themedPanelShape(style),
       title = {
         Text(
           text = "Promote Pawn",
@@ -609,6 +625,7 @@ private fun TransportAndBlunderBar(
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  val controlShape = themedControlShape(style, isM3)
   Column(
     modifier = Modifier
       .fillMaxWidth()
@@ -617,7 +634,7 @@ private fun TransportAndBlunderBar(
       .background(if (isM3) style.surface else style.surfaceRecessed),
   ) {
     if (!isM3) {
-      HorizontalDivider(thickness = 1.dp, color = style.hairline)
+      ThemedDivider()
     }
     Row(
       modifier = Modifier
@@ -729,7 +746,7 @@ private fun TransportAndBlunderBar(
         OutlinedButton(
           onClick = onPrevBlunder,
           enabled = hasPrevBlunder,
-          shape = RoundedCornerShape(style.controlRadius),
+          shape = controlShape,
           colors = ButtonDefaults.outlinedButtonColors(
             contentColor = style.textPrimary,
             disabledContentColor = style.textMuted.copy(alpha = 0.55f),
@@ -753,7 +770,7 @@ private fun TransportAndBlunderBar(
         OutlinedButton(
           onClick = onNextBlunder,
           enabled = hasNextBlunder,
-          shape = RoundedCornerShape(style.controlRadius),
+          shape = controlShape,
           colors = ButtonDefaults.outlinedButtonColors(
             contentColor = style.textPrimary,
             disabledContentColor = style.textMuted.copy(alpha = 0.55f),
@@ -777,7 +794,7 @@ private fun TransportAndBlunderBar(
       }
     }
     if (!isM3) {
-      HorizontalDivider(thickness = 1.dp, color = style.hairline)
+      ThemedDivider()
     }
   }
 }
@@ -842,7 +859,7 @@ private fun AnalysisLowerCards(
           } else {
             OutlinedButton(
               onClick = onRetryAnalysis,
-              shape = RoundedCornerShape(style.controlRadius),
+              shape = themedControlShape(style, isM3 = false),
               contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
               modifier = Modifier.testTag("retry_analysis_button"),
             ) {
@@ -1007,7 +1024,7 @@ private fun ExplorationScenarioCard(
           )
         }
 
-        val exitShape = RoundedCornerShape(style.controlRadius)
+        val exitShape = themedControlShape(style)
         Row(
           modifier = Modifier
             .clip(exitShape)
@@ -1154,7 +1171,7 @@ private fun AnalysisExplainerCard(
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
-  val chipShape = if (isM3) CircleShape else RoundedCornerShape(style.chipRadius)
+  val chipShape = themedChipShape(style, isM3)
   val qualityColor = when (move.quality) {
     MoveQuality.BLUNDER -> style.evalBlunder
     MoveQuality.MISTAKE -> style.evalMistake
@@ -1309,7 +1326,7 @@ private fun AnalysisExplainerCard(
             if (refutationStep > 0 && !atEnd) {
               OutlinedButton(
                 onClick = onResetRefutation,
-                shape = RoundedCornerShape(style.controlRadius),
+                shape = themedControlShape(style, isM3),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = style.textPrimary),
                 border = BorderStroke(1.dp, style.outline),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),

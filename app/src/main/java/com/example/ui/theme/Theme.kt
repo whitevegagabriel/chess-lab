@@ -296,6 +296,63 @@ private val GlassmorphismStyle = KnightLabStyle(
   displayFontFamily = OutfitFamily,
 )
 
+private val WizardChessStyle = KnightLabStyle(
+  language = DesignLanguage.WIZARD_CHESS,
+  isDark = true,
+  background = Color(0xFF0D0A0B),
+  backgroundGradientEnd = Color(0xFF171112),
+  ambientGlowA = Color(0x47E6932E),
+  ambientGlowB = Color(0x331E8E62),
+  surface = Color(0xFF1A1415),
+  surfaceRecessed = Color(0xFF110D0E),
+  surfaceElevated = Color(0xFF251D1F),
+  surfaceHighlight = Color(0xFF33282A),
+  dialogSurface = Color(0xFF1C1617),
+  lcdBg = Color(0xFF100C0D),
+  lcdText = Color(0xFFFAF0CE),
+  lcdSubtle = Color(0xFFD1BD8C),
+  outline = Color(0xFF7B6334),
+  hairline = Color(0xFF473A26),
+  bevelHighlight = Color(0x4DF5DBA0),
+  bevelShadow = Color(0x99030202),
+  textPrimary = Color(0xFFF6ECD8),
+  textSecondary = Color(0xFFD6C7AC),
+  textMuted = Color(0xFFAD9D80),
+  accentPrimary = Color(0xFFE2B44B),
+  accentPrimaryDark = Color(0xFF8D651C),
+  accentPrimaryLight = Color(0xFFF7D57A),
+  onAccentPrimary = Color(0xFF171104),
+  accentSecondary = Color(0xFF1E7B52),
+  accentBlue = Color(0xFF82B8E8),
+  accentGold = Color(0xFFF5C95D),
+  evalBarWhite = Color(0xFFEAE0CC),
+  evalBarBlack = Color(0xFF231E20),
+  evalBlunder = Color(0xFFFF6B63),
+  evalMistake = Color(0xFFF5B94E),
+  evalInaccuracy = Color(0xFF82B8E8),
+  evalBest = Color(0xFF4EE09A),
+  board = BoardTokens.build(
+    lightSquare = Color(0xFFDDD3C0),
+    darkSquare = Color(0xFF464B54),
+    lastMoveLight = Color(0xFFD8B968),
+    lastMoveDark = Color(0xFF826B34),
+    selectedSquare = Color(0x88E2B44B),
+    accentHint = Color(0xFF2D2212),
+    captureHint = Color(0xFFD9463E),
+    selectedHighlightBorder = Color(0xFFF7D57A),
+    dragInvalidHalo = Color(0x4DE5534B),
+    checkCenter = Color(0xFFFF4A42),
+    frameBorder = Color(0xFFB89242),
+    darkAnchor = Color(0xFF120E0D),
+    lightAnchor = Color(0xFFF6ECD8),
+  ),
+  panelRadius = 6.dp,
+  controlRadius = 4.dp,
+  chipRadius = 3.dp,
+  monoFontFamily = JetBrainsMonoFamily,
+  displayFontFamily = CinzelFamily,
+)
+
 private val CobaltIceStyle = KnightLabStyle(
   language = DesignLanguage.HARDWARE_GLASS,
   isDark = true,
@@ -1064,6 +1121,7 @@ fun styleFor(
   DesignLanguage.FRUTIGER_AERO -> FrutigerAeroStyle
   DesignLanguage.MID_2000S_UTILITARIAN -> Mid2000sUtilitarianStyle
   DesignLanguage.GLASSMORPHISM -> GlassmorphismStyle
+  DesignLanguage.WIZARD_CHESS -> WizardChessStyle
 }
 
 private val LocalKnightLabStyle = staticCompositionLocalOf {

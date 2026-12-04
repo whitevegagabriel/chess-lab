@@ -60,7 +60,7 @@ fun MoveHistoryStrip(
       .testTag("move_history_strip"),
   ) {
     if (!isM3) {
-      HorizontalDivider(thickness = 1.dp, color = style.hairline)
+      ThemedDivider()
     }
     Box(
       modifier = Modifier
@@ -114,7 +114,7 @@ fun MoveHistoryStrip(
 
               Row(
                 modifier = Modifier
-                  .clip(if (isM3) CircleShape else RoundedCornerShape(style.chipRadius))
+                  .clip(themedChipShape(style, isM3))
                   .background(
                     if (isSelected) style.accentPrimary else Color.Transparent,
                   )
@@ -148,7 +148,7 @@ fun MoveHistoryStrip(
       }
     }
     if (!isM3) {
-      HorizontalDivider(thickness = 1.dp, color = style.hairline)
+      ThemedDivider()
     }
   }
 }

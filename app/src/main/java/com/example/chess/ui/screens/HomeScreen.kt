@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
@@ -72,6 +73,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -101,11 +104,16 @@ import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
 import com.example.chess.ui.components.SettingsDialog
 import com.example.chess.ui.components.ThemedChoiceTile
+import com.example.chess.ui.components.ThemedDivider
 import com.example.chess.ui.components.ThemedLcdWell
 import com.example.chess.ui.components.ThemedPanel
 import com.example.chess.ui.components.ThemedPrimaryButton
 import com.example.chess.ui.components.ThemedStrengthSlider
 import com.example.chess.ui.components.UiPiece
+import com.example.chess.ui.components.themedChipShape
+import com.example.chess.ui.components.themedControlShape
+import com.example.chess.ui.components.themedPanelShape
+import com.example.chess.ui.components.wizardDiamondShape
 import com.example.ui.theme.KnightLabTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -248,12 +256,25 @@ fun HomeScreen(
                 )
               }
             } else {
-              val importShape = RoundedCornerShape(style.controlRadius)
+              val isWizard = style.language == DesignLanguage.WIZARD_CHESS
+              val importShape = themedControlShape(style, isM3 = false)
               Row(
                 modifier = Modifier
                   .clip(importShape)
                   .background(style.surface)
-                  .border(1.dp, style.outline, importShape)
+                  .border(1.dp, if (isWizard) style.accentPrimary.copy(alpha = 0.78f) else style.outline, importShape)
+                  .drawBehind {
+                    if (isWizard) {
+                      drawRect(
+                        brush = Brush.verticalGradient(
+                          colors = listOf(style.accentPrimary.copy(alpha = 0.14f), Color.Transparent),
+                        ),
+                      )
+                      val r = 1.4.dp.toPx()
+                      drawCircle(style.accentPrimaryLight.copy(alpha = 0.7f), r, Offset(5.dp.toPx(), 5.dp.toPx()))
+                      drawCircle(style.accentPrimaryLight.copy(alpha = 0.7f), r, Offset(size.width - 5.dp.toPx(), size.height - 5.dp.toPx()))
+                    }
+                  }
                   .clickable {
                     importError = null
                     showImportDialog = true
@@ -275,20 +296,40 @@ fun HomeScreen(
                   color = style.textPrimary,
                 )
               }
-              IconButton(
-                onClick = { showSettingsDialog = true },
-                modifier = Modifier.testTag("home_settings_button"),
-              ) {
-                Icon(
-                  imageVector = Icons.Outlined.Settings,
-                  contentDescription = "Settings",
-                  tint = style.textSecondary,
-                )
+              if (isWizard) {
+                Box(
+                  modifier = Modifier
+                    .size(40.dp)
+                    .clip(importShape)
+                    .background(style.surface)
+                    .border(1.dp, style.outline, importShape)
+                    .clickable { showSettingsDialog = true }
+                    .testTag("home_settings_button"),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = "Settings",
+                    tint = style.accentPrimary,
+                    modifier = Modifier.size(20.dp),
+                  )
+                }
+              } else {
+                IconButton(
+                  onClick = { showSettingsDialog = true },
+                  modifier = Modifier.testTag("home_settings_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = "Settings",
+                    tint = style.textSecondary,
+                  )
+                }
               }
             }
           }
           if (!isM3) {
-            HorizontalDivider(thickness = 1.dp, color = style.hairline)
+            ThemedDivider()
           }
         }
       }
@@ -372,7 +413,7 @@ fun HomeScreen(
               )
             }
 
-            HorizontalDivider(thickness = 1.dp, color = style.hairline)
+            ThemedDivider()
           }
 
           Column(
@@ -410,7 +451,7 @@ fun HomeScreen(
                           modifier = Modifier.testTag("selected_strength_label"),
                         )
                       }
-                      val badgeShape = if (isM3) CircleShape else RoundedCornerShape(style.chipRadius)
+                      val badgeShape = themedChipShape(style, isM3)
                       Surface(
                         color = if (isM3) MaterialTheme.colorScheme.secondaryContainer else style.surfaceRecessed,
                         shape = badgeShape,
@@ -491,20 +532,23 @@ fun HomeScreen(
                             piece = UiPiece(PieceType.KING, PieceColor.BLACK),
                             modifier = Modifier.size(22.dp),
                           )
-                          SideChoice.RANDOM -> Box(
-                            modifier = Modifier
-                              .size(18.dp)
-                              .clip(CircleShape)
-                              .background(
-                                Brush.horizontalGradient(
-                                  listOf(
-                                    com.example.ui.theme.ChessPieceTokens.whiteFill,
-                                    com.example.ui.theme.ChessPieceTokens.blackFill,
+                          SideChoice.RANDOM -> {
+                            val randomShape = if (style.language == DesignLanguage.WIZARD_CHESS) wizardDiamondShape() else CircleShape
+                            Box(
+                              modifier = Modifier
+                                .size(18.dp)
+                                .clip(randomShape)
+                                .background(
+                                  Brush.horizontalGradient(
+                                    listOf(
+                                      com.example.ui.theme.ChessPieceTokens.whiteFill,
+                                      com.example.ui.theme.ChessPieceTokens.blackFill,
+                                    ),
                                   ),
-                                ),
-                              )
-                              .border(1.dp, style.outline, CircleShape),
-                          )
+                                )
+                                .border(1.dp, style.outline, randomShape),
+                            )
+                          }
                         }
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
@@ -694,7 +738,7 @@ fun HomeScreen(
     AlertDialog(
       onDismissRequest = { showImportDialog = false },
       containerColor = style.dialogSurface,
-      shape = RoundedCornerShape(style.panelRadius),
+      shape = themedPanelShape(style),
       title = {
         Text(
           text = "Import PGN",
@@ -704,6 +748,7 @@ fun HomeScreen(
       },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          val dialogBtnShape = themedControlShape(style, isM3 = isM3)
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -718,7 +763,7 @@ fun HomeScreen(
                   importError = "Clipboard is empty."
                 }
               },
-              shape = RoundedCornerShape(style.controlRadius),
+              shape = dialogBtnShape,
               colors = ButtonDefaults.outlinedButtonColors(contentColor = style.textPrimary),
               border = androidx.compose.foundation.BorderStroke(1.dp, style.outline),
               contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
@@ -732,7 +777,7 @@ fun HomeScreen(
             }
             OutlinedButton(
               onClick = { pgnFileLauncher.launch(arrayOf("*/*")) },
-              shape = RoundedCornerShape(style.controlRadius),
+              shape = dialogBtnShape,
               colors = ButtonDefaults.outlinedButtonColors(contentColor = style.textPrimary),
               border = androidx.compose.foundation.BorderStroke(1.dp, style.outline),
               contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
@@ -799,7 +844,7 @@ fun HomeScreen(
               }
             }
           },
-          shape = RoundedCornerShape(style.controlRadius),
+          shape = themedControlShape(style, isM3 = isM3),
           colors = ButtonDefaults.buttonColors(
             containerColor = style.accentPrimary,
             contentColor = style.onAccentPrimary,
@@ -850,6 +895,7 @@ private fun ModeTab(
   modifier: Modifier = Modifier,
 ) {
   val style = KnightLabTheme.style
+  val isWizard = style.language == DesignLanguage.WIZARD_CHESS
   Box(
     modifier = modifier
       .height(48.dp)
@@ -861,6 +907,25 @@ private fun ModeTab(
             topLeft = Offset(0f, size.height - 2.5.dp.toPx()),
             size = androidx.compose.ui.geometry.Size(size.width, 2.5.dp.toPx()),
           )
+          if (isWizard) {
+            drawRect(
+              brush = Brush.verticalGradient(
+                colors = listOf(style.accentPrimary.copy(alpha = 0.14f), Color.Transparent),
+              ),
+            )
+            val cx = size.width * 0.5f
+            val cy = size.height - 2.5.dp.toPx()
+            val dr = 3.2.dp.toPx()
+            val jewel = Path().apply {
+              moveTo(cx, cy - dr)
+              lineTo(cx + dr, cy)
+              lineTo(cx, cy + dr)
+              lineTo(cx - dr, cy)
+              close()
+            }
+            drawPath(jewel, color = style.accentPrimaryLight)
+            drawPath(jewel, color = Color(0xFF171104), style = Stroke(width = 0.8.dp.toPx()))
+          }
         }
       }
       .clickable(onClick = onClick),
@@ -966,9 +1031,13 @@ private fun SavedGameRow(
     else -> style.textMuted
   }
 
+  val isWizard = style.language == DesignLanguage.WIZARD_CHESS
   val outerR = if (isM3) 20.dp else style.panelRadius
   val innerR = if (isM3) 6.dp else 0.dp
   val shape = when {
+    isWizard && isFirst && isLast -> themedPanelShape(style, outerR)
+    isWizard && isFirst -> CutCornerShape(topStart = outerR.coerceAtLeast(8.dp), topEnd = outerR.coerceAtLeast(8.dp))
+    isWizard && isLast -> CutCornerShape(bottomStart = outerR.coerceAtLeast(8.dp), bottomEnd = outerR.coerceAtLeast(8.dp))
     isFirst && isLast -> RoundedCornerShape(outerR)
     isFirst -> RoundedCornerShape(topStart = outerR, topEnd = outerR, bottomStart = innerR, bottomEnd = innerR)
     isLast -> RoundedCornerShape(topStart = innerR, topEnd = innerR, bottomStart = outerR, bottomEnd = outerR)
@@ -1045,7 +1114,7 @@ private fun SavedGameRow(
           modifier = Modifier.weight(1f, fill = false),
         )
         if (game.mode == GameMode.IMPORTED_PGN) {
-          val badgeShape = RoundedCornerShape(style.chipRadius)
+          val badgeShape = themedChipShape(style, isM3)
           Surface(
             color = style.accentPrimary.copy(alpha = 0.16f),
             shape = badgeShape,
@@ -1118,7 +1187,9 @@ private fun BlunderDrillEntryCard(
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
-  val chipShape = if (isM3) CircleShape else RoundedCornerShape(style.chipRadius)
+  val isWizard = style.language == DesignLanguage.WIZARD_CHESS
+  val chipShape = themedChipShape(style, isM3)
+  val peekShape = themedPanelShape(style)
   val hasDue = summary.dueCards > 0
   val hasCards = summary.totalCards > 0
   val allMastered = hasCards && summary.masteredCards >= summary.totalCards
@@ -1161,9 +1232,9 @@ private fun BlunderDrillEntryCard(
           .padding(horizontal = 14.dp)
           .height(18.dp)
           .align(Alignment.BottomCenter)
-          .clip(RoundedCornerShape(style.panelRadius))
+          .clip(peekShape)
           .background(style.surfaceRecessed)
-          .border(0.75.dp, style.hairline, RoundedCornerShape(style.panelRadius)),
+          .border(0.75.dp, if (isWizard) style.accentPrimary.copy(alpha = 0.4f) else style.hairline, peekShape),
       )
     }
 
@@ -1181,11 +1252,15 @@ private fun BlunderDrillEntryCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
+        val iconShape = themedControlShape(style, isM3)
         Box(
           modifier = Modifier
             .size(40.dp)
-            .clip(if (isM3) CircleShape else RoundedCornerShape(style.controlRadius))
-            .background(accentTint.copy(alpha = if (hasCards) 0.16f else 0.10f)),
+            .clip(iconShape)
+            .background(accentTint.copy(alpha = if (hasCards) 0.16f else 0.10f))
+            .then(
+              if (isWizard) Modifier.border(1.dp, accentTint.copy(alpha = 0.55f), iconShape) else Modifier,
+            ),
           contentAlignment = Alignment.Center,
         ) {
           Icon(

@@ -11,7 +11,9 @@ import com.example.chess.model.RoyalPrototype
 import com.example.chess.model.SchemeFamily
 import com.example.chess.ui.components.BackdropBlurRenderer
 import com.example.ui.theme.BoardTokens
+import com.example.ui.theme.ChessPieceTokens
 import com.example.ui.theme.KnightLabStyle
+import com.example.ui.theme.WizardPieceTokens
 import com.example.ui.theme.blendStyleFor
 import com.example.ui.theme.contrastInkOn
 import com.example.ui.theme.contrastRatio
@@ -85,6 +87,49 @@ class ThemeContrastTest {
     )
   }
 
+  private fun assertPieceOnBoardContrast(
+    tag: String,
+    board: BoardTokens,
+    isWizard: Boolean = false,
+  ) {
+    val whiteFill = if (isWizard) WizardPieceTokens.whiteStoneMid else ChessPieceTokens.whiteFill
+    val whiteStroke = if (isWizard) WizardPieceTokens.whiteStroke else ChessPieceTokens.whiteStroke
+    val blackFill = if (isWizard) WizardPieceTokens.blackStoneMid else ChessPieceTokens.blackFill
+    val blackStroke = if (isWizard) WizardPieceTokens.blackStroke else ChessPieceTokens.blackStroke
+    val blackRim = (if (isWizard) WizardPieceTokens.blackRim else ChessPieceTokens.blackRim).copy(alpha = 0.88f)
+
+    // White piece must stand out sharply on light tiles (stroke outlines silhouette; fill reads on dark tiles)
+    listOf("lightSquare" to board.lightSquare, "lastMoveLight" to board.lastMoveLight).forEach { (tileName, tile) ->
+      val bestEdgeContrast = maxOf(contrastRatio(whiteStroke, tile), contrastRatio(whiteFill, tile))
+      assertTrue(
+        "$tag white piece on $tileName contrast ($bestEdgeContrast < 4.0)",
+        bestEdgeContrast >= 4.0,
+      )
+    }
+
+    // Black piece must stand out cleanly on dark tiles via ink outline or bright silhouette rim
+    listOf("darkSquare" to board.darkSquare, "lastMoveDark" to board.lastMoveDark).forEach { (tileName, tile) ->
+      val bestEdgeContrast = maxOf(
+        contrastRatio(blackStroke, tile),
+        contrastRatio(blackRim, tile),
+      )
+      assertTrue(
+        "$tag black piece on $tileName contrast ($bestEdgeContrast < 3.4)",
+        bestEdgeContrast >= 3.4,
+      )
+    }
+
+    // Silhouette rim itself must clearly separate from the black piece fill and stroke
+    assertTrue(
+      "$tag blackRim vs blackFill",
+      contrastRatio(blackRim, blackFill) >= 4.0,
+    )
+    assertTrue(
+      "$tag blackRim vs blackStroke",
+      contrastRatio(blackRim, blackStroke) >= 4.5,
+    )
+  }
+
   @Test
   fun focusedSchemesContainThreeCobaltAndThreeBrass() {
     val cobalt = BlendColorScheme.entries.filter { it.family == SchemeFamily.COBALT }
@@ -120,6 +165,7 @@ class ThemeContrastTest {
         assertTrue("$tag accentSecondary button ink", contrastRatio(contrastInkOn(style.accentSecondary), style.accentSecondary) >= 4.5)
         assertTrue("$tag accentBlue button ink", contrastRatio(contrastInkOn(style.accentBlue), style.accentBlue) >= 4.5)
         assertBoardTokensContrast(tag, style.board)
+        assertPieceOnBoardContrast(tag, style.board)
       }
     }
   }
@@ -146,6 +192,7 @@ class ThemeContrastTest {
         assertTrue("$tag evalBlunder on elevated", contrastRatio(style.evalBlunder, style.surfaceElevated) >= 4.5)
         assertTrue("$tag evalMistake on elevated", contrastRatio(style.evalMistake, style.surfaceElevated) >= 4.5)
         assertBoardTokensContrast(tag, style.board)
+        assertPieceOnBoardContrast(tag, style.board)
       }
     }
   }
@@ -190,6 +237,7 @@ class ThemeContrastTest {
       assertTrue("$tag lcdText", contrastRatio(style.lcdText, style.lcdBg) >= 6.0)
       assertTrue("$tag onAccentPrimary", contrastRatio(style.onAccentPrimary, style.accentPrimary) >= 4.5)
       assertBoardTokensContrast(tag, style.board)
+      assertPieceOnBoardContrast(tag, style.board)
     }
   }
 
@@ -200,13 +248,71 @@ class ThemeContrastTest {
       styleFor(DesignLanguage.FRUTIGER_AERO),
       styleFor(DesignLanguage.MID_2000S_UTILITARIAN),
       styleFor(DesignLanguage.GLASSMORPHISM),
+      styleFor(DesignLanguage.WIZARD_CHESS),
     )
     standalone.forEach { style ->
       val tag = style.language.name
       assertBoardTokensContrast(tag, style.board)
+      assertPieceOnBoardContrast(
+        tag = tag,
+        board = style.board,
+        isWizard = style.language == DesignLanguage.WIZARD_CHESS,
+      )
       assertTrue("$tag evalBarWhite ink", contrastRatio(contrastInkOn(style.evalBarWhite), style.evalBarWhite) >= 7.0)
       assertTrue("$tag evalBarBlack ink", contrastRatio(contrastInkOn(style.evalBarBlack), style.evalBarBlack) >= 7.0)
     }
+
+    val wizard = styleFor(DesignLanguage.WIZARD_CHESS)
+    assertTrue("WIZARD textPrimary on surface", contrastRatio(wizard.textPrimary, wizard.surface) >= 9.0)
+    assertTrue("WIZARD textSecondary on surface", contrastRatio(wizard.textSecondary, wizard.surface) >= 5.5)
+    assertTrue("WIZARD textMuted on recessed", contrastRatio(wizard.textMuted, wizard.surfaceRecessed) >= 4.5)
+    assertTrue("WIZARD onAccentPrimary on accentPrimary", contrastRatio(wizard.onAccentPrimary, wizard.accentPrimary) >= 6.0)
+    assertTrue("WIZARD lcdText on lcdBg", contrastRatio(wizard.lcdText, wizard.lcdBg) >= 8.0)
+    assertTrue("WIZARD evalBest on elevated", contrastRatio(wizard.evalBest, wizard.surfaceElevated) >= 4.5)
+    assertTrue("WIZARD evalBlunder on elevated", contrastRatio(wizard.evalBlunder, wizard.surfaceElevated) >= 4.5)
+    assertTrue("WIZARD evalMistake on elevated", contrastRatio(wizard.evalMistake, wizard.surfaceElevated) >= 4.5)
+  }
+
+  @Test
+  fun wizardCaptureDetectionHandlesStandardAndEnPassantCaptures() {
+    val whiteKnight = com.example.chess.ui.components.UiPiece(
+      type = com.example.chess.ui.components.PieceType.KNIGHT,
+      color = com.example.chess.ui.components.PieceColor.WHITE,
+    )
+    val blackPawn = com.example.chess.ui.components.UiPiece(
+      type = com.example.chess.ui.components.PieceType.PAWN,
+      color = com.example.chess.ui.components.PieceColor.BLACK,
+    )
+    val whitePawn = com.example.chess.ui.components.UiPiece(
+      type = com.example.chess.ui.components.PieceType.PAWN,
+      color = com.example.chess.ui.components.PieceColor.WHITE,
+    )
+
+    // Standard capture: white knight g1 (6) -> f3 (21) wait f3 captures black pawn; e4 (28) -> d6 (43) captures black pawn
+    val oldBoard = mapOf(28 to whiteKnight, 43 to blackPawn)
+    val newBoard = mapOf(43 to whiteKnight)
+    val transitions = com.example.chess.ui.components.computePieceTransitions(oldBoard, newBoard)
+    val captures = com.example.chess.ui.components.computeCapturedPieces(oldBoard, newBoard, transitions)
+    assertEquals(mapOf(43 to 28), transitions)
+    assertEquals(1, captures.size)
+    assertEquals(43, captures.first().square)
+    assertEquals(blackPawn, captures.first().piece)
+
+    // En passant capture: white pawn e5 (36) -> d6 (43) removes black pawn at d5 (35)
+    val epOld = mapOf(36 to whitePawn, 35 to blackPawn)
+    val epNew = mapOf(43 to whitePawn)
+    val epTransitions = com.example.chess.ui.components.computePieceTransitions(epOld, epNew)
+    val epCaptures = com.example.chess.ui.components.computeCapturedPieces(epOld, epNew, epTransitions)
+    assertEquals(mapOf(43 to 36), epTransitions)
+    assertEquals(1, epCaptures.size)
+    assertEquals(35, epCaptures.first().square)
+    assertEquals(blackPawn, epCaptures.first().piece)
+
+    // Non-capture quiet move produces empty capture list
+    val quietOld = mapOf(12 to whitePawn)
+    val quietNew = mapOf(28 to whitePawn)
+    val quietTransitions = com.example.chess.ui.components.computePieceTransitions(quietOld, quietNew)
+    assertTrue(com.example.chess.ui.components.computeCapturedPieces(quietOld, quietNew, quietTransitions).isEmpty())
   }
 
   @Test

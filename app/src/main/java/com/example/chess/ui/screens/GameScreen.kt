@@ -50,6 +50,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -75,10 +78,14 @@ import com.example.chess.ui.components.MoveHistoryStrip
 import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
 import com.example.chess.ui.components.SettingsDialog
+import com.example.chess.ui.components.ThemedDivider
 import com.example.chess.ui.components.ThemedLcdWell
 import com.example.chess.ui.components.ThemedPrimaryButton
 import com.example.chess.ui.components.ThemedStatusDot
 import com.example.chess.ui.components.UiPiece
+import com.example.chess.ui.components.themedChipShape
+import com.example.chess.ui.components.themedControlShape
+import com.example.chess.ui.components.themedPanelShape
 import com.example.ui.theme.KnightLabTheme
 import com.example.ui.theme.contrastInkOn
 import java.util.Locale
@@ -233,7 +240,7 @@ fun GameScreen(
             )
           }
         } else if (isInspectingPast) {
-          val liveShape = if (isM3) CircleShape else RoundedCornerShape(style.chipRadius)
+          val liveShape = themedChipShape(style, isM3)
           Surface(
             color = if (isM3) MaterialTheme.colorScheme.primaryContainer else style.surfaceElevated,
             shape = liveShape,
@@ -253,7 +260,7 @@ fun GameScreen(
             )
           }
         } else {
-          val tcShape = if (isM3) CircleShape else RoundedCornerShape(style.chipRadius)
+          val tcShape = themedChipShape(style, isM3)
           Surface(
             color = if (isM3) MaterialTheme.colorScheme.secondaryContainer else style.surface,
             shape = tcShape,
@@ -319,6 +326,7 @@ fun GameScreen(
           lastMoveTo = state.lastMoveTo,
           checkSquare = state.checkSquare,
           interactive = canInteractWithBoard,
+          isCheckmate = state.isGameOver && state.checkSquare != null,
           onSquareTap = onSquareTap,
           onDragMove = onDragMove,
           modifier = Modifier.fillMaxSize(),
@@ -341,7 +349,7 @@ fun GameScreen(
       // Game Over Banner
       AnimatedVisibility(visible = state.isGameOver) {
         Column(modifier = Modifier.fillMaxWidth()) {
-          HorizontalDivider(thickness = 1.dp, color = style.hairline)
+          ThemedDivider()
           Row(
             modifier = Modifier
               .fillMaxWidth()
@@ -380,8 +388,9 @@ fun GameScreen(
       }
 
       // Bottom Action Bar
+      val isWizard = style.language == DesignLanguage.WIZARD_CHESS
       if (!isM3) {
-        HorizontalDivider(thickness = 1.dp, color = style.hairline)
+        ThemedDivider()
       }
       val bottomBarShape = if (isM3) {
         RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
@@ -393,8 +402,8 @@ fun GameScreen(
           .fillMaxWidth()
           .clip(bottomBarShape)
           .background(style.surface)
-          .padding(horizontal = if (isM3) 8.dp else 0.dp, vertical = if (isM3) 6.dp else 4.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+          .padding(horizontal = if (isM3) 8.dp else if (isWizard) 8.dp else 0.dp, vertical = if (isM3 || isWizard) 6.dp else 4.dp),
+        horizontalArrangement = if (isWizard) Arrangement.spacedBy(6.dp) else Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
       ) {
         BottomActionButton(
@@ -442,11 +451,11 @@ fun GameScreen(
   // Pawn Promotion Dialog
   val promo = state.pendingPromotion
   if (promo != null) {
-    val tileShape = RoundedCornerShape(style.controlRadius)
+    val tileShape = themedControlShape(style, isM3)
     AlertDialog(
       onDismissRequest = onCancelPromotion,
       containerColor = style.dialogSurface,
-      shape = RoundedCornerShape(style.panelRadius),
+      shape = themedPanelShape(style),
       title = {
         Text(
           text = "Promote Pawn",
@@ -492,7 +501,7 @@ fun GameScreen(
     AlertDialog(
       onDismissRequest = { showResignConfirm = false },
       containerColor = style.dialogSurface,
-      shape = RoundedCornerShape(style.panelRadius),
+      shape = themedPanelShape(style),
       title = { Text("Resign?", color = style.textPrimary) },
       confirmButton = {
         Button(
@@ -500,7 +509,7 @@ fun GameScreen(
             showResignConfirm = false
             onResign()
           },
-          shape = if (isM3) CircleShape else RoundedCornerShape(style.controlRadius),
+          shape = themedControlShape(style, isM3),
           colors = ButtonDefaults.buttonColors(containerColor = style.evalBlunder),
           modifier = Modifier.testTag("confirm_resign_button"),
         ) {
@@ -630,7 +639,7 @@ private fun PlayerBar(
         isActiveTurn -> style.lcdBg
         else -> style.surfaceRecessed
       }
-      val clockShape = if (isM3) CircleShape else RoundedCornerShape(style.chipRadius)
+      val clockShape = themedChipShape(style, isM3)
       Surface(
         color = activeClockBg,
         shape = clockShape,
@@ -674,9 +683,34 @@ private fun BottomActionButton(
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  val isWizard = style.language == DesignLanguage.WIZARD_CHESS
+  val keyShape = if (isM3) RoundedCornerShape(16.dp) else themedControlShape(style, isM3 = false)
   Column(
     modifier = modifier
-      .clip(if (isM3) RoundedCornerShape(16.dp) else RoundedCornerShape(style.controlRadius))
+      .clip(keyShape)
+      .then(
+        if (isWizard) {
+          Modifier
+            .background(if (enabled) style.surfaceElevated else style.surfaceRecessed.copy(alpha = 0.72f))
+            .border(
+              width = 1.dp,
+              color = if (enabled) style.accentPrimary.copy(alpha = 0.45f) else style.hairline.copy(alpha = 0.5f),
+              shape = keyShape,
+            )
+            .drawBehind {
+              if (enabled) {
+                drawLine(
+                  color = style.accentPrimaryLight.copy(alpha = 0.35f),
+                  start = Offset(6.dp.toPx(), 1.dp.toPx()),
+                  end = Offset((size.width - 6.dp.toPx()).coerceAtLeast(6f), 1.dp.toPx()),
+                  strokeWidth = 1.dp.toPx(),
+                )
+              }
+            }
+        } else {
+          Modifier
+        },
+      )
       .clickable(enabled = enabled, onClick = onClick)
       .padding(vertical = 8.dp),
     horizontalAlignment = Alignment.CenterHorizontally,

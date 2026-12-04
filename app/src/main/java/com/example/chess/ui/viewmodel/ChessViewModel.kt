@@ -567,13 +567,13 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
     val state = _gameState.value
     if (state.mode == GameMode.VS_BOT && state.isWhiteTurn != (state.playerSide == PieceColor.WHITE)) {
-      triggerBotMove()
+      triggerBotMove(afterCapture = isCapture)
     } else {
       scheduleLiveAnalysisWorker()
     }
   }
 
-  private fun triggerBotMove() {
+  private fun triggerBotMove(afterCapture: Boolean = false) {
     botJob?.cancel()
     liveAnalysisJob?.cancel()
     val fen = liveBoard.fen
@@ -583,8 +583,13 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     botJob = viewModelScope.launch {
       val start = System.currentTimeMillis()
       val result = engine.chooseBotMove(fen, level)
+      val minReplyDelayMs = when {
+        _designLanguage.value == DesignLanguage.WIZARD_CHESS && afterCapture -> 920L
+        _designLanguage.value == DesignLanguage.WIZARD_CHESS -> 440L
+        else -> 180L
+      }
       val elapsed = System.currentTimeMillis() - start
-      if (elapsed < 180L) delay(180L - elapsed)
+      if (elapsed < minReplyDelayMs) delay(minReplyDelayMs - elapsed)
 
       _gameState.update { it.copy(isBotThinking = false) }
       if (_gameState.value.isGameOver) return@launch
@@ -1964,7 +1969,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       )
       _drillState.value = recomputeDrillBoardVisuals(nextState)
       if (state.isPlayingOutWithBot && statusNote == null) {
-        triggerDrillBotReplyIfNeeded()
+        triggerDrillBotReplyIfNeeded(afterCapture = isCapture)
       }
       return
     }
@@ -2084,7 +2089,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  private fun triggerDrillBotReplyIfNeeded() {
+  private fun triggerDrillBotReplyIfNeeded(afterCapture: Boolean = false) {
     val state = _drillState.value
     val card = state.currentCard ?: return
     if (!state.isPlayingOutWithBot) return
@@ -2119,8 +2124,13 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         return@launch
       }
 
+      val minReplyDelayMs = when {
+        _designLanguage.value == DesignLanguage.WIZARD_CHESS && afterCapture -> 920L
+        _designLanguage.value == DesignLanguage.WIZARD_CHESS -> 440L
+        else -> 180L
+      }
       val elapsed = System.currentTimeMillis() - start
-      if (elapsed < 180L) delay(180L - elapsed)
+      if (elapsed < minReplyDelayMs) delay(minReplyDelayMs - elapsed)
 
       val latest = _drillState.value
       if (latest.currentCard?.cardId != targetCardId ||

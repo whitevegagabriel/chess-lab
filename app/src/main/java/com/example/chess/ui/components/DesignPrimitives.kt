@@ -1,9 +1,14 @@
 package com.example.chess.ui.components
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -30,13 +35,17 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -54,8 +63,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -72,8 +84,11 @@ import com.example.chess.model.DesignLanguage
 import com.example.chess.model.RoyalPrototype
 import com.example.ui.theme.KnightLabStyle
 import com.example.ui.theme.KnightLabTheme
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private class CoordsHolder {
   var coords: LayoutCoordinates? = null
@@ -86,6 +101,110 @@ private class BackdropBlurContext(
 )
 
 private val LocalBackdropBlurContext = staticCompositionLocalOf<BackdropBlurContext?> { null }
+
+fun buildWizardCrestPath(size: Size, pointDepthPx: Float): Path {
+  val w = size.width.coerceAtLeast(1f)
+  val h = size.height.coerceAtLeast(1f)
+  val d = pointDepthPx.coerceIn(0f, (w * 0.22f).coerceAtLeast(0f))
+  val midY = h * 0.5f
+  return Path().apply {
+    moveTo(0f, midY)
+    lineTo(d, 0f)
+    lineTo((w - d).coerceAtLeast(d), 0f)
+    lineTo(w, midY)
+    lineTo((w - d).coerceAtLeast(d), h)
+    lineTo(d, h)
+    close()
+  }
+}
+
+fun wizardCrestBannerShape(maxPointDepthDp: Dp = 14.dp): Shape = GenericShape { size, _ ->
+  val pt = minOf(size.height * 0.34f, size.width * 0.14f, maxPointDepthDp.value * (size.height / 48f).coerceIn(0.8f, 3.5f))
+  addPath(buildWizardCrestPath(size, pt))
+}
+
+private fun DrawScope.wizardCrestPointPx(maxPointDp: Dp = 13.dp): Float =
+  minOf(size.height * 0.32f, size.width * 0.12f, maxPointDp.toPx())
+
+fun wizardDiamondShape(): Shape = GenericShape { size, _ ->
+  val cx = size.width * 0.5f
+  val cy = size.height * 0.5f
+  moveTo(cx, 0f)
+  lineTo(size.width, cy)
+  lineTo(cx, size.height)
+  lineTo(0f, cy)
+  close()
+}
+
+fun themedPanelShape(style: KnightLabStyle, radius: Dp = style.panelRadius): Shape = when (style.language) {
+  DesignLanguage.WIZARD_CHESS -> CutCornerShape(radius.coerceAtLeast(8.dp))
+  else -> RoundedCornerShape(radius)
+}
+
+fun themedControlShape(
+  style: KnightLabStyle,
+  isM3: Boolean = style.language == DesignLanguage.MATERIAL_EXPRESSIVE,
+): Shape = when {
+  isM3 -> CircleShape
+  style.language == DesignLanguage.WIZARD_CHESS -> CutCornerShape(7.dp)
+  else -> RoundedCornerShape(style.controlRadius)
+}
+
+fun themedChipShape(
+  style: KnightLabStyle,
+  isM3: Boolean = style.language == DesignLanguage.MATERIAL_EXPRESSIVE,
+): Shape = when {
+  isM3 -> CircleShape
+  style.language == DesignLanguage.WIZARD_CHESS -> CutCornerShape(5.dp)
+  else -> RoundedCornerShape(style.chipRadius)
+}
+
+@Composable
+fun ThemedDivider(modifier: Modifier = Modifier) {
+  val style = KnightLabTheme.style
+  if (style.language == DesignLanguage.WIZARD_CHESS) {
+    Canvas(
+      modifier = modifier
+        .fillMaxWidth()
+        .height(9.dp),
+    ) {
+      val midY = size.height * 0.5f
+      val midX = size.width * 0.5f
+      val diamondR = 3.5.dp.toPx()
+      drawLine(
+        brush = Brush.horizontalGradient(
+          colors = listOf(Color.Transparent, style.accentPrimary.copy(alpha = 0.65f), style.accentPrimary.copy(alpha = 0.90f)),
+          startX = 0f,
+          endX = (midX - diamondR * 2f).coerceAtLeast(1f),
+        ),
+        start = Offset(0f, midY),
+        end = Offset((midX - diamondR * 1.6f).coerceAtLeast(0f), midY),
+        strokeWidth = 1.dp.toPx(),
+      )
+      drawLine(
+        brush = Brush.horizontalGradient(
+          colors = listOf(style.accentPrimary.copy(alpha = 0.90f), style.accentPrimary.copy(alpha = 0.65f), Color.Transparent),
+          startX = (midX + diamondR * 2f),
+          endX = size.width.coerceAtLeast(midX + diamondR * 2f + 1f),
+        ),
+        start = Offset((midX + diamondR * 1.6f).coerceAtMost(size.width), midY),
+        end = Offset(size.width, midY),
+        strokeWidth = 1.dp.toPx(),
+      )
+      val clasp = Path().apply {
+        moveTo(midX, midY - diamondR)
+        lineTo(midX + diamondR, midY)
+        lineTo(midX, midY + diamondR)
+        lineTo(midX - diamondR, midY)
+        close()
+      }
+      drawPath(clasp, color = style.accentPrimary)
+      drawPath(clasp, color = Color(0xFF171104), style = Stroke(width = 0.8.dp.toPx()))
+    }
+  } else {
+    HorizontalDivider(thickness = 1.dp, color = style.hairline, modifier = modifier)
+  }
+}
 
 @Composable
 fun KnightLabBackdrop(
@@ -143,6 +262,24 @@ fun KnightLabBackdrop(
     }
   }
 
+  val isWizard = style.language == DesignLanguage.WIZARD_CHESS
+  val wizardChamberPhase = key(isWizard) {
+    if (isWizard) {
+      val transition = rememberInfiniteTransition(label = "wizard_backdrop")
+      transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+          animation = tween(durationMillis = 12000, easing = LinearEasing),
+          repeatMode = RepeatMode.Restart,
+        ),
+        label = "wizard_embers",
+      ).value
+    } else {
+      0f
+    }
+  }
+
   CompositionLocalProvider(LocalBackdropBlurContext provides blurContext) {
     Box(
       modifier = modifier
@@ -151,14 +288,17 @@ fun KnightLabBackdrop(
         .onGloballyPositioned { coordsHolder.coords = it }
         .drawBehind {
           if (size.width <= 0f || size.height <= 0f) return@drawBehind
-          drawBackdropForStyle(style)
+          drawBackdropForStyle(style, wizardChamberPhase)
         },
       content = content,
     )
   }
 }
 
-private fun DrawScope.drawBackdropForStyle(style: KnightLabStyle) {
+private fun DrawScope.drawBackdropForStyle(
+  style: KnightLabStyle,
+  wizardPhase: Float = 0f,
+) {
   val w = size.width
   val h = size.height
   if (w <= 0f || h <= 0f) return
@@ -303,6 +443,104 @@ private fun DrawScope.drawBackdropForStyle(style: KnightLabStyle) {
     DesignLanguage.GLASSMORPHISM -> {
       drawOpticalGlassScene(style = style, intensity = 0.85f)
     }
+
+    DesignLanguage.WIZARD_CHESS -> {
+      // Torchlit vaulted stone chamber: flickering brazier glow, potion emerald mist, Gothic arches, ashlar masonry & drifting embers
+      val torchPulse = 0.86f +
+        0.10f * sin(wizardPhase * 6.0 * PI).toFloat() +
+        0.04f * sin(wizardPhase * 14.0 * PI).toFloat()
+      val emeraldPulse = 0.85f + 0.15f * cos(wizardPhase * 4.0 * PI).toFloat()
+
+      val torchR = (max(w, h) * 0.66f).coerceAtLeast(1f)
+      val emeraldR = (max(w, h) * 0.56f).coerceAtLeast(1f)
+      drawCircle(
+        brush = Brush.radialGradient(
+          colors = listOf(
+            style.ambientGlowA.copy(alpha = (style.ambientGlowA.alpha * torchPulse).coerceIn(0f, 0.5f)),
+            Color(0x1EE89A2C),
+            Color.Transparent,
+          ),
+          center = Offset(w * 0.14f, h * 0.10f),
+          radius = torchR,
+        ),
+        radius = torchR,
+        center = Offset(w * 0.14f, h * 0.10f),
+      )
+      drawCircle(
+        brush = Brush.radialGradient(
+          colors = listOf(
+            style.ambientGlowB.copy(alpha = (style.ambientGlowB.alpha * emeraldPulse).coerceIn(0f, 0.4f)),
+            Color.Transparent,
+          ),
+          center = Offset(w * 0.88f, h * 0.70f),
+          radius = emeraldR,
+        ),
+        radius = emeraldR,
+        center = Offset(w * 0.88f, h * 0.70f),
+      )
+
+      // Subtle Gothic pointed-arch vault ribs across upper backdrop
+      val archStroke = Stroke(width = 1.6.dp.toPx())
+      val archColor = style.accentPrimary.copy(alpha = 0.085f)
+      val vaultArch = Path().apply {
+        moveTo(w * 0.05f, h * 0.42f)
+        quadraticTo(w * 0.18f, h * 0.08f, w * 0.50f, h * 0.03f)
+        quadraticTo(w * 0.82f, h * 0.08f, w * 0.95f, h * 0.42f)
+      }
+      drawPath(vaultArch, color = archColor, style = archStroke)
+      val innerVaultArch = Path().apply {
+        moveTo(w * 0.16f, h * 0.46f)
+        quadraticTo(w * 0.25f, h * 0.14f, w * 0.50f, h * 0.09f)
+        quadraticTo(w * 0.75f, h * 0.14f, w * 0.84f, h * 0.46f)
+      }
+      drawPath(innerVaultArch, color = archColor.copy(alpha = 0.055f), style = Stroke(width = 1.dp.toPx()))
+
+      // Ashlar stone masonry courses
+      val courseH = 44.dp.toPx().coerceAtLeast(12f)
+      val blockW = 84.dp.toPx().coerceAtLeast(24f)
+      val mortarDark = Color.Black.copy(alpha = 0.28f)
+      val mortarCatch = style.accentPrimary.copy(alpha = 0.055f)
+      var row = 0
+      var y = courseH
+      while (y < h) {
+        drawLine(mortarDark, Offset(0f, y), Offset(w, y), strokeWidth = 1.dp.toPx())
+        drawLine(mortarCatch, Offset(0f, y + 1f), Offset(w, y + 1f), strokeWidth = 0.8f)
+        val xOff = if (row % 2 == 0) 0f else blockW * 0.5f
+        var x = xOff + blockW
+        while (x < w) {
+          drawLine(mortarDark, Offset(x, y - courseH), Offset(x, y), strokeWidth = 1.dp.toPx())
+          x += blockW
+        }
+        y += courseH
+        row++
+      }
+
+      // Drifting torch embers & enchanted dust motes
+      val emberCount = 16
+      for (i in 0 until emberCount) {
+        val baseX = ((i * 0.371f) % 1f) * w
+        val seedY = (i * 0.6180339f) % 1f
+        val speed = 1f + (i % 3) * 0.5f
+        val prog = (seedY - wizardPhase * speed) % 1f
+        val normY = if (prog < 0f) prog + 1f else prog
+        val sway = sin((wizardPhase * 2.0 + i * 0.7) * PI).toFloat() * 14.dp.toPx()
+        val ex = (baseX + sway).coerceIn(4f, w - 4f)
+        val ey = normY * h
+        val edgeFade = sin(normY * PI).toFloat().coerceIn(0f, 1f)
+        val emberColor = if (i % 4 == 0) Color(0xFF4BE09A) else style.accentPrimaryLight
+        val emberR = (1.1f + (i % 3) * 0.65f).dp.toPx()
+        drawCircle(
+          color = emberColor.copy(alpha = 0.24f * edgeFade),
+          radius = emberR * 2.8f,
+          center = Offset(ex, ey),
+        )
+        drawCircle(
+          color = emberColor.copy(alpha = 0.68f * edgeFade),
+          radius = emberR,
+          center = Offset(ex, ey),
+        )
+      }
+    }
   }
 }
 
@@ -418,7 +656,8 @@ fun ThemedPanel(
 ) {
   val style = KnightLabTheme.style
   val cornerRadius = radius ?: style.panelRadius
-  val shape = RoundedCornerShape(cornerRadius)
+  val isWizard = style.language == DesignLanguage.WIZARD_CHESS
+  val shape = if (isWizard) CutCornerShape(cornerRadius.coerceAtLeast(8.dp)) else RoundedCornerShape(cornerRadius)
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val isHardwareGlass = style.language == DesignLanguage.HARDWARE_GLASS
   val isTactileProto = isHardwareGlass && style.royalPrototype == RoyalPrototype.TACTILE
@@ -466,6 +705,9 @@ fun ThemedPanel(
     )
     style.language == DesignLanguage.FRUTIGER_AERO -> Brush.verticalGradient(
       colors = listOf(Color.White.copy(alpha = 0.92f), style.outline.copy(alpha = 0.7f)),
+    )
+    style.language == DesignLanguage.WIZARD_CHESS -> Brush.linearGradient(
+      colors = listOf(style.accentPrimary.copy(alpha = 0.78f), style.outline, style.bevelShadow),
     )
     else -> Brush.linearGradient(listOf(style.hairline, style.outline))
   }
@@ -675,6 +917,73 @@ fun ThemedPanel(
           }
 
           DesignLanguage.GLASSMORPHISM -> Unit
+
+          DesignLanguage.WIZARD_CHESS -> {
+            drawRect(
+              brush = Brush.verticalGradient(
+                colors = listOf(
+                  style.accentPrimary.copy(alpha = if (recessed) 0.04f else 0.11f),
+                  Color.Transparent,
+                  Color.Black.copy(alpha = 0.36f),
+                ),
+              ),
+            )
+            // Carved octagonal inner stone bevel groove following CutCornerShape
+            val cutPx = cornerRadius.coerceAtLeast(8.dp).toPx()
+            val inset = 3.dp.toPx()
+            val innerCut = (cutPx - inset * 0.4f).coerceAtLeast(4.dp.toPx())
+            val innerPath = Path().apply {
+              moveTo(inset + innerCut, inset)
+              lineTo((size.width - inset - innerCut).coerceAtLeast(inset + innerCut), inset)
+              lineTo(size.width - inset, inset + innerCut)
+              lineTo(size.width - inset, (size.height - inset - innerCut).coerceAtLeast(inset + innerCut))
+              lineTo((size.width - inset - innerCut).coerceAtLeast(inset + innerCut), size.height - inset)
+              lineTo(inset + innerCut, size.height - inset)
+              lineTo(inset, (size.height - inset - innerCut).coerceAtLeast(inset + innerCut))
+              lineTo(inset, inset + innerCut)
+              close()
+            }
+            drawPath(
+              path = innerPath,
+              color = Color.Black.copy(alpha = 0.52f),
+              style = Stroke(width = 1.dp.toPx(), join = StrokeJoin.Miter),
+            )
+            // Brass corner chevron filigree + stud rivets inside the chamfered corners
+            val rune = style.accentPrimary.copy(alpha = if (recessed) 0.45f else 0.85f)
+            val strokeW = 1.4.dp.toPx()
+            val bracketReach = 8.dp.toPx()
+            // Top-left & top-right chamfer highlights
+            drawLine(rune, Offset(inset + innerCut, inset), Offset(inset + innerCut + bracketReach, inset), strokeW)
+            drawLine(rune, Offset(inset, inset + innerCut), Offset(inset, inset + innerCut + bracketReach), strokeW)
+            drawLine(rune, Offset(size.width - inset - innerCut, inset), Offset(size.width - inset - innerCut - bracketReach, inset), strokeW)
+            drawLine(rune, Offset(size.width - inset, inset + innerCut), Offset(size.width - inset, inset + innerCut + bracketReach), strokeW)
+            // Bottom-left & bottom-right chamfer highlights
+            drawLine(rune, Offset(inset + innerCut, size.height - inset), Offset(inset + innerCut + bracketReach, size.height - inset), strokeW)
+            drawLine(rune, Offset(inset, size.height - inset - innerCut), Offset(inset, size.height - inset - innerCut - bracketReach), strokeW)
+            drawLine(rune, Offset(size.width - inset - innerCut, size.height - inset), Offset(size.width - inset - innerCut - bracketReach, size.height - inset), strokeW)
+            drawLine(rune, Offset(size.width - inset, size.height - inset - innerCut), Offset(size.width - inset, size.height - inset - innerCut - bracketReach), strokeW)
+
+            if (!recessed) {
+              // Top-center small forged diamond crest stud along upper stone rim
+              val cx = size.width * 0.5f
+              val dr = 3.2.dp.toPx()
+              val topDiamond = Path().apply {
+                moveTo(cx, 1.dp.toPx())
+                lineTo(cx + dr, 1.dp.toPx() + dr)
+                lineTo(cx, 1.dp.toPx() + dr * 2f)
+                lineTo(cx - dr, 1.dp.toPx() + dr)
+                close()
+              }
+              drawPath(topDiamond, color = style.accentPrimaryLight)
+              drawPath(topDiamond, color = Color(0xFF1A1205), style = Stroke(0.9.dp.toPx()))
+              // Flanking micro rivets
+              val studR = 1.4.dp.toPx()
+              drawCircle(rune, studR, Offset(inset + innerCut * 0.55f, inset + innerCut * 0.55f))
+              drawCircle(rune, studR, Offset(size.width - inset - innerCut * 0.55f, inset + innerCut * 0.55f))
+              drawCircle(rune, studR, Offset(inset + innerCut * 0.55f, size.height - inset - innerCut * 0.55f))
+              drawCircle(rune, studR, Offset(size.width - inset - innerCut * 0.55f, size.height - inset - innerCut * 0.55f))
+            }
+          }
         }
       }
       .then(
@@ -734,7 +1043,22 @@ fun ThemedLcdWell(
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
-  val shape = if (isM3) CircleShape else RoundedCornerShape(style.chipRadius)
+  val isWizard = style.language == DesignLanguage.WIZARD_CHESS
+  val shape = when {
+    isM3 -> CircleShape
+    isWizard -> wizardCrestBannerShape(maxPointDepthDp = 8.dp)
+    else -> RoundedCornerShape(style.chipRadius)
+  }
+  val effectivePadding = if (isWizard) {
+    PaddingValues(
+      start = contentPadding.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) + 5.dp,
+      end = contentPadding.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) + 5.dp,
+      top = contentPadding.calculateTopPadding(),
+      bottom = contentPadding.calculateBottomPadding(),
+    )
+  } else {
+    contentPadding
+  }
   Box(
     modifier = modifier
       .clip(shape)
@@ -814,9 +1138,22 @@ fun ThemedLcdWell(
               style = Stroke(width = 1.dp.toPx()),
             )
           }
+          DesignLanguage.WIZARD_CHESS -> {
+            drawRecessedCavityLighting(isDark = true)
+            val pt = wizardCrestPointPx(maxPointDp = 8.dp)
+            val plaquePath = buildWizardCrestPath(size, pt)
+            drawPath(
+              path = plaquePath,
+              color = style.accentPrimary.copy(alpha = 0.72f),
+              style = Stroke(width = 1.2.dp.toPx(), join = StrokeJoin.Miter),
+            )
+            val r = 1.3.dp.toPx()
+            drawCircle(style.accentPrimaryLight.copy(alpha = 0.85f), r, Offset((pt * 0.55f).coerceAtLeast(3f), size.height * 0.5f))
+            drawCircle(style.accentPrimaryLight.copy(alpha = 0.85f), r, Offset((size.width - pt * 0.55f).coerceAtMost(size.width - 3f), size.height * 0.5f))
+          }
         }
       }
-      .padding(contentPadding),
+      .padding(effectivePadding),
     contentAlignment = Alignment.Center,
     content = content,
   )
@@ -898,7 +1235,12 @@ fun ThemedPrimaryButton(
     style.accentPrimaryLight
   }
 
-  val shape = if (isM3) RoundedCornerShape(m3CornerRadius) else RoundedCornerShape(style.controlRadius)
+  val isWizard = style.language == DesignLanguage.WIZARD_CHESS
+  val shape = when {
+    isM3 -> RoundedCornerShape(m3CornerRadius)
+    isWizard -> wizardCrestBannerShape(maxPointDepthDp = 15.dp)
+    else -> RoundedCornerShape(style.controlRadius)
+  }
   val alpha = if (enabled) 1f else 0.45f
 
   val wellPadding = when {
@@ -1113,6 +1455,67 @@ fun ThemedPrimaryButton(
                 strokeWidth = 1.4.dp.toPx(),
               )
             }
+
+            DesignLanguage.WIZARD_CHESS -> {
+              val pt = wizardCrestPointPx(maxPointDp = 15.dp)
+              val crestPath = buildWizardCrestPath(size, pt)
+              drawPath(
+                path = crestPath,
+                brush = Brush.verticalGradient(
+                  colors = listOf(
+                    lightTopColor.copy(alpha = 0.96f * alpha),
+                    baseColor.copy(alpha = alpha),
+                    darkEdgeColor.copy(alpha = 0.98f * alpha),
+                  ),
+                ),
+              )
+              // Hammered brass upper edge catchlight following the crest chamfer
+              val catchPath = Path().apply {
+                moveTo(2.dp.toPx(), size.height * 0.5f)
+                lineTo(pt, 1.4.dp.toPx())
+                lineTo((size.width - pt).coerceAtLeast(pt), 1.4.dp.toPx())
+                lineTo(size.width - 2.dp.toPx(), size.height * 0.5f)
+              }
+              drawPath(
+                path = catchPath,
+                color = Color(0xFFFFF4CC).copy(alpha = 0.78f * alpha),
+                style = Stroke(width = 1.4.dp.toPx(), join = StrokeJoin.Miter),
+              )
+              // Deep forged clasp lip along lower crest edges
+              val lipPath = Path().apply {
+                moveTo(1.dp.toPx(), size.height * 0.5f)
+                lineTo(pt, size.height - 1.5.dp.toPx())
+                lineTo((size.width - pt).coerceAtLeast(pt), size.height - 1.5.dp.toPx())
+                lineTo(size.width - 1.dp.toPx(), size.height * 0.5f)
+              }
+              drawPath(
+                path = lipPath,
+                color = Color(0xFF3A2406).copy(alpha = 0.88f * alpha),
+                style = Stroke(width = if (isPressed && enabled) 1.2.dp.toPx() else 2.8.dp.toPx(), join = StrokeJoin.Miter),
+              )
+              // Crisp engraved outer rim around the crest silhouette
+              drawPath(
+                path = crestPath,
+                color = Color(0xFFFFE79E).copy(alpha = 0.72f * alpha),
+                style = Stroke(width = 1.4.dp.toPx(), join = StrokeJoin.Miter),
+              )
+              // Forged diamond clasp studs nestled inside left & right chevron wings
+              val studXLeft = (pt * 0.68f).coerceAtLeast(6.dp.toPx())
+              val studXRight = (size.width - pt * 0.68f).coerceAtMost(size.width - 6.dp.toPx())
+              val midY = size.height * 0.5f
+              val dr = 2.6.dp.toPx()
+              listOf(studXLeft, studXRight).forEach { sx ->
+                val stud = Path().apply {
+                  moveTo(sx, midY - dr)
+                  lineTo(sx + dr, midY)
+                  lineTo(sx, midY + dr)
+                  lineTo(sx - dr, midY)
+                  close()
+                }
+                drawPath(stud, color = Color(0xFF281904).copy(alpha = 0.9f * alpha))
+                drawPath(stud, color = Color(0xFFFFF1BE).copy(alpha = 0.85f * alpha), style = Stroke(0.9.dp.toPx()))
+              }
+            }
           }
         }
         .then(
@@ -1137,7 +1540,7 @@ fun ThemedPrimaryButton(
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(horizontal = 16.dp),
+        modifier = Modifier.padding(horizontal = if (isWizard) 24.dp else 16.dp),
         content = content,
       )
     }
@@ -1169,7 +1572,12 @@ fun ThemedChoiceTile(
     label = "m3ChoiceCorner",
   )
 
-  val shape = if (isM3) RoundedCornerShape(m3Radius) else RoundedCornerShape(style.chipRadius)
+  val isWizard = style.language == DesignLanguage.WIZARD_CHESS
+  val shape = when {
+    isM3 -> RoundedCornerShape(m3Radius)
+    isWizard -> CutCornerShape(7.dp)
+    else -> RoundedCornerShape(style.chipRadius)
+  }
   val activeAccent = selectedBorderColor ?: style.accentPrimary
 
   val latchOffset by animateDpAsState(
@@ -1373,6 +1781,47 @@ fun ThemedChoiceTile(
               )
             }
           }
+
+          DesignLanguage.WIZARD_CHESS -> {
+            // Carved stone inner bevel groove & chamfered corner accent
+            val cut = 7.dp.toPx()
+            val inset = 2.5.dp.toPx()
+            if (selected) {
+              drawRect(
+                brush = Brush.radialGradient(
+                  colors = listOf(activeAccent.copy(alpha = 0.30f), Color.Transparent),
+                  center = Offset(size.width * 0.5f, size.height * 0.5f),
+                  radius = (size.width * 0.72f).coerceAtLeast(1f),
+                ),
+              )
+              // Bottom gilded trim + diamond sigil gem in top-right corner
+              drawRect(
+                color = activeAccent,
+                topLeft = Offset(cut, (size.height - 2.5.dp.toPx()).coerceAtLeast(0f)),
+                size = Size((size.width - cut * 2f).coerceAtLeast(1f), 2.5.dp.toPx()),
+              )
+              val gemCenter = Offset((size.width - 7.5.dp.toPx()).coerceAtLeast(4f), 7.5.dp.toPx())
+              val gr = 2.4.dp.toPx()
+              val gem = Path().apply {
+                moveTo(gemCenter.x, gemCenter.y - gr)
+                lineTo(gemCenter.x + gr, gemCenter.y)
+                lineTo(gemCenter.x, gemCenter.y + gr)
+                lineTo(gemCenter.x - gr, gemCenter.y)
+                close()
+              }
+              drawPath(gem, color = activeAccent)
+            } else {
+              drawLine(
+                color = style.accentPrimary.copy(alpha = 0.22f),
+                start = Offset(cut, inset),
+                end = Offset((size.width - cut).coerceAtLeast(cut), inset),
+                strokeWidth = 0.9.dp.toPx(),
+              )
+              val stud = 1.3.dp.toPx()
+              drawCircle(style.outline.copy(alpha = 0.6f), stud, Offset(cut * 0.65f, cut * 0.65f))
+              drawCircle(style.outline.copy(alpha = 0.6f), stud, Offset(size.width - cut * 0.65f, cut * 0.65f))
+            }
+          }
         }
       }
       .border(
@@ -1541,6 +1990,66 @@ fun ThemedStrengthSlider(
         size = Size(handleW, handleH),
         cornerRadius = CornerRadius(handleW / 2f, handleW / 2f),
       )
+      return@Canvas
+    }
+
+    if (style.language == DesignLanguage.WIZARD_CHESS) {
+      val grooveH = 6.dp.toPx()
+      drawRoundRect(
+        color = Color(0xFF0A0708),
+        topLeft = Offset(pad, midY - grooveH / 2f),
+        size = Size(trackW, grooveH),
+        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+      )
+      drawRoundRect(
+        color = style.outline.copy(alpha = 0.55f),
+        topLeft = Offset(pad, midY - grooveH / 2f),
+        size = Size(trackW, grooveH),
+        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+        style = Stroke(width = 1.dp.toPx()),
+      )
+      drawRoundRect(
+        brush = Brush.horizontalGradient(
+          colors = listOf(style.accentPrimaryDark, style.accentPrimary, style.accentPrimaryLight),
+          startX = pad,
+          endX = thumbX.coerceAtLeast(pad + 1f),
+        ),
+        topLeft = Offset(pad, midY - grooveH / 2f),
+        size = Size((thumbX - pad).coerceAtLeast(0f), grooveH),
+        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+      )
+      for (i in majorIndices) {
+        val tx = pad + (i.toFloat() / maxIndex.coerceAtLeast(1)) * trackW
+        val tickColor = if (i <= clampedIndex) style.accentPrimaryLight else style.textMuted.copy(alpha = 0.50f)
+        val r = 2.4.dp.toPx()
+        val diamond = Path().apply {
+          moveTo(tx, midY + 9.dp.toPx() - r)
+          lineTo(tx + r, midY + 9.dp.toPx())
+          lineTo(tx, midY + 9.dp.toPx() + r)
+          lineTo(tx - r, midY + 9.dp.toPx())
+          close()
+        }
+        drawPath(diamond, color = tickColor)
+      }
+      // Engraved brass diamond pommel handle
+      val r = 11.5.dp.toPx()
+      val pommel = Path().apply {
+        moveTo(thumbX, midY - r)
+        lineTo(thumbX + r, midY)
+        lineTo(thumbX, midY + r)
+        lineTo(thumbX - r, midY)
+        close()
+      }
+      drawPath(
+        pommel,
+        brush = Brush.linearGradient(
+          colors = listOf(style.accentPrimaryLight, style.accentPrimary, style.accentPrimaryDark),
+          start = Offset(thumbX - r, midY - r),
+          end = Offset(thumbX + r, midY + r),
+        ),
+      )
+      drawPath(pommel, color = Color(0xFF171104), style = Stroke(width = 1.6.dp.toPx()))
+      drawCircle(color = Color(0xFFFFF4C8), radius = 2.6.dp.toPx(), center = Offset(thumbX, midY))
       return@Canvas
     }
 
@@ -1786,15 +2295,22 @@ fun ThemedStatusDot(
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val isGlass = style.language == DesignLanguage.HARDWARE_GLASS && style.royalPrototype == RoyalPrototype.GLASS
+  val isWizard = style.language == DesignLanguage.WIZARD_CHESS
+  val dotShape = when {
+    isWizard -> wizardDiamondShape()
+    style.language == DesignLanguage.MID_2000S_UTILITARIAN -> RoundedCornerShape(1.dp)
+    else -> CircleShape
+  }
   Box(
     modifier = modifier
-      .size(if ((isGlass || isM3) && active) 10.dp else 8.dp)
-      .clip(if (style.language == DesignLanguage.MID_2000S_UTILITARIAN) RoundedCornerShape(1.dp) else CircleShape)
+      .size(if ((isGlass || isM3 || isWizard) && active) 10.dp else 8.dp)
+      .clip(dotShape)
       .background(if (active) style.accentPrimary else style.outline.copy(alpha = 0.55f))
       .then(
         when {
           isM3 && active -> Modifier.border(2.dp, style.lcdBg, CircleShape)
           isGlass && active -> Modifier.border(1.2.dp, Color.White.copy(alpha = 0.72f), CircleShape)
+          isWizard && active -> Modifier.border(1.dp, style.accentPrimaryLight, dotShape)
           else -> Modifier
         },
       ),
@@ -1809,7 +2325,7 @@ fun ThemedTagPill(
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
-  val shape = if (isM3) CircleShape else RoundedCornerShape(style.chipRadius)
+  val shape = themedChipShape(style, isM3)
   Box(
     modifier = modifier
       .clip(shape)

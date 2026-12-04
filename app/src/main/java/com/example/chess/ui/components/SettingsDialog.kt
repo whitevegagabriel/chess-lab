@@ -87,7 +87,7 @@ fun SettingsDialog(
   AlertDialog(
     onDismissRequest = onDismiss,
     containerColor = style.dialogSurface,
-    shape = RoundedCornerShape(style.panelRadius),
+    shape = themedPanelShape(style),
     title = {
       Text(
         text = "Settings",
@@ -102,7 +102,7 @@ fun SettingsDialog(
           .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
-        val pickerRowShape = if (isM3) RoundedCornerShape(16.dp) else RoundedCornerShape(style.controlRadius)
+        val pickerRowShape = if (isM3) RoundedCornerShape(16.dp) else themedControlShape(style, isM3 = false)
 
         // Design System selector
         Row(
@@ -300,7 +300,7 @@ fun SettingsDialog(
           }
         }
 
-        HorizontalDivider(thickness = 1.dp, color = style.hairline)
+        ThemedDivider()
 
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -345,7 +345,7 @@ fun SettingsDialog(
           )
         }
 
-        HorizontalDivider(thickness = 1.dp, color = style.hairline)
+        ThemedDivider()
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
@@ -393,7 +393,7 @@ fun SettingsDialog(
         }
 
         if (TestDataHooks.isAvailable) {
-          HorizontalDivider(thickness = 1.dp, color = style.hairline)
+          ThemedDivider()
 
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -417,7 +417,7 @@ fun SettingsDialog(
               style = MaterialTheme.typography.labelMedium,
               color = style.textSecondary,
             )
-            val buttonShape = if (isM3) CircleShape else RoundedCornerShape(style.controlRadius)
+            val buttonShape = themedControlShape(style, isM3)
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -487,7 +487,7 @@ fun SettingsDialog(
     AlertDialog(
       onDismissRequest = { showLanguagePicker = false },
       containerColor = style.dialogSurface,
-      shape = RoundedCornerShape(style.panelRadius),
+      shape = themedPanelShape(style),
       title = {
         Text("Design System", style = MaterialTheme.typography.titleLarge, color = style.textPrimary)
       },
@@ -500,15 +500,20 @@ fun SettingsDialog(
         ) {
           DesignLanguage.entries.forEach { lang ->
             val selected = lang == designLanguage
+            val optionShape = if (lang == DesignLanguage.WIZARD_CHESS) {
+              androidx.compose.foundation.shape.CutCornerShape(10.dp)
+            } else {
+              RoundedCornerShape(16.dp)
+            }
             Row(
               modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(optionShape)
                 .background(if (selected) style.lcdBg else style.surfaceRecessed)
                 .border(
                   width = if (selected) 1.5.dp else 1.dp,
                   color = if (selected) style.accentPrimary else style.outline,
-                  shape = RoundedCornerShape(16.dp),
+                  shape = optionShape,
                 )
                 .clickable {
                   onSelectDesignLanguage(lang)

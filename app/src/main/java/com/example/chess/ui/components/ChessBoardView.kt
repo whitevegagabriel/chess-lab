@@ -2,6 +2,11 @@ package com.example.chess.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -18,10 +23,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,7 +42,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextMeasurer
@@ -47,6 +58,8 @@ import androidx.compose.ui.unit.sp
 import com.example.chess.model.DesignLanguage
 import com.example.chess.model.RoyalPrototype
 import com.example.ui.theme.KnightLabTheme
+import com.example.ui.theme.WizardPieceTokens
+import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -73,11 +86,13 @@ fun ChessBoardView(
   checkSquare: Int?,
   arrows: List<BoardArrow> = emptyList(),
   interactive: Boolean = true,
+  isCheckmate: Boolean = false,
   onSquareTap: (Int) -> Unit = {},
   onDragMove: (from: Int, to: Int) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier,
 ) {
   val style = KnightLabTheme.style
+  val isWizard = style.language == DesignLanguage.WIZARD_CHESS
   val textMeasurer = rememberTextMeasurer()
 
   var draggingFrom by remember { mutableStateOf<Int?>(null) }
@@ -85,35 +100,232 @@ fun ChessBoardView(
   var dragHoverSquare by remember { mutableStateOf<Int?>(null) }
 
   val tracker = remember { BoardAnimTracker() }
-  val pieceTransitions = remember(pieces, flipped) {
+  val battleScars = remember { mutableStateListOf<WizardBattleScar>() }
+  val activeShatters = remember { mutableStateListOf<ActiveWizardShatter>() }
+  val activePromotions = remember { mutableStateListOf<WizardPromotionEffect>() }
+
+  val transitionBundle = remember(pieces, flipped) {
     val oldPieces = tracker.prevPieces
     val oldFlipped = tracker.prevFlipped
-    val raw = if (oldPieces != null && oldFlipped == flipped && oldPieces != pieces) {
+    val rawTransitions = if (oldPieces != null && oldFlipped == flipped && oldPieces != pieces) {
       computePieceTransitions(oldPieces, pieces)
     } else {
       emptyMap()
     }
+    val captured = if (oldPieces != null && rawTransitions.isNotEmpty()) {
+      computeCapturedPieces(oldPieces, pieces, rawTransitions)
+    } else {
+      emptyList()
+    }
+    val promotions = if (oldPieces != null && rawTransitions.isNotEmpty()) {
+      rawTransitions.mapNotNull { (destSq, srcSq) ->
+        val oldPiece = oldPieces[srcSq]
+        val newPiece = pieces[destSq]
+        if (oldPiece != null && newPiece != null &&
+          oldPiece.type == PieceType.PAWN &&
+          newPiece.type != PieceType.PAWN &&
+          oldPiece.color == newPiece.color
+        ) {
+          destSq to newPiece
+        } else {
+          null
+        }
+      }
+    } else {
+      emptyList()
+    }
+    val isBoardReset = oldPieces != null && oldFlipped == flipped && oldPieces != pieces && rawTransitions.isEmpty()
+    if (rawTransitions.isNotEmpty()) {
+      tracker.boardStepSeq++
+    }
     val dragged = tracker.lastDraggedMove
-    val filtered = if (dragged != null && raw[dragged.second] == dragged.first) {
+    val filteredTransitions = if (dragged != null && rawTransitions[dragged.second] == dragged.first) {
       emptyMap()
     } else {
-      raw
+      rawTransitions
     }
     tracker.prevPieces = pieces
     tracker.prevFlipped = flipped
     tracker.lastDraggedMove = null
-    filtered
+    BoardTransitionBundle(
+      changeId = ++tracker.nextChangeId,
+      transitions = filteredTransitions,
+      rawTransitions = rawTransitions,
+      captures = captured,
+      promotions = promotions,
+      isBoardReset = isBoardReset,
+      stepSeq = tracker.boardStepSeq,
+    )
+  }
+
+  val hasCapture = transitionBundle.captures.isNotEmpty()
+  val hasMoveAnimation = transitionBundle.transitions.isNotEmpty() || (isWizard && hasCapture)
+
+  val coroutineScope = rememberCoroutineScope()
+
+  LaunchedEffect(isWizard) {
+    if (!isWizard) {
+      activeShatters.clear()
+      activePromotions.clear()
+      battleScars.clear()
+    }
+  }
+
+  LaunchedEffect(flipped) {
+    activeShatters.clear()
+    activePromotions.clear()
+  }
+
+  LaunchedEffect(transitionBundle.changeId, isWizard) {
+    if (!isWizard) return@LaunchedEffect
+
+    if (transitionBundle.isBoardReset) {
+      battleScars.clear()
+      activeShatters.clear()
+      activePromotions.clear()
+      return@LaunchedEffect
+    }
+
+    if (transitionBundle.captures.isNotEmpty()) {
+      val dragCap = transitionBundle.transitions.isEmpty()
+      transitionBundle.captures.forEach { capture ->
+        // Match direct capture or en-passant pawn capture to locate attacker & strike direction
+        val attackerDestSq = if (capture.square in transitionBundle.rawTransitions) {
+          capture.square
+        } else {
+          transitionBundle.rawTransitions.keys.firstOrNull { destSq ->
+            pieces[destSq]?.type == PieceType.PAWN && (destSq % 8 == capture.square % 8)
+          } ?: transitionBundle.rawTransitions.keys.firstOrNull()
+        }
+        val attackerFromSq = attackerDestSq?.let { transitionBundle.rawTransitions[it] }
+        val attackerPiece = attackerDestSq?.let { pieces[it] }
+        val attackerType = attackerPiece?.type ?: PieceType.PAWN
+        val attackerColor = attackerPiece?.color
+          ?: if (capture.piece.color == PieceColor.WHITE) PieceColor.BLACK else PieceColor.WHITE
+        val impactAngleRad = computeAttackAngleRad(
+          fromSq = attackerFromSq,
+          toSq = capture.square,
+          flipped = flipped,
+        )
+
+        val shatter = ActiveWizardShatter(
+          id = ++tracker.nextShatterId,
+          capture = capture,
+          attackerType = attackerType,
+          attackerColor = attackerColor,
+          attackerFromSq = attackerFromSq,
+          impactAngleRad = impactAngleRad,
+          isDragCapture = dragCap,
+          stepSeq = transitionBundle.stepSeq,
+          progress = Animatable(0f),
+        )
+        activeShatters.add(shatter)
+        coroutineScope.launch {
+          try {
+            shatter.progress.animateTo(
+              targetValue = 1f,
+              animationSpec = tween(
+                durationMillis = 840,
+                easing = FastOutSlowInEasing,
+              ),
+            )
+          } finally {
+            activeShatters.removeAll { it.id == shatter.id }
+            battleScars.removeAll { it.square == capture.square }
+            battleScars.add(
+              WizardBattleScar(
+                square = capture.square,
+                victimColor = capture.piece.color,
+                attackerType = attackerType,
+                impactAngleRad = impactAngleRad,
+                seed = (capture.square * 17 + shatter.id.toInt()) and 0x7FFF,
+                createdStep = shatter.stepSeq,
+              ),
+            )
+            while (battleScars.size > 12) {
+              battleScars.removeAt(0)
+            }
+          }
+        }
+      }
+    }
+
+    if (transitionBundle.promotions.isNotEmpty()) {
+      transitionBundle.promotions.forEach { (promoSq, promoPiece) ->
+        val promoEffect = WizardPromotionEffect(
+          id = ++tracker.nextShatterId,
+          square = promoSq,
+          pieceColor = promoPiece.color,
+          progress = Animatable(0f),
+        )
+        activePromotions.add(promoEffect)
+        coroutineScope.launch {
+          try {
+            promoEffect.progress.animateTo(
+              targetValue = 1f,
+              animationSpec = tween(
+                durationMillis = 760,
+                easing = FastOutSlowInEasing,
+              ),
+            )
+          } finally {
+            activePromotions.removeAll { it.id == promoEffect.id }
+          }
+        }
+      }
+    }
   }
 
   val animProgress = remember(pieces, flipped) {
-    Animatable(if (pieceTransitions.isEmpty()) 1f else 0f)
+    Animatable(if (hasMoveAnimation) 0f else 1f)
   }
-  LaunchedEffect(pieces, flipped) {
-    if (pieceTransitions.isNotEmpty()) {
+  LaunchedEffect(pieces, flipped, isWizard) {
+    if (hasMoveAnimation) {
+      val duration = when {
+        isWizard && hasCapture -> 840
+        isWizard -> 380
+        else -> 165
+      }
       animProgress.animateTo(
         targetValue = 1f,
-        animationSpec = tween(durationMillis = 165, easing = FastOutSlowInEasing),
+        animationSpec = tween(
+          durationMillis = duration,
+          easing = FastOutSlowInEasing,
+        ),
       )
+    }
+  }
+
+  val checkmateProgress = remember { Animatable(0f) }
+  LaunchedEffect(isCheckmate, checkSquare, isWizard) {
+    if (isWizard && isCheckmate && checkSquare != null) {
+      checkmateProgress.snapTo(0f)
+      checkmateProgress.animateTo(
+        targetValue = 1f,
+        animationSpec = tween(
+          durationMillis = 980,
+          easing = FastOutSlowInEasing,
+        ),
+      )
+    } else {
+      checkmateProgress.snapTo(0f)
+    }
+  }
+
+  val wizardIdlePhase = key(isWizard) {
+    if (isWizard) {
+      val transition = rememberInfiniteTransition(label = "wizard_chamber_idle")
+      transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+          animation = tween(durationMillis = 3800, easing = LinearEasing),
+          repeatMode = RepeatMode.Restart,
+        ),
+        label = "wizard_breath",
+      ).value
+    } else {
+      0f
     }
   }
 
@@ -133,6 +345,7 @@ fun ChessBoardView(
     val isBlend = style.language == DesignLanguage.HARDWARE_GLASS
     val bezelPadding = when {
       isM3 -> 6.dp
+      isWizard -> 5.dp
       isBlend && style.royalPrototype == RoyalPrototype.TACTILE -> 4.dp
       isBlend && style.royalPrototype == RoyalPrototype.GLASS -> 3.dp
       isBlend -> 2.5.dp
@@ -141,6 +354,7 @@ fun ChessBoardView(
     val frameShape = RoundedCornerShape(
       when {
         isM3 -> 20.dp
+        isWizard -> 8.dp
         isBlend && style.royalPrototype == RoyalPrototype.TACTILE -> 6.dp
         isBlend && style.royalPrototype == RoyalPrototype.GLASS -> 12.dp
         isBlend -> 8.dp
@@ -159,6 +373,35 @@ fun ChessBoardView(
               .border(1.dp, style.board.frameBorder, frameShape)
               .padding(bezelPadding)
               .clip(RoundedCornerShape(14.dp))
+
+            isWizard -> Modifier
+              .background(style.surfaceRecessed)
+              .drawBehind {
+                // Carved stone chamber bezel with gilded corner medallions & recessed moat shadow
+                drawLine(
+                  color = style.accentPrimaryLight.copy(alpha = 0.55f),
+                  start = Offset(2.dp.toPx(), 1f),
+                  end = Offset(size.width - 2.dp.toPx(), 1f),
+                  strokeWidth = 1.2.dp.toPx(),
+                )
+                drawRect(
+                  brush = Brush.verticalGradient(
+                    colors = listOf(Color.Black.copy(alpha = 0.68f), Color.Transparent),
+                    startY = 0f,
+                    endY = 7.dp.toPx(),
+                  ),
+                )
+                val bossOffset = 3.dp.toPx()
+                val bossR = 2.2.dp.toPx()
+                val goldBoss = style.accentPrimaryLight.copy(alpha = 0.85f)
+                drawCircle(goldBoss, bossR, Offset(bossOffset, bossOffset))
+                drawCircle(goldBoss, bossR, Offset(size.width - bossOffset, bossOffset))
+                drawCircle(goldBoss, bossR, Offset(bossOffset, size.height - bossOffset))
+                drawCircle(goldBoss, bossR, Offset(size.width - bossOffset, size.height - bossOffset))
+              }
+              .border(1.5.dp, style.board.frameBorder, frameShape)
+              .padding(bezelPadding)
+              .border(1.dp, style.accentPrimary.copy(alpha = 0.65f))
 
             isBlend && style.royalPrototype == RoyalPrototype.TACTILE -> Modifier
               .background(style.surfaceRecessed)
@@ -305,6 +548,41 @@ fun ChessBoardView(
 
         val boardTokens = style.board
 
+        val t = animProgress.value
+        val isAnimatingMoves = t < 1f && transitionBundle.transitions.isNotEmpty()
+        val isAnimatingShatter = isWizard && t < 1f && transitionBundle.captures.isNotEmpty()
+        val isDragCapture = isAnimatingShatter && transitionBundle.transitions.isEmpty()
+
+        // Heavy stone slam micro-tremor on capture impact (amplified for heavy Rook siege mauls)
+        var shakeOffsetX = 0f
+        var shakeOffsetY = 0f
+        if (isWizard && activeShatters.isNotEmpty()) {
+          activeShatters.forEach { shatter ->
+            val st = shatter.progress.value
+            val impactStart = if (shatter.isDragCapture) 0.14f else 0.38f
+            val impactEnd = impactStart + 0.22f
+            if (st in impactStart..impactEnd) {
+              val env = 1f - ((st - impactStart) / (impactEnd - impactStart)).coerceIn(0f, 1f)
+              val pieceScale = if (shatter.attackerType == PieceType.ROOK) 1.48f else 1f
+              val mag = 3.2.dp.toPx() * env * pieceScale
+              shakeOffsetX += sin(st * 165f) * mag
+              shakeOffsetY += cos(st * 135f) * mag * 0.7f
+            }
+          }
+        }
+        if (isWizard && isCheckmate && checkmateProgress.value in 0.05f..0.40f) {
+          val cmEnv = 1f - ((checkmateProgress.value - 0.05f) / 0.35f).coerceIn(0f, 1f)
+          val cmMag = 2.8.dp.toPx() * cmEnv
+          shakeOffsetX += sin(checkmateProgress.value * 140f) * cmMag
+          shakeOffsetY += cos(checkmateProgress.value * 115f) * cmMag * 0.7f
+        }
+
+        translate(left = shakeOffsetX, top = shakeOffsetY) {
+        val scarBySquare = if (isWizard && battleScars.isNotEmpty()) {
+          battleScars.associateBy { it.square }
+        } else {
+          emptyMap()
+        }
         // 1. Draw 64 squares + highlights
         for (rank in 0..7) {
           for (file in 0..7) {
@@ -319,6 +597,92 @@ fun ChessBoardView(
               topLeft = tl,
               size = Size(squareSize, squareSize),
             )
+
+            if (isWizard) {
+              // Subtle deterministic stone marbling veins & quarry hairline cracks
+              val seed = (rank * 11 + file * 7) % 6
+              val veinColor = if (isLight) Color(0xFF7D6C52).copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.16f)
+              val crackHighlight = Color.White.copy(alpha = if (isLight) 0.16f else 0.05f)
+              when (seed) {
+                0, 3 -> {
+                  drawLine(
+                    veinColor,
+                    Offset(tl.x + squareSize * 0.14f, tl.y + squareSize * 0.78f),
+                    Offset(tl.x + squareSize * 0.62f, tl.y + squareSize * 0.24f),
+                    strokeWidth = 1.dp.toPx(),
+                  )
+                  drawLine(
+                    crackHighlight,
+                    Offset(tl.x + squareSize * 0.15f, tl.y + squareSize * 0.79f),
+                    Offset(tl.x + squareSize * 0.63f, tl.y + squareSize * 0.25f),
+                    strokeWidth = 0.6f,
+                  )
+                }
+                1, 4 -> {
+                  drawLine(
+                    veinColor,
+                    Offset(tl.x + squareSize * 0.22f, tl.y + squareSize * 0.18f),
+                    Offset(tl.x + squareSize * 0.56f, tl.y + squareSize * 0.52f),
+                    strokeWidth = 0.9.dp.toPx(),
+                  )
+                  drawLine(
+                    veinColor,
+                    Offset(tl.x + squareSize * 0.56f, tl.y + squareSize * 0.52f),
+                    Offset(tl.x + squareSize * 0.84f, tl.y + squareSize * 0.64f),
+                    strokeWidth = 0.8.dp.toPx(),
+                  )
+                }
+                else -> {
+                  drawLine(
+                    veinColor,
+                    Offset(tl.x + squareSize * 0.30f, tl.y + squareSize * 0.85f),
+                    Offset(tl.x + squareSize * 0.76f, tl.y + squareSize * 0.42f),
+                    strokeWidth = 0.8.dp.toPx(),
+                  )
+                }
+              }
+
+              // Flagstone masonry bevel around each carved chamber tile
+              val bevelStroke = 1.dp.toPx()
+              val highlightAlpha = if (isLight) 0.28f else 0.11f
+              val shadowAlpha = if (isLight) 0.18f else 0.36f
+              drawLine(
+                color = Color.White.copy(alpha = highlightAlpha),
+                start = Offset(tl.x, tl.y + 0.5f),
+                end = Offset(tl.x + squareSize, tl.y + 0.5f),
+                strokeWidth = bevelStroke,
+              )
+              drawLine(
+                color = Color.White.copy(alpha = highlightAlpha * 0.85f),
+                start = Offset(tl.x + 0.5f, tl.y),
+                end = Offset(tl.x + 0.5f, tl.y + squareSize),
+                strokeWidth = bevelStroke,
+              )
+              drawLine(
+                color = Color.Black.copy(alpha = shadowAlpha),
+                start = Offset(tl.x, tl.y + squareSize - 0.5f),
+                end = Offset(tl.x + squareSize, tl.y + squareSize - 0.5f),
+                strokeWidth = bevelStroke,
+              )
+              drawLine(
+                color = Color.Black.copy(alpha = shadowAlpha),
+                start = Offset(tl.x + squareSize - 0.5f, tl.y),
+                end = Offset(tl.x + squareSize - 0.5f, tl.y + squareSize),
+                strokeWidth = bevelStroke,
+              )
+            }
+
+            if (isWizard) {
+              val scar = scarBySquare[sq]
+              if (scar != null) {
+                drawWizardBattleScar(
+                  topLeft = tl,
+                  squareSize = squareSize,
+                  scar = scar,
+                  currentStep = tracker.boardStepSeq,
+                )
+              }
+            }
 
             if (isLastMove && isBlend && style.royalPrototype == RoyalPrototype.GLASS) {
               drawRect(
@@ -336,7 +700,38 @@ fun ChessBoardView(
             }
 
             if (sq == selectedSquare) {
-              if (isBlend && style.royalPrototype == RoyalPrototype.GLASS) {
+              if (isWizard) {
+                val pulse = 0.72f + 0.28f * sin(wizardIdlePhase * 2.0 * PI).toFloat()
+                drawRect(
+                  brush = Brush.radialGradient(
+                    colors = listOf(
+                      style.accentPrimaryLight.copy(alpha = 0.42f * pulse),
+                      boardTokens.selectedSquare.copy(alpha = 0.55f),
+                    ),
+                    center = Offset(tl.x + squareSize / 2f, tl.y + squareSize / 2f),
+                    radius = (squareSize * 0.72f).coerceAtLeast(1f),
+                  ),
+                  topLeft = tl,
+                  size = Size(squareSize, squareSize),
+                )
+                // Gilded enchanted corner runes
+                val padPx = 2.dp.toPx()
+                val arm = squareSize * 0.24f
+                val strokeW = 2.dp.toPx()
+                val runeColor = style.accentPrimaryLight.copy(alpha = 0.75f + 0.25f * pulse)
+                val l = tl.x + padPx
+                val topY = tl.y + padPx
+                val r = tl.x + squareSize - padPx
+                val b = tl.y + squareSize - padPx
+                drawLine(runeColor, Offset(l, topY), Offset(l + arm, topY), strokeW)
+                drawLine(runeColor, Offset(l, topY), Offset(l, topY + arm), strokeW)
+                drawLine(runeColor, Offset(r, topY), Offset(r - arm, topY), strokeW)
+                drawLine(runeColor, Offset(r, topY), Offset(r, topY + arm), strokeW)
+                drawLine(runeColor, Offset(l, b), Offset(l + arm, b), strokeW)
+                drawLine(runeColor, Offset(l, b), Offset(l, b - arm), strokeW)
+                drawLine(runeColor, Offset(r, b), Offset(r - arm, b), strokeW)
+                drawLine(runeColor, Offset(r, b), Offset(r, b - arm), strokeW)
+              } else if (isBlend && style.royalPrototype == RoyalPrototype.GLASS) {
                 drawRect(
                   brush = Brush.radialGradient(
                     colors = listOf(
@@ -366,13 +761,13 @@ fun ChessBoardView(
                 val arm = squareSize * 0.22f
                 val stroke = 2.dp.toPx()
                 val l = tl.x + padPx
-                val t = tl.y + padPx
+                val topY = tl.y + padPx
                 val r = tl.x + squareSize - padPx
                 val b = tl.y + squareSize - padPx
-                drawLine(style.accentPrimary, Offset(l, t), Offset(l + arm, t), stroke)
-                drawLine(style.accentPrimary, Offset(l, t), Offset(l, t + arm), stroke)
-                drawLine(style.accentPrimary, Offset(r, t), Offset(r - arm, t), stroke)
-                drawLine(style.accentPrimary, Offset(r, t), Offset(r, t + arm), stroke)
+                drawLine(style.accentPrimary, Offset(l, topY), Offset(l + arm, topY), stroke)
+                drawLine(style.accentPrimary, Offset(l, topY), Offset(l, topY + arm), stroke)
+                drawLine(style.accentPrimary, Offset(r, topY), Offset(r - arm, topY), stroke)
+                drawLine(style.accentPrimary, Offset(r, topY), Offset(r, topY + arm), stroke)
                 drawLine(style.accentPrimary, Offset(l, b), Offset(l + arm, b), stroke)
                 drawLine(style.accentPrimary, Offset(l, b), Offset(l, b - arm), stroke)
                 drawLine(style.accentPrimary, Offset(r, b), Offset(r - arm, b), stroke)
@@ -401,6 +796,13 @@ fun ChessBoardView(
                 topLeft = tl,
                 size = Size(squareSize, squareSize),
               )
+              if (isWizard && !isCheckmate) {
+                drawWizardCheckWard(
+                  center = center,
+                  squareSize = squareSize,
+                  idlePhase = wizardIdlePhase,
+                )
+              }
             }
           }
         }
@@ -443,7 +845,7 @@ fun ChessBoardView(
           textMeasurer = textMeasurer,
           coordOnLight = boardTokens.coordOnLight,
           coordOnDark = boardTokens.coordOnDark,
-          fontFamily = style.monoFontFamily,
+          fontFamily = if (isWizard) style.displayFontFamily else style.monoFontFamily,
         )
 
         // 3. Draw legal move indicators (dots & corner capture wedges)
@@ -479,6 +881,25 @@ fun ChessBoardView(
               path = corners,
               color = boardTokens.captureCornerColor(isLight = isLight, isLastMove = isLastMove),
             )
+          } else if (isWizard) {
+            // Carved golden diamond sigil for Wizard's Chess legal moves
+            val r = squareSize * 0.165f
+            val sigil = Path().apply {
+              moveTo(center.x, center.y - r)
+              lineTo(center.x + r, center.y)
+              lineTo(center.x, center.y + r)
+              lineTo(center.x - r, center.y)
+              close()
+            }
+            drawPath(
+              path = sigil,
+              color = boardTokens.legalDotColor(isLight = isLight, isLastMove = isLastMove),
+            )
+            drawPath(
+              path = sigil,
+              color = style.accentPrimaryLight.copy(alpha = 0.72f),
+              style = Stroke(width = 1.2.dp.toPx()),
+            )
           } else if (isBlend && style.royalPrototype == RoyalPrototype.GLASS) {
             // Optical sapphire ring + crisp center dot (contrast-safe on both light and dark tiles)
             drawCircle(
@@ -502,39 +923,293 @@ fun ChessBoardView(
         }
 
         // 4. Draw stationary pieces (excluding currently animating destination squares)
-        val t = animProgress.value
-        val isAnimating = t < 1f && pieceTransitions.isNotEmpty()
+        val capturedSquaresSet = if (isAnimatingShatter) {
+          transitionBundle.captures.map { it.square }.toSet()
+        } else {
+          emptySet()
+        }
+        val captureAttackerDestSq = if (isAnimatingShatter) {
+          transitionBundle.rawTransitions.keys.firstOrNull()
+        } else {
+          null
+        }
+        val captureAttackerFromSq = captureAttackerDestSq?.let { transitionBundle.rawTransitions[it] }
+
         pieces.forEach { (sq, piece) ->
-          if (isAnimating && sq in pieceTransitions) return@forEach
+          if (isAnimatingMoves && sq in transitionBundle.transitions) return@forEach
           val tl = squareTopLeft(sq)
           val alpha = if (sq == draggingFrom) 0.24f else 1f
-          drawChessPiece(
-            type = piece.type,
-            color = piece.color,
-            topLeft = tl,
-            squareSize = squareSize,
-            alpha = alpha,
-          )
-        }
-
-        // 4b. Draw gliding animated pieces on top of stationary pieces
-        if (isAnimating) {
-          pieceTransitions.forEach { (destSq, fromSq) ->
-            val piece = pieces[destSq] ?: return@forEach
-            val fromTl = squareTopLeft(fromSq)
-            val toTl = squareTopLeft(destSq)
-            val lerpedTl = Offset(
-              x = fromTl.x + (toTl.x - fromTl.x) * t,
-              y = fromTl.y + (toTl.y - fromTl.y) * t,
-            )
+          if (isWizard) {
+            val phase = (wizardIdlePhase + sq * 0.6180339f) * 2.0 * PI
+            val breathWave = sin(phase).toFloat()
+            val breathScale = 1f + breathWave * 0.012f
+            val scaledSize = squareSize * breathScale
+            val sizeDelta = (scaledSize - squareSize) / 2f
+            val verticalBob = breathWave * squareSize * 0.012f
+            val isDragAttacker = isDragCapture && sq == captureAttackerDestSq
+            val dragSwing = if (isDragAttacker) (t / 0.40f).coerceIn(0f, 1f) else -1f
+            val dragSwingDir = if (isDragAttacker && captureAttackerFromSq != null) {
+              if (squareCenter(sq).x < squareCenter(captureAttackerFromSq).x) -1f else 1f
+            } else {
+              1f
+            }
+            val checkGlow = when {
+              isDragAttacker -> (1f - t).coerceIn(0f, 1f) * 0.85f
+              sq == checkSquare -> 0.68f + 0.28f * sin(wizardIdlePhase * 2.0 * PI).toFloat()
+              else -> 0f
+            }
+            val isMatedKing = isCheckmate && sq == checkSquare && piece.type == PieceType.KING
             drawChessPiece(
               type = piece.type,
               color = piece.color,
-              topLeft = lerpedTl,
+              topLeft = Offset(tl.x - sizeDelta, tl.y - sizeDelta - verticalBob),
+              squareSize = scaledSize,
+              alpha = alpha,
+              wizardMode = true,
+              strikeGlow = checkGlow,
+              weaponSwing = dragSwing,
+              swingDir = dragSwingDir,
+              isDefeatedKing = isMatedKing,
+            )
+          } else {
+            drawChessPiece(
+              type = piece.type,
+              color = piece.color,
+              topLeft = tl,
               squareSize = squareSize,
-              alpha = 1f,
+              alpha = alpha,
             )
           }
+        }
+
+        // 4a. Wizard Chess: Staged defender brace/parry + glowing fissures + finisher VFX + directional shatter
+        if (isWizard && activeShatters.isNotEmpty()) {
+          activeShatters.forEach { shatter ->
+            val st = shatter.progress.value
+            val braceEnd = if (shatter.isDragCapture) 0.22f else 0.44f
+            val fissureStart = if (shatter.isDragCapture) 0.08f else 0.28f
+            val finisherStart = if (shatter.isDragCapture) 0.12f else 0.36f
+            val finisherEnd = (finisherStart + 0.32f).coerceAtMost(1f)
+            val shatterStart = if (shatter.isDragCapture) 0.18f else 0.40f
+            val capture = shatter.capture
+            val capCenter = squareCenter(capture.square)
+            val capTl = squareTopLeft(capture.square)
+            val attackerFromCenter = shatter.attackerFromSq?.let { squareCenter(it) }
+
+            if (st < braceEnd) {
+              val braceEnv = (st / braceEnd).coerceIn(0f, 1f)
+              val fissureEnv = ((st - fissureStart) / (braceEnd - fissureStart)).coerceIn(0f, 1f)
+              // Defender leans slightly away from incoming strike before crumbling
+              val recoilDir = if (cos(shatter.impactAngleRad.toDouble()) >= 0.0) 1f else -1f
+              val recoilTilt = recoilDir * 10f * sin(braceEnv * PI * 0.65).toFloat()
+              val shakeX = if (fissureEnv > 0f) {
+                sin(st * 76f) * squareSize * 0.065f * (0.35f + 0.65f * fissureEnv)
+              } else {
+                0f
+              }
+              val shakeY = if (fissureEnv > 0f) cos(st * 60f) * squareSize * 0.022f * fissureEnv else 0f
+              val shrinkScale = 1f - 0.12f * fissureEnv
+              val victimSize = squareSize * shrinkScale
+              val delta = (squareSize - victimSize) / 2f
+
+              drawChessPiece(
+                type = capture.piece.type,
+                color = capture.piece.color,
+                topLeft = Offset(capTl.x + delta + shakeX, capTl.y + delta + shakeY),
+                squareSize = victimSize,
+                alpha = (1f - fissureEnv * 0.32f).coerceIn(0f, 1f),
+                wizardMode = true,
+                strikeGlow = 0.55f + 0.45f * braceEnv,
+                fractureGlow = (fissureEnv * 1.15f).coerceIn(0f, 1f),
+                bodyTiltDeg = recoilTilt,
+              )
+
+              drawWizardDefenderParry(
+                center = capCenter,
+                squareSize = squareSize,
+                impactAngleRad = shatter.impactAngleRad,
+                defenderColor = capture.piece.color,
+                braceProgress = braceEnv,
+              )
+            }
+            if (st in finisherStart..finisherEnd) {
+              val finisherP = ((st - finisherStart) / (finisherEnd - finisherStart)).coerceIn(0f, 1f)
+              drawWizardPieceFinisherVfx(
+                attackerType = shatter.attackerType,
+                attackerColor = shatter.attackerColor,
+                fromCenter = attackerFromCenter,
+                targetCenter = capCenter,
+                squareSize = squareSize,
+                impactAngleRad = shatter.impactAngleRad,
+                progress = finisherP,
+              )
+            }
+            if (st >= shatterStart) {
+              val shatterP = ((st - shatterStart) / (1f - shatterStart)).coerceIn(0f, 1f)
+              drawWizardDirectionalShatter(
+                center = capCenter,
+                squareSize = squareSize,
+                capturedColor = capture.piece.color,
+                impactAngleRad = shatter.impactAngleRad,
+                progress = shatterP,
+              )
+            }
+          }
+        }
+
+        // 4a-bis. Wizard Chess Pawn Promotion Stone-Forging Pillar
+        if (isWizard && activePromotions.isNotEmpty()) {
+          activePromotions.forEach { promo ->
+            drawWizardPromotionForge(
+              center = squareCenter(promo.square),
+              squareSize = squareSize,
+              pieceColor = promo.pieceColor,
+              progress = promo.progress.value,
+            )
+          }
+        }
+
+        // 4b. Draw gliding / leaping animated pieces on top of stationary pieces
+        if (isAnimatingMoves) {
+          transitionBundle.transitions.forEach { (destSq, fromSq) ->
+            val piece = pieces[destSq] ?: return@forEach
+            val fromTl = squareTopLeft(fromSq)
+            val toTl = squareTopLeft(destSq)
+            val isCaptureStrike = destSq in capturedSquaresSet
+            val moveT = if (isWizard && isCaptureStrike) {
+              // Staged 3-beat duel: approach briskly to 84% standoff (0..0.34), wind up briefly (0.34..0.42), lunge onto target (0.42..0.54)
+              when {
+                t < 0.34f -> {
+                  val p = t / 0.34f
+                  0.84f * (1f - (1f - p) * (1f - p))
+                }
+                t < 0.42f -> 0.84f + 0.02f * ((t - 0.34f) / 0.08f)
+                t < 0.54f -> {
+                  val lunge = (t - 0.42f) / 0.12f
+                  0.86f + 0.14f * (1f - (1f - lunge) * (1f - lunge))
+                }
+                else -> 1f
+              }
+            } else if (isWizard && hasCapture) {
+              (t / 0.54f).coerceIn(0f, 1f)
+            } else {
+              t
+            }
+            val lerpedTl = Offset(
+              x = fromTl.x + (toTl.x - fromTl.x) * moveT,
+              y = fromTl.y + (toTl.y - fromTl.y) * moveT,
+            )
+
+            if (isWizard) {
+              val liftArc = sin(PI * moveT).toFloat()
+              val maxLift = when {
+                piece.type == PieceType.KNIGHT && isCaptureStrike -> squareSize * 0.62f
+                piece.type == PieceType.KNIGHT -> squareSize * 0.48f
+                piece.type == PieceType.ROOK && isCaptureStrike -> squareSize * 0.40f
+                isCaptureStrike -> squareSize * 0.34f
+                else -> squareSize * 0.20f
+              }
+              val liftPx = maxLift * liftArc
+              val scale = 1f + (if (isCaptureStrike) 0.24f else 0.18f) * liftArc
+              val scaledSize = squareSize * scale
+              val delta = (scaledSize - squareSize) / 2f
+
+              val fromCenter = squareCenter(fromSq)
+              val lerpedCenter = Offset(
+                x = lerpedTl.x + squareSize / 2f,
+                y = lerpedTl.y + squareSize / 2f,
+              )
+
+              // Grounded stone shadow beneath lifted statue
+              val shadowWidth = squareSize * (0.64f + 0.18f * liftArc)
+              val shadowHeight = squareSize * (0.11f + 0.03f * liftArc)
+              drawOval(
+                color = WizardPieceTokens.deepShadow.copy(alpha = 0.46f * (1f - 0.35f * liftArc)),
+                topLeft = Offset(
+                  x = lerpedCenter.x - shadowWidth / 2f,
+                  y = lerpedTl.y + squareSize * 0.82f,
+                ),
+                size = Size(shadowWidth, shadowHeight),
+              )
+
+              // Magical golden stride wake behind marching/leaping statue
+              if (moveT in 0.04f..0.94f) {
+                val wakeAlpha = (1f - moveT) * (if (isCaptureStrike) 0.65f else 0.42f)
+                drawLine(
+                  brush = Brush.linearGradient(
+                    colors = listOf(
+                      Color.Transparent,
+                      WizardPieceTokens.strikeAmber.copy(alpha = wakeAlpha),
+                    ),
+                    start = fromCenter,
+                    end = lerpedCenter,
+                  ),
+                  start = fromCenter,
+                  end = lerpedCenter,
+                  strokeWidth = (squareSize * (if (isCaptureStrike) 0.22f else 0.16f)).coerceAtLeast(3f),
+                  cap = StrokeCap.Round,
+                )
+              }
+
+              // Landing stone dust shockwave on impact
+              if (moveT > 0.68f) {
+                val impactT = ((moveT - 0.68f) / 0.32f).coerceIn(0f, 1f)
+                val destCenter = squareCenter(destSq)
+                drawCircle(
+                  color = WizardPieceTokens.dustStone.copy(alpha = 0.52f * (1f - impactT)),
+                  radius = squareSize * (0.20f + 0.42f * impactT),
+                  center = destCenter,
+                  style = Stroke(width = (3.8f * (1f - impactT)).coerceAtLeast(1f)),
+                )
+              }
+
+              val isCaptureStrikeMove = isCaptureStrike || (isAnimatingShatter && destSq == captureAttackerDestSq)
+              val attackSwing = if (isCaptureStrikeMove) (t / 0.64f).coerceIn(0f, 1f) else -1f
+              val attackSwingDir = if (squareCenter(destSq).x < fromCenter.x) -1f else 1f
+              // Attacker leans back on windup then lunges forward on clash
+              val attackerTilt = if (isCaptureStrikeMove) {
+                val sw = attackSwing
+                when {
+                  sw < 0.40f -> -attackSwingDir * 9f * (sw / 0.40f)
+                  sw < 0.72f -> attackSwingDir * (-9f + 22f * ((sw - 0.40f) / 0.32f))
+                  else -> attackSwingDir * 13f * (1f - (sw - 0.72f) / 0.28f)
+                }
+              } else {
+                attackSwingDir * 5f * liftArc
+              }
+
+              drawChessPiece(
+                type = piece.type,
+                color = piece.color,
+                topLeft = Offset(lerpedTl.x - delta, lerpedTl.y - delta - liftPx),
+                squareSize = scaledSize,
+                alpha = 1f,
+                wizardMode = true,
+                strikeGlow = if (isCaptureStrikeMove) (0.45f + 0.55f * liftArc) else (liftArc * 0.35f),
+                drawGroundShadow = false,
+                weaponSwing = attackSwing,
+                swingDir = attackSwingDir,
+                bodyTiltDeg = attackerTilt,
+              )
+            } else {
+              drawChessPiece(
+                type = piece.type,
+                color = piece.color,
+                topLeft = lerpedTl,
+                squareSize = squareSize,
+                alpha = 1f,
+              )
+            }
+          }
+        }
+
+        // 4c. Checkmate Sovereign Fall crown shatter overlay
+        if (isWizard && isCheckmate && checkSquare != null && checkmateProgress.value > 0.01f) {
+          drawWizardCheckmateFinisher(
+            center = squareCenter(checkSquare),
+            squareSize = squareSize,
+            progress = checkmateProgress.value,
+          )
         }
 
         // 5. Draw analysis / refutation arrows
@@ -563,9 +1238,12 @@ fun ChessBoardView(
               ),
               squareSize = dragSize,
               alpha = 0.96f,
+              wizardMode = isWizard,
+              strikeGlow = if (isWizard) 0.45f else 0f,
             )
           }
         }
+        } // end translate(shakeOffsetX, shakeOffsetY)
       }
     }
   }
@@ -575,6 +1253,65 @@ private class BoardAnimTracker {
   var prevPieces: Map<Int, UiPiece>? = null
   var prevFlipped: Boolean? = null
   var lastDraggedMove: Pair<Int, Int>? = null
+  var nextChangeId: Long = 0L
+  var nextShatterId: Long = 0L
+  var boardStepSeq: Long = 0L
+}
+
+private data class ActiveWizardShatter(
+  val id: Long,
+  val capture: CapturedPieceEvent,
+  val attackerType: PieceType,
+  val attackerColor: PieceColor,
+  val attackerFromSq: Int?,
+  val impactAngleRad: Float,
+  val isDragCapture: Boolean,
+  val stepSeq: Long,
+  val progress: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+)
+
+internal data class CapturedPieceEvent(
+  val square: Int,
+  val piece: UiPiece,
+)
+
+internal data class BoardTransitionBundle(
+  val changeId: Long,
+  val transitions: Map<Int, Int>,
+  val rawTransitions: Map<Int, Int>,
+  val captures: List<CapturedPieceEvent>,
+  val promotions: List<Pair<Int, UiPiece>>,
+  val isBoardReset: Boolean,
+  val stepSeq: Long,
+)
+
+internal fun computeCapturedPieces(
+  oldPieces: Map<Int, UiPiece>,
+  newPieces: Map<Int, UiPiece>,
+  transitions: Map<Int, Int>,
+): List<CapturedPieceEvent> {
+  if (transitions.isEmpty()) return emptyList()
+  val captures = mutableListOf<CapturedPieceEvent>()
+  for ((destSq, srcSq) in transitions) {
+    val movedPiece = newPieces[destSq] ?: continue
+    val displaced = oldPieces[destSq]
+    if (displaced != null && displaced.color != movedPiece.color) {
+      captures += CapturedPieceEvent(square = destSq, piece = displaced)
+    } else if (
+      transitions.size == 1 &&
+      movedPiece.type == PieceType.PAWN &&
+      displaced == null &&
+      (destSq % 8 != srcSq % 8)
+    ) {
+      // En passant capture sits on srcSq's rank and destSq's file
+      val epSq = (srcSq / 8) * 8 + (destSq % 8)
+      val epPiece = oldPieces[epSq]
+      if (epPiece != null && epPiece.type == PieceType.PAWN && epPiece.color != movedPiece.color && newPieces[epSq] == null) {
+        captures += CapturedPieceEvent(square = epSq, piece = epPiece)
+      }
+    }
+  }
+  return captures
 }
 
 internal fun computePieceTransitions(

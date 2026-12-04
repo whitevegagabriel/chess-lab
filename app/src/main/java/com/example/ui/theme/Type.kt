@@ -70,6 +70,20 @@ val PlusJakartaSansFamily = FontFamily(
   Font(R.font.plus_jakarta_sans, FontWeight.Bold),
 )
 
+val CinzelFamily = FontFamily(
+  Font(R.font.cinzel, FontWeight.Normal),
+  Font(R.font.cinzel, FontWeight.Medium),
+  Font(R.font.cinzel, FontWeight.SemiBold),
+  Font(R.font.cinzel, FontWeight.Bold),
+)
+
+val EbGaramondFamily = FontFamily(
+  Font(R.font.eb_garamond, FontWeight.Normal),
+  Font(R.font.eb_garamond, FontWeight.Medium),
+  Font(R.font.eb_garamond, FontWeight.SemiBold),
+  Font(R.font.eb_garamond, FontWeight.Bold),
+)
+
 fun typographyFor(language: DesignLanguage): Typography {
   if (language == DesignLanguage.MATERIAL_EXPRESSIVE) {
     return Typography(
@@ -174,6 +188,11 @@ fun typographyFor(language: DesignLanguage): Typography {
     DesignLanguage.GLASSMORPHISM -> {
       displayFamily = OutfitFamily
       bodyFamily = PlusJakartaSansFamily
+      monoFamily = JetBrainsMonoFamily
+    }
+    DesignLanguage.WIZARD_CHESS -> {
+      displayFamily = CinzelFamily
+      bodyFamily = EbGaramondFamily
       monoFamily = JetBrainsMonoFamily
     }
     DesignLanguage.MATERIAL_EXPRESSIVE -> {

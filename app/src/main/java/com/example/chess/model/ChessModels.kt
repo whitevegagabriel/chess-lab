@@ -264,6 +264,11 @@ enum class DesignLanguage(
     shortTitle = "Glass",
     subtitle = "Frosted layers, aurora backdrop & luminous rims",
   ),
+  WIZARD_CHESS(
+    title = "Wizard Chess",
+    shortTitle = "Wizard",
+    subtitle = "Torchlit stone arena, carved statues & animated clashes",
+  ),
 }
 
 @Serializable

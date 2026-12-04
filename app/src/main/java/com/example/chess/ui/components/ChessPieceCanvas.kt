@@ -5,16 +5,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import com.example.chess.model.DesignLanguage
 import com.example.ui.theme.ChessPieceTokens
+import com.example.ui.theme.KnightLabTheme
 
 enum class PieceType {
   PAWN,
@@ -40,6 +40,7 @@ fun ChessPieceIcon(
   piece: UiPiece,
   modifier: Modifier = Modifier,
   alpha: Float = 1f,
+  wizardMode: Boolean = KnightLabTheme.style.language == DesignLanguage.WIZARD_CHESS,
 ) {
   Canvas(modifier = modifier) {
     drawChessPiece(
@@ -48,6 +49,7 @@ fun ChessPieceIcon(
       topLeft = Offset.Zero,
       squareSize = size.minDimension,
       alpha = alpha,
+      wizardMode = wizardMode,
     )
   }
 }
@@ -58,7 +60,33 @@ fun DrawScope.drawChessPiece(
   topLeft: Offset,
   squareSize: Float,
   alpha: Float = 1f,
+  wizardMode: Boolean = false,
+  strikeGlow: Float = 0f,
+  drawGroundShadow: Boolean = true,
+  fractureGlow: Float = 0f,
+  weaponSwing: Float = -1f,
+  swingDir: Float = 1f,
+  bodyTiltDeg: Float = 0f,
+  isDefeatedKing: Boolean = false,
 ) {
+  if (wizardMode) {
+    drawWizardStonePiece(
+      type = type,
+      color = color,
+      topLeft = topLeft,
+      squareSize = squareSize,
+      alpha = alpha,
+      strikeGlow = strikeGlow,
+      drawGroundShadow = drawGroundShadow,
+      fractureGlow = fractureGlow,
+      weaponSwing = weaponSwing,
+      swingDir = swingDir,
+      bodyTiltDeg = bodyTiltDeg,
+      isDefeatedKing = isDefeatedKing,
+    )
+    return
+  }
+
   val fillColor = if (color == PieceColor.WHITE) ChessPieceTokens.whiteFill else ChessPieceTokens.blackFill
   val strokeColor = if (color == PieceColor.WHITE) ChessPieceTokens.whiteStroke else ChessPieceTokens.blackStroke
   val detailColor = if (color == PieceColor.WHITE) ChessPieceTokens.whiteDetail else ChessPieceTokens.blackDetail
@@ -73,16 +101,29 @@ fun DrawScope.drawChessPiece(
   val outlineStroke = Stroke(width = outlineWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
   val detailStroke = Stroke(width = detailWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
-  // Subtle ground shadow
-  drawOval(
-    color = shadowColor.copy(alpha = shadowColor.alpha * alpha),
-    topLeft = Offset(x(21f), y(83f)),
-    size = Size(58f * s, 9f * s),
-  )
+  if (drawGroundShadow) {
+    drawOval(
+      color = shadowColor.copy(alpha = shadowColor.alpha * alpha),
+      topLeft = Offset(x(21f), y(83f)),
+      size = Size(58f * s, 9f * s),
+    )
+  }
 
   val fill = fillColor.copy(alpha = alpha)
   val stroke = strokeColor.copy(alpha = alpha)
   val detail = detailColor.copy(alpha = alpha)
+
+  val isBlack = color == PieceColor.BLACK
+  val rimColor = if (isBlack) ChessPieceTokens.blackRim.copy(alpha = 0.88f * alpha) else null
+  val rimStroke = if (rimColor != null) {
+    Stroke(
+      width = outlineWidth + (2.4f * s).coerceIn(1.1f, 3.0f),
+      cap = StrokeCap.Round,
+      join = StrokeJoin.Round,
+    )
+  } else {
+    null
+  }
 
   when (type) {
     PieceType.PAWN -> {
@@ -99,14 +140,16 @@ fun DrawScope.drawChessPiece(
         lineTo(x(24f), y(78f))
         close()
       }
+      if (rimColor != null && rimStroke != null) {
+        drawPath(body, color = rimColor, style = rimStroke)
+        drawCircle(color = rimColor, radius = 12.5f * s, center = Offset(x(50f), y(27f)), style = rimStroke)
+      }
       drawPath(body, color = fill, style = Fill)
       drawPath(body, color = stroke, style = outlineStroke)
 
-      // Head
       drawCircle(color = fill, radius = 12.5f * s, center = Offset(x(50f), y(27f)))
       drawCircle(color = stroke, radius = 12.5f * s, center = Offset(x(50f), y(27f)), style = outlineStroke)
 
-      // Collar + Base line
       drawLine(detail, Offset(x(33f), y(73f)), Offset(x(67f), y(73f)), strokeWidth = detailWidth)
       drawLine(detail, Offset(x(26f), y(79f)), Offset(x(74f), y(79f)), strokeWidth = detailWidth)
     }
@@ -135,6 +178,9 @@ fun DrawScope.drawChessPiece(
         lineTo(x(22f), y(77f))
         close()
       }
+      if (rimColor != null && rimStroke != null) {
+        drawPath(path, color = rimColor, style = rimStroke)
+      }
       drawPath(path, color = fill, style = Fill)
       drawPath(path, color = stroke, style = outlineStroke)
       drawLine(detail, Offset(x(33f), y(37f)), Offset(x(67f), y(37f)), strokeWidth = detailWidth)
@@ -161,14 +207,15 @@ fun DrawScope.drawChessPiece(
         lineTo(x(22f), y(78f))
         close()
       }
+      if (rimColor != null && rimStroke != null) {
+        drawPath(path, color = rimColor, style = rimStroke)
+      }
       drawPath(path, color = fill, style = Fill)
       drawPath(path, color = stroke, style = outlineStroke)
 
-      // Eye & nostril
       drawCircle(color = detail, radius = 2.4f * s, center = Offset(x(36f), y(31f)))
       drawCircle(color = detail, radius = 1.6f * s, center = Offset(x(24f), y(44f)))
 
-      // Mane ridge
       val mane = Path().apply {
         moveTo(x(51f), y(25f))
         cubicTo(x(64f), y(33f), x(67f), y(52f), x(64f), y(68f))
@@ -191,14 +238,16 @@ fun DrawScope.drawChessPiece(
         lineTo(x(22f), y(78f))
         close()
       }
+      if (rimColor != null && rimStroke != null) {
+        drawPath(body, color = rimColor, style = rimStroke)
+        drawCircle(color = rimColor, radius = 5f * s, center = Offset(x(50f), y(15f)), style = rimStroke)
+      }
       drawPath(body, color = fill, style = Fill)
       drawPath(body, color = stroke, style = outlineStroke)
 
-      // Top finial ball
       drawCircle(color = fill, radius = 5f * s, center = Offset(x(50f), y(15f)))
       drawCircle(color = stroke, radius = 5f * s, center = Offset(x(50f), y(15f)), style = outlineStroke)
 
-      // Mitre cross & slash
       drawLine(detail, Offset(x(46f), y(37f)), Offset(x(54f), y(37f)), strokeWidth = detailWidth)
       drawLine(detail, Offset(x(50f), y(32f)), Offset(x(50f), y(44f)), strokeWidth = detailWidth)
       drawLine(detail, Offset(x(40f), y(57f)), Offset(x(60f), y(57f)), strokeWidth = detailWidth)
@@ -225,9 +274,6 @@ fun DrawScope.drawChessPiece(
         lineTo(x(23f), y(77f))
         close()
       }
-      drawPath(crown, color = fill, style = Fill)
-      drawPath(crown, color = stroke, style = outlineStroke)
-
       val tips = listOf(
         Offset(x(18f), y(29f)),
         Offset(x(33f), y(20f)),
@@ -235,6 +281,15 @@ fun DrawScope.drawChessPiece(
         Offset(x(67f), y(20f)),
         Offset(x(82f), y(29f)),
       )
+      if (rimColor != null && rimStroke != null) {
+        drawPath(crown, color = rimColor, style = rimStroke)
+        tips.forEach { tip ->
+          drawCircle(color = rimColor, radius = 3.8f * s, center = tip, style = rimStroke)
+        }
+      }
+      drawPath(crown, color = fill, style = Fill)
+      drawPath(crown, color = stroke, style = outlineStroke)
+
       tips.forEach { tip ->
         drawCircle(color = fill, radius = 3.8f * s, center = tip)
         drawCircle(color = stroke, radius = 3.8f * s, center = tip, style = outlineStroke)
@@ -244,7 +299,35 @@ fun DrawScope.drawChessPiece(
     }
 
     PieceType.KING -> {
-      // Cross finial
+      val body = Path().apply {
+        moveTo(x(23f), y(86f))
+        lineTo(x(77f), y(86f))
+        lineTo(x(77f), y(77f))
+        lineTo(x(69f), y(69f))
+        cubicTo(x(79f), y(56f), x(86f), y(38f), x(71f), y(31f))
+        cubicTo(x(61f), y(27f), x(53f), y(33f), x(50f), y(40f))
+        cubicTo(x(47f), y(33f), x(39f), y(27f), x(29f), y(31f))
+        cubicTo(x(14f), y(38f), x(21f), y(56f), x(31f), y(69f))
+        lineTo(x(23f), y(77f))
+        close()
+      }
+      if (rimColor != null && rimStroke != null) {
+        drawLine(
+          rimColor,
+          Offset(x(50f), y(10f)),
+          Offset(x(50f), y(28f)),
+          strokeWidth = outlineWidth * 1.15f + (2.4f * s).coerceIn(1.1f, 3.0f),
+          cap = StrokeCap.Round,
+        )
+        drawLine(
+          rimColor,
+          Offset(x(41f), y(17.5f)),
+          Offset(x(59f), y(17.5f)),
+          strokeWidth = outlineWidth * 1.15f + (2.4f * s).coerceIn(1.1f, 3.0f),
+          cap = StrokeCap.Round,
+        )
+        drawPath(body, color = rimColor, style = rimStroke)
+      }
       drawRoundRect(
         color = fill,
         topLeft = Offset(x(46.5f), y(10f)),
@@ -260,22 +343,9 @@ fun DrawScope.drawChessPiece(
       drawLine(stroke, Offset(x(50f), y(10f)), Offset(x(50f), y(28f)), strokeWidth = outlineWidth * 1.15f, cap = StrokeCap.Round)
       drawLine(stroke, Offset(x(41f), y(17.5f)), Offset(x(59f), y(17.5f)), strokeWidth = outlineWidth * 1.15f, cap = StrokeCap.Round)
 
-      val body = Path().apply {
-        moveTo(x(23f), y(86f))
-        lineTo(x(77f), y(86f))
-        lineTo(x(77f), y(77f))
-        lineTo(x(69f), y(69f))
-        cubicTo(x(79f), y(56f), x(86f), y(38f), x(71f), y(31f))
-        cubicTo(x(61f), y(27f), x(53f), y(33f), x(50f), y(40f))
-        cubicTo(x(47f), y(33f), x(39f), y(27f), x(29f), y(31f))
-        cubicTo(x(14f), y(38f), x(21f), y(56f), x(31f), y(69f))
-        lineTo(x(23f), y(77f))
-        close()
-      }
       drawPath(body, color = fill, style = Fill)
       drawPath(body, color = stroke, style = outlineStroke)
 
-      // Center crown crest & base bands
       drawArc(
         color = detail,
         startAngle = 200f,
@@ -291,3 +361,4 @@ fun DrawScope.drawChessPiece(
     }
   }
 }
+
