@@ -1,7 +1,11 @@
 package com.example.chess.ui.screens
 
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -9,6 +13,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,7 +37,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -60,10 +64,24 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -86,7 +104,6 @@ import com.example.chess.ui.components.ChessPieceIcon
 import com.example.chess.ui.components.KnightLabBackdrop
 import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
-import com.example.chess.ui.components.ThemedLcdWell
 import com.example.chess.ui.components.ThemedPanel
 import com.example.chess.ui.components.ThemedPrimaryButton
 import com.example.chess.ui.components.UiPiece
@@ -95,6 +112,9 @@ import com.example.chess.ui.components.themedControlShape
 import com.example.chess.ui.components.themedPanelShape
 import com.example.ui.theme.KnightLabTheme
 import com.example.ui.theme.contrastInkOn
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.sign
 
 enum class DrillCardPhase {
   ATTEMPTING,
@@ -212,38 +232,27 @@ fun BlunderDrillScreen(
         }
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = state.scopedTitle ?: "Blunder Drill",
+            text = state.scopedTitle ?: "Replay Mistakes",
             style = MaterialTheme.typography.titleMedium,
             color = style.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
-          val subtitle = when {
-            state.isSessionComplete -> "Session complete"
-            state.queue.size == 1 -> "1 card left in stack"
-            else -> "${state.queue.size} cards left • ${state.completedCleanCount} clean"
-          }
-          Text(
-            text = subtitle,
-            style = MaterialTheme.typography.labelSmall,
-            color = style.textSecondary,
-            maxLines = 1,
-          )
-        }
-        if (currentCard != null) {
-          ThemedLcdWell(contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-            val streak = state.currentProgress?.cleanStreak ?: 0
+          if (!state.isSessionComplete) {
+            val subtitle = if (state.completedCleanCount > 0) {
+              "${state.queue.size} left • ${state.completedCleanCount} clean"
+            } else {
+              "${state.queue.size} left"
+            }
             Text(
-              text = "${streak.coerceAtMost(DrillCardProgress.MASTERY_STREAK_TARGET)}/${DrillCardProgress.MASTERY_STREAK_TARGET}",
-              style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.Bold,
-                fontFamily = style.monoFontFamily,
-                fontFeatureSettings = "tnum",
-              ),
-              color = style.lcdText,
-              modifier = Modifier.testTag("drill_card_streak"),
+              text = subtitle,
+              style = MaterialTheme.typography.labelSmall,
+              color = style.textSecondary,
+              maxLines = 1,
             )
           }
+        }
+        if (currentCard != null) {
           IconButton(
             onClick = onFlipBoard,
             modifier = Modifier.testTag("drill_flip_button"),
@@ -258,7 +267,8 @@ fun BlunderDrillScreen(
       }
 
       val progressFraction = if (state.initialQueueCount > 0) {
-        (state.completedCleanCount.toFloat() / state.initialQueueCount.toFloat()).coerceIn(0f, 1f)
+        val clearedFromSession = (state.initialQueueCount - state.queue.size).coerceAtLeast(0)
+        (clearedFromSession.toFloat() / state.initialQueueCount.toFloat()).coerceIn(0f, 1f)
       } else {
         1f
       }
@@ -291,75 +301,161 @@ fun BlunderDrillScreen(
             !state.isPlayingOutWithBot &&
             !state.isAttemptPositionTerminal
           val footerHeightReserve = if (showPlayOutCtaInFooter) 114.dp else 56.dp
-          val verticalOverhead = 32.dp
+          val stackPeekReserve = when {
+            state.queue.size > 2 -> 18.dp
+            state.queue.size > 1 -> 10.dp
+            else -> 0.dp
+          }
+          val hasExtraCardStrip = state.phase != DrillCardPhase.ATTEMPTING ||
+            state.hintTier >= 1 ||
+            state.isPlayingOutWithBot
+          val cardChromOverhead = if (hasExtraCardStrip) 168.dp else 94.dp
+          val cardHeightBudget = (availHeight - footerHeightReserve - stackPeekReserve - 24.dp)
+            .coerceAtLeast(240.dp)
           val boardSize = minOf(
-            (availWidth - 24.dp).coerceAtLeast(180.dp),
-            (availHeight - footerHeightReserve - verticalOverhead) * 0.62f,
-            430.dp,
+            (availWidth - 48.dp).coerceAtLeast(180.dp),
+            (cardHeightBudget - cardChromOverhead).coerceAtLeast(180.dp),
+            390.dp,
           ).coerceAtLeast(180.dp)
-          val cardMaxHeight = (availHeight - boardSize - footerHeightReserve - verticalOverhead)
-            .coerceAtLeast(96.dp)
+          val extraStripMaxHeight = (cardHeightBudget - boardSize - 82.dp).coerceAtLeast(72.dp)
+
+          val swipeScope = rememberCoroutineScope()
+          val hapticsEnabled = KnightLabTheme.hapticsEnabled
+          val view = LocalView.current
+          val density = LocalDensity.current
+          val offsetX = remember(currentCard.cardId) { Animatable(0f) }
+          val dealScale = remember(currentCard.cardId) { Animatable(0.95f) }
+          var cardWidthPx by remember { mutableFloatStateOf(0f) }
+          var isDismissing by remember(currentCard.cardId) { mutableStateOf(false) }
+
+          LaunchedEffect(currentCard.cardId) {
+            dealScale.animateTo(
+              targetValue = 1f,
+              animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+            )
+          }
+
+          val isAdvanceSwipe = state.isResolved || state.hasPassedCurrentCard
+          val canSwipeCard = !isDismissing &&
+            state.phase != DrillCardPhase.EVALUATING &&
+            !state.isBotThinking &&
+            state.pendingPromotion == null
+
+          val currentCanSwipe by rememberUpdatedState(canSwipeCard)
+          val currentIsAdvance by rememberUpdatedState(isAdvanceSwipe)
+          val currentOnSkip by rememberUpdatedState(onSkipCard)
+          val currentOnNext by rememberUpdatedState(onNextCard)
+
+          fun dismissCardAnimated(direction: Float, advanceAction: Boolean) {
+            if (isDismissing) return
+            isDismissing = true
+            swipeScope.launch {
+              val targetX = (if (direction == 0f) -1f else direction.sign) *
+                (if (cardWidthPx > 0f) cardWidthPx * 1.28f else 1100f)
+              offsetX.animateTo(
+                targetValue = targetX,
+                animationSpec = tween(durationMillis = 165),
+              )
+              if (advanceAction) {
+                currentOnNext()
+              } else {
+                currentOnSkip()
+              }
+            }
+          }
 
           Column(
             modifier = Modifier
               .fillMaxSize()
               .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            // Stacked situation card header
-            StackedScenarioCard(
-              card = currentCard,
-              state = state,
-              ratingScale = ratingScale,
-              onStopOpponentPlayOut = onStopOpponentPlayOut,
-              onUndoSandboxMove = onUndoSandboxMove,
-              onResetSandbox = onResetSandbox,
-              modifier = Modifier.heightIn(max = cardMaxHeight),
-            )
-
-            // Interactive board at fenBefore / attempt outcome / play-out sandbox
+            // Card Deck Container (up to 2 peeking cards behind the active swipeable card)
             Box(
               modifier = Modifier
                 .fillMaxWidth()
-                .height(boardSize),
+                .weight(1f)
+                .padding(bottom = stackPeekReserve),
               contentAlignment = Alignment.Center,
             ) {
-              val isBoardInteractive = state.phase != DrillCardPhase.EVALUATING &&
-                !state.isBotThinking &&
-                !(state.phase == DrillCardPhase.RESOLVED_FAIL && !state.isPlayingOutWithBot)
+              val dragThresholdPx = (cardWidthPx * 0.27f).coerceAtLeast(with(density) { 84.dp.toPx() })
+              val dragFraction = (abs(offsetX.value) / dragThresholdPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
 
-              ChessBoardView(
-                pieces = state.displayPieces,
-                flipped = state.flipped,
-                selectedSquare = state.selectedSquare,
-                legalTargets = state.legalTargets,
-                lastMoveFrom = state.lastMoveFrom,
-                lastMoveTo = state.lastMoveTo,
-                checkSquare = state.checkSquare,
-                arrows = state.arrows,
-                interactive = isBoardInteractive,
-                isCheckmate = state.checkSquare != null && (
-                  state.playOutStatusNote?.contains("Checkmate", ignoreCase = true) == true ||
-                    state.sandboxMoves.lastOrNull()?.san?.endsWith("#") == true
-                  ),
+              SwipeableMistakeCardDeck(
+                card = currentCard,
+                state = state,
+                ratingScale = ratingScale,
+                boardSize = boardSize,
+                extraStripMaxHeight = extraStripMaxHeight,
+                offsetX = offsetX.value,
+                dealScale = dealScale.value,
+                dragFraction = dragFraction,
+                isAdvanceSwipe = isAdvanceSwipe,
+                isDismissing = isDismissing,
+                onStopOpponentPlayOut = onStopOpponentPlayOut,
+                onUndoSandboxMove = onUndoSandboxMove,
+                onResetSandbox = onResetSandbox,
                 onSquareTap = onSquareTap,
                 onDragMove = onDragMove,
-                modifier = Modifier.fillMaxSize(),
+                onCardWidthChanged = { cardWidthPx = it },
+                cardGestureModifier = Modifier.pointerInput(currentCard.cardId) {
+                  val tracker = VelocityTracker()
+                  var crossedThreshold = false
+                  detectHorizontalDragGestures(
+                    onDragStart = {
+                      tracker.resetTracking()
+                      crossedThreshold = false
+                    },
+                    onDragCancel = {
+                      if (!isDismissing) {
+                        swipeScope.launch {
+                          offsetX.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 460f))
+                        }
+                      }
+                    },
+                    onDragEnd = {
+                      if (!currentCanSwipe) return@detectHorizontalDragGestures
+                      val vx = tracker.calculateVelocity().x
+                      val curX = offsetX.value
+                      val threshold = (cardWidthPx * 0.27f).coerceAtLeast(with(density) { 84.dp.toPx() })
+                      val shouldDismiss = abs(curX) >= threshold ||
+                        (abs(vx) > 950f && abs(curX) > with(density) { 24.dp.toPx() })
+                      if (shouldDismiss) {
+                        val dir = if (abs(vx) > 350f) vx else curX
+                        dismissCardAnimated(dir, advanceAction = currentIsAdvance)
+                      } else {
+                        swipeScope.launch {
+                          offsetX.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 460f))
+                        }
+                      }
+                    },
+                  ) { change, dragAmount ->
+                    if (!currentCanSwipe) return@detectHorizontalDragGestures
+                    change.consume()
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                    val nextX = offsetX.value + dragAmount
+                    swipeScope.launch { offsetX.snapTo(nextX) }
+                    val threshold = (cardWidthPx * 0.27f).coerceAtLeast(with(density) { 84.dp.toPx() })
+                    val nowCrossed = abs(nextX) >= threshold
+                    if (nowCrossed && !crossedThreshold && hapticsEnabled) {
+                      view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                    crossedThreshold = nowCrossed
+                  }
+                },
               )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
-
-            // Bottom action controls
+            // Bottom action controls (buttons share the animated card flick-out)
             DrillActionFooter(
               state = state,
               ratingScale = ratingScale,
               isM3 = isM3,
               onRevealHint = onRevealHint,
-              onSkipCard = onSkipCard,
+              onSkipCard = { dismissCardAnimated(-1f, advanceAction = false) },
               onRetryCard = onRetryCard,
               onStartOpponentPlayOut = onStartOpponentPlayOut,
-              onNextCard = onNextCard,
+              onNextCard = { dismissCardAnimated(1f, advanceAction = true) },
             )
           }
         }
@@ -417,23 +513,39 @@ fun BlunderDrillScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StackedScenarioCard(
+private fun SwipeableMistakeCardDeck(
   card: BlunderDrillCard,
   state: BlunderDrillUiState,
   ratingScale: RatingScale,
+  boardSize: androidx.compose.ui.unit.Dp,
+  extraStripMaxHeight: androidx.compose.ui.unit.Dp,
+  offsetX: Float,
+  dealScale: Float,
+  dragFraction: Float,
+  isAdvanceSwipe: Boolean,
+  isDismissing: Boolean,
   onStopOpponentPlayOut: () -> Unit,
   onUndoSandboxMove: () -> Unit,
   onResetSandbox: () -> Unit,
+  onSquareTap: (Int) -> Unit,
+  onDragMove: (Int, Int) -> Unit,
+  onCardWidthChanged: (Float) -> Unit,
+  cardGestureModifier: Modifier,
   modifier: Modifier = Modifier,
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val isWizard = style.language == DesignLanguage.WIZARD_CHESS
   val chipShape = themedChipShape(style, isM3)
-  val peekShape = themedPanelShape(style)
-  val botLabel = "${state.opponentBotLevel.tierTitle} (${ratingScale.formatRating(state.opponentBotLevel.baseRating)})"
+  val cardShape = themedPanelShape(style)
+  val density = LocalDensity.current
+  val botLabel = ratingScale.formatRating(state.opponentBotLevel.baseRating)
+
+  val swipeActionTint = if (isAdvanceSwipe) style.evalBest else style.accentPrimary
+  val swipeBadgeAlpha = if (dragFraction > 0.14f) ((dragFraction - 0.14f) / 0.86f).coerceIn(0f, 1f) else 0f
 
   val borderTint = when {
+    swipeBadgeAlpha > 0.35f -> swipeActionTint.copy(alpha = (0.45f + swipeBadgeAlpha * 0.45f).coerceAtMost(0.95f))
     state.isPlayingOutWithBot -> style.accentPrimary.copy(alpha = 0.75f)
     state.phase == DrillCardPhase.RESOLVED_PASS -> style.evalBest.copy(alpha = 0.75f)
     state.phase == DrillCardPhase.RESOLVED_HINT -> style.evalMistake.copy(alpha = 0.75f)
@@ -441,118 +553,180 @@ private fun StackedScenarioCard(
     else -> null
   }
 
-  Box(modifier = modifier.fillMaxWidth()) {
-    // Subtle stacked-card deck backing layer when more cards await in the stack
-    if (state.queue.size > 1) {
+  val cardCountIndex = (state.initialQueueCount - state.queue.size + 1).coerceAtLeast(1)
+  val cardCountTotal = state.initialQueueCount.coerceAtLeast(state.queue.size)
+
+  Box(
+    modifier = modifier.fillMaxWidth(),
+    contentAlignment = Alignment.Center,
+  ) {
+    // Deeper 3rd card peeking at bottom of stack
+    if (state.queue.size > 2) {
+      val backScale = 0.90f + 0.05f * dragFraction
+      val backOffsetPx = with(density) { (19.dp - 9.dp * dragFraction).toPx() }
       Box(
         modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 14.dp)
-          .padding(top = 6.dp)
-          .height(22.dp)
-          .align(Alignment.BottomCenter)
-          .clip(peekShape)
+          .matchParentSize()
+          .graphicsLayer {
+            scaleX = backScale
+            scaleY = backScale
+            translationY = backOffsetPx
+            alpha = 0.70f + 0.15f * dragFraction
+          }
+          .clip(cardShape)
           .background(style.surfaceRecessed)
-          .border(0.75.dp, if (isWizard) style.accentPrimary.copy(alpha = 0.4f) else style.hairline, peekShape),
+          .border(0.75.dp, if (isWizard) style.accentPrimary.copy(alpha = 0.30f) else style.hairline, cardShape),
       )
     }
 
+    // Immediate next card peeking right behind top card; rises forward as top card is dragged away
+    if (state.queue.size > 1) {
+      val midScale = 0.95f + 0.05f * dragFraction
+      val midOffsetPx = with(density) { (10.dp * (1f - dragFraction)).toPx() }
+      Box(
+        modifier = Modifier
+          .matchParentSize()
+          .graphicsLayer {
+            scaleX = midScale
+            scaleY = midScale
+            translationY = midOffsetPx
+            alpha = 0.88f + 0.12f * dragFraction
+          }
+          .clip(cardShape)
+          .background(style.surfaceElevated)
+          .border(1.dp, if (isWizard) style.accentPrimary.copy(alpha = 0.45f) else style.outline.copy(alpha = 0.6f), cardShape),
+      )
+    }
+
+    // Active draggable front card containing scenario header, embedded board, and feedback
+    val cardAlpha = (1f - (abs(offsetX) / (with(density) { 520.dp.toPx() })).coerceIn(0f, 0.32f))
     ThemedPanel(
-      elevated = state.isResolved,
+      elevated = true,
       borderColor = borderTint,
       modifier = Modifier
         .fillMaxWidth()
-        .padding(bottom = if (state.queue.size > 1) 5.dp else 0.dp)
+        .onSizeChanged { onCardWidthChanged(it.width.toFloat()) }
+        .graphicsLayer {
+          translationX = offsetX
+          rotationZ = (offsetX / 110f).coerceIn(-10f, 10f)
+          scaleX = dealScale
+          scaleY = dealScale
+          alpha = cardAlpha
+        }
+        .then(cardGestureModifier)
         .testTag("drill_scenario_card"),
     ) {
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(12.dp)
-          .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        // Header chips row
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-          verticalArrangement = Arrangement.spacedBy(4.dp),
-          modifier = Modifier.fillMaxWidth(),
+      Box(modifier = Modifier.fillMaxWidth()) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Surface(
-            color = style.surfaceRecessed,
-            shape = chipShape,
+          // Header chips + card index badge
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(4.dp),
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+              modifier = Modifier.weight(1f),
             ) {
-              ChessPieceIcon(
-                piece = UiPiece(
-                  PieceType.KING,
-                  if (card.isWhiteToMove) PieceColor.WHITE else PieceColor.BLACK,
+              Surface(
+                color = style.surfaceRecessed,
+                shape = chipShape,
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                ) {
+                  ChessPieceIcon(
+                    piece = UiPiece(
+                      PieceType.KING,
+                      if (card.isWhiteToMove) PieceColor.WHITE else PieceColor.BLACK,
+                    ),
+                    modifier = Modifier.size(13.dp),
+                  )
+                  Text(
+                    text = if (card.isWhiteToMove) "White to move" else "Black to move",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = style.textPrimary,
+                  )
+                }
+              }
+
+              val severityColor = if (card.quality.name == "BLUNDER") style.evalBlunder else style.evalMistake
+              Surface(
+                color = severityColor.copy(alpha = 0.16f),
+                shape = chipShape,
+              ) {
+                Text(
+                  text = card.gameContextLabel,
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                  color = severityColor,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+              }
+
+              if (state.hasPassedCurrentCard && state.phase != DrillCardPhase.RESOLVED_PASS) {
+                Surface(
+                  color = style.evalBest.copy(alpha = 0.16f),
+                  shape = chipShape,
+                  modifier = Modifier.testTag("drill_pass_locked_badge"),
+                ) {
+                  Text(
+                    text = "First pass saved",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = style.evalBest,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                  )
+                }
+              }
+
+              if (state.usedHintOnCurrentCard && !state.isResolved && !state.hasPassedCurrentCard) {
+                Surface(
+                  color = style.evalMistake.copy(alpha = 0.18f),
+                  shape = chipShape,
+                  modifier = Modifier.testTag("drill_hint_no_pass_badge"),
+                ) {
+                  Text(
+                    text = "Hint used • No pass",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = style.evalMistake,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                  )
+                }
+              }
+            }
+
+            if (cardCountTotal > 0) {
+              Text(
+                text = "$cardCountIndex/$cardCountTotal",
+                style = MaterialTheme.typography.labelSmall.copy(
+                  fontFamily = style.monoFontFamily,
+                  fontWeight = FontWeight.SemiBold,
+                  fontFeatureSettings = "tnum",
                 ),
-                modifier = Modifier.size(13.dp),
-              )
-              Text(
-                text = if (card.isWhiteToMove) "White to move" else "Black to move",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = style.textPrimary,
+                color = style.textMuted,
               )
             }
           }
 
-          val severityColor = if (card.quality.name == "BLUNDER") style.evalBlunder else style.evalMistake
-          Surface(
-            color = severityColor.copy(alpha = 0.16f),
-            shape = chipShape,
-          ) {
-            Text(
-              text = card.gameContextLabel,
-              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-              color = severityColor,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            )
-          }
-
-          if (state.hasPassedCurrentCard && state.phase != DrillCardPhase.RESOLVED_PASS) {
-            Surface(
-              color = style.evalBest.copy(alpha = 0.16f),
-              shape = chipShape,
-              modifier = Modifier.testTag("drill_pass_locked_badge"),
-            ) {
-              Text(
-                text = "First pass saved",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = style.evalBest,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-              )
-            }
-          }
-
-          if (state.usedHintOnCurrentCard && !state.isResolved && !state.hasPassedCurrentCard) {
-            Surface(
-              color = style.evalMistake.copy(alpha = 0.18f),
-              shape = chipShape,
-              modifier = Modifier.testTag("drill_hint_no_pass_badge"),
-            ) {
-              Text(
-                text = "Hint used • No pass",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = style.evalMistake,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-              )
-            }
-          }
-        }
-
-        AnimatedContent(
-          targetState = Triple(state.phase, state.hintTier, state.isPlayingOutWithBot),
-          transitionSpec = { fadeIn() togetherWith fadeOut() },
-          label = "drillCardBody",
-        ) { (phase, hintTier, isPlayingOutWithBot) ->
+          if (state.phase != DrillCardPhase.ATTEMPTING || state.hintTier >= 1 || state.isPlayingOutWithBot) {
+            AnimatedContent(
+              targetState = Triple(state.phase, state.hintTier, state.isPlayingOutWithBot),
+              transitionSpec = { fadeIn() togetherWith fadeOut() },
+              label = "drillCardBody",
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = extraStripMaxHeight)
+                .verticalScroll(rememberScrollState()),
+            ) { (phase, hintTier, isPlayingOutWithBot) ->
           val grade = state.lastGrade
           when {
             isPlayingOutWithBot && grade != null -> {
@@ -572,7 +746,7 @@ private fun StackedScenarioCard(
                     modifier = Modifier.size(17.dp),
                   )
                   Text(
-                    text = "Playing out vs $botLabel",
+                    text = "Playing out ($botLabel)",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = style.textPrimary,
                     maxLines = 1,
@@ -587,7 +761,7 @@ private fun StackedScenarioCard(
                       shape = chipShape,
                     ) {
                       Text(
-                        text = "Same rating",
+                        text = "Game rating",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = style.accentPrimary,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
@@ -607,7 +781,7 @@ private fun StackedScenarioCard(
                       color = style.accentPrimary,
                     )
                     Text(
-                      text = "Opponent calculating...",
+                      text = "Thinking...",
                       style = MaterialTheme.typography.bodySmall,
                       color = style.textSecondary,
                     )
@@ -621,17 +795,15 @@ private fun StackedScenarioCard(
                   )
                 }
 
-                Text(
-                  text = if (continuationText.isNotEmpty()) {
-                    "Line: $baseMoveText $continuationText"
-                  } else {
-                    "Starting after $baseMoveText"
-                  },
-                  style = MaterialTheme.typography.labelSmall.copy(fontFamily = style.monoFontFamily),
-                  color = style.textSecondary,
-                  maxLines = 2,
-                  overflow = TextOverflow.Ellipsis,
-                )
+                if (continuationText.isNotEmpty()) {
+                  Text(
+                    text = "Line: $baseMoveText $continuationText",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = style.monoFontFamily),
+                    color = style.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
 
                 Row(
                   modifier = Modifier.fillMaxWidth(),
@@ -666,7 +838,7 @@ private fun StackedScenarioCard(
                 }
 
                 Text(
-                  text = "Ephemeral scenario — moves here do not add blunders to your stack.",
+                  text = "Practice only; moves here won't add mistakes.",
                   style = MaterialTheme.typography.labelSmall,
                   color = style.textMuted,
                 )
@@ -674,33 +846,20 @@ private fun StackedScenarioCard(
             }
 
             phase == DrillCardPhase.ATTEMPTING -> {
-              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val promptText = when {
-                  card.opponentLastMoveSan != null ->
-                    "Opponent played ${card.opponentLastMoveSan}. Avoid your ${card.quality.label.lowercase()} — find a sound move."
-                  else ->
-                    "Avoid your ${card.quality.label.lowercase()} — play a sound move."
+              if (hintTier >= 1) {
+                val categoryHint = hintPromptForCategory(card.category)
+                val pieceSq = card.bestMoveUci.take(2)
+                val hintLine = if (hintTier >= 2) {
+                  "$categoryHint Look at the piece on $pieceSq."
+                } else {
+                  categoryHint
                 }
                 Text(
-                  text = promptText,
-                  style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                  color = style.textPrimary,
+                  text = hintLine,
+                  style = MaterialTheme.typography.labelMedium,
+                  color = style.evalMistake,
+                  modifier = Modifier.testTag("drill_hint_text"),
                 )
-                if (hintTier >= 1) {
-                  val categoryHint = hintPromptForCategory(card.category)
-                  val pieceSq = card.bestMoveUci.take(2)
-                  val hintLine = if (hintTier >= 2) {
-                    "$categoryHint Look at the piece on $pieceSq."
-                  } else {
-                    categoryHint
-                  }
-                  Text(
-                    text = hintLine,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = style.evalMistake,
-                    modifier = Modifier.testTag("drill_hint_text"),
-                  )
-                }
               }
             }
 
@@ -716,7 +875,7 @@ private fun StackedScenarioCard(
                   color = style.accentPrimary,
                 )
                 Text(
-                  text = "Checking your move...",
+                  text = "Evaluating...",
                   style = MaterialTheme.typography.bodyMedium,
                   color = style.textSecondary,
                 )
@@ -768,7 +927,7 @@ private fun StackedScenarioCard(
                     )
                   }
                 }
-                if (grade != null) {
+                if (grade != null && grade.feedbackDetail.isNotBlank()) {
                   Text(
                     text = grade.feedbackDetail,
                     style = MaterialTheme.typography.bodySmall,
@@ -814,13 +973,83 @@ private fun StackedScenarioCard(
 
                 if (state.sandboxMoves.isNotEmpty()) {
                   Text(
-                    text = "Try-out line (${state.sandboxMoves.size} moves) — does not add to stack",
+                    text = "Practice line (${state.sandboxMoves.size} ${if (state.sandboxMoves.size == 1) "move" else "moves"}); won't affect your deck.",
                     style = MaterialTheme.typography.labelSmall,
                     color = style.textMuted,
                   )
                 }
               }
             }
+            }
+          }
+          }
+
+          // Interactive chess board embedded inside the card
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(boardSize),
+            contentAlignment = Alignment.Center,
+          ) {
+            val isBoardInteractive = !isDismissing &&
+              state.phase != DrillCardPhase.EVALUATING &&
+              !state.isBotThinking &&
+              !(state.phase == DrillCardPhase.RESOLVED_FAIL && !state.isPlayingOutWithBot)
+
+            ChessBoardView(
+              pieces = state.displayPieces,
+              flipped = state.flipped,
+              selectedSquare = state.selectedSquare,
+              legalTargets = state.legalTargets,
+              lastMoveFrom = state.lastMoveFrom,
+              lastMoveTo = state.lastMoveTo,
+              checkSquare = state.checkSquare,
+              arrows = state.arrows,
+              interactive = isBoardInteractive,
+              isCheckmate = state.checkSquare != null && (
+                state.playOutStatusNote?.contains("Checkmate", ignoreCase = true) == true ||
+                  state.sandboxMoves.lastOrNull()?.san?.endsWith("#") == true
+                ),
+              onSquareTap = onSquareTap,
+              onDragMove = onDragMove,
+              modifier = Modifier.size(boardSize),
+            )
+          }
+
+          Text(
+            text = if (isAdvanceSwipe) "Swipe card to continue" else "Swipe card to skip",
+            style = MaterialTheme.typography.labelSmall,
+            color = style.textMuted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
+
+        // Floating swipe stamp badge when dragging past slop
+        if (swipeBadgeAlpha > 0.02f) {
+          val isSwipingRight = offsetX >= 0f
+          val stampLabel = when {
+            isAdvanceSwipe && state.queue.size <= 1 -> "FINISH"
+            isAdvanceSwipe -> "NEXT"
+            else -> "SKIP"
+          }
+          Surface(
+            color = swipeActionTint.copy(alpha = 0.92f),
+            shape = chipShape,
+            modifier = Modifier
+              .align(if (isSwipingRight) Alignment.TopStart else Alignment.TopEnd)
+              .padding(14.dp)
+              .graphicsLayer { alpha = swipeBadgeAlpha },
+          ) {
+            Text(
+              text = stampLabel,
+              style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.ExtraBold,
+                fontFamily = style.monoFontFamily,
+              ),
+              color = contrastInkOn(swipeActionTint),
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
           }
         }
       }
@@ -892,9 +1121,9 @@ private fun DrillActionFooter(
     val canStartPlayOut = !state.isPlayingOutWithBot && !state.isAttemptPositionTerminal
     val botRatingText = ratingScale.formatRating(state.opponentBotLevel.baseRating)
     val playOutLabel = if (state.phase == DrillCardPhase.RESOLVED_FAIL) {
-      "Keep playing vs ${state.opponentBotLevel.tierTitle} ($botRatingText)"
+      "Keep playing ($botRatingText)"
     } else {
-      "Play out vs ${state.opponentBotLevel.tierTitle} ($botRatingText)"
+      "Play out ($botRatingText)"
     }
 
     Column(
@@ -1182,9 +1411,9 @@ private fun DrillSessionCompleteView(
         )
         Text(
           text = when {
-            state.totalCardsInDeck == 0 -> "No blunder cards yet"
-            hasAttemptedAnything -> "Drill session complete"
-            else -> "All caught up!"
+            state.totalCardsInDeck == 0 -> "No mistakes to replay"
+            hasAttemptedAnything -> "Session complete"
+            else -> "All caught up"
           },
           style = MaterialTheme.typography.headlineSmall,
           color = style.textPrimary,
@@ -1193,15 +1422,13 @@ private fun DrillSessionCompleteView(
         Text(
           text = when {
             state.totalCardsInDeck == 0 ->
-              "Analyze any finished or imported game to build your blunder review stack."
-            state.totalMasteredInDeck >= state.totalCardsInDeck ->
-              "All ${state.totalCardsInDeck} situations mastered."
+              "Analyze a game to add mistakes."
+            state.skippedCount > 0 ->
+              "${state.skippedCount} skipped for later."
             nextReviewWait != null ->
-              "Cleared for now (${state.totalMasteredInDeck}/${state.totalCardsInDeck} mastered). Next review returns in $nextReviewWait."
-            hasAttemptedAnything ->
-              "Mastered ${state.totalMasteredInDeck} of ${state.totalCardsInDeck} situations."
+              "Next review in $nextReviewWait."
             else ->
-              "No cards are due right now (${state.totalMasteredInDeck}/${state.totalCardsInDeck} mastered)."
+              "Nothing in your queue right now."
           },
           style = MaterialTheme.typography.bodyMedium,
           color = style.textSecondary,
@@ -1231,6 +1458,14 @@ private fun DrillSessionCompleteView(
               accent = style.evalBlunder,
               modifier = Modifier.weight(1f),
             )
+            if (state.skippedCount > 0) {
+              DrillStatChip(
+                label = "Skipped",
+                value = state.skippedCount.toString(),
+                accent = style.textSecondary,
+                modifier = Modifier.weight(1f),
+              )
+            }
           }
         }
 
@@ -1305,10 +1540,10 @@ private fun DrillStatChip(
 }
 
 private fun hintPromptForCategory(category: BlunderCategory?): String = when (category) {
-  BlunderCategory.HUNG_PIECE -> "Hint: Check undefended pieces before moving."
-  BlunderCategory.BAD_TRADE -> "Hint: Count attackers and defenders carefully."
-  BlunderCategory.FORK_OR_PIN -> "Hint: Watch out for forks or pins on your key pieces."
-  BlunderCategory.MATE_OR_KING_SAFETY -> "Hint: Guard your king safety first."
-  BlunderCategory.MISSED_TACTIC -> "Hint: Look for a sharp forcing move."
-  BlunderCategory.POSITIONAL, null -> "Hint: Find a solid, safe continuation."
+  BlunderCategory.HUNG_PIECE -> "Check undefended pieces."
+  BlunderCategory.BAD_TRADE -> "Count attackers and defenders."
+  BlunderCategory.FORK_OR_PIN -> "Watch for forks or pins."
+  BlunderCategory.MATE_OR_KING_SAFETY -> "Guard your king."
+  BlunderCategory.MISSED_TACTIC -> "Look for a forcing move."
+  BlunderCategory.POSITIONAL, null -> "Find a safer continuation."
 }

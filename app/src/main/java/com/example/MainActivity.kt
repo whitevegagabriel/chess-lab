@@ -141,7 +141,6 @@ class MainActivity : ComponentActivity() {
               hasSampleData = hasSampleData,
               onSelectMode = chessViewModel::selectMode,
               onSelectBotLevel = chessViewModel::selectBotLevel,
-              onSelectDifficulty = chessViewModel::selectDifficulty,
               onSelectSide = chessViewModel::selectSide,
               onSelectTimeControl = chessViewModel::selectTimeControl,
               onStartGame = {

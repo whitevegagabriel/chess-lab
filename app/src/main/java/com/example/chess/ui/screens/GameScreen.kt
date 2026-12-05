@@ -212,7 +212,7 @@ fun GameScreen(
         }
         Text(
           text = if (state.mode == GameMode.VS_BOT) {
-            "vs ${state.botLevel.tierTitle} (${ratingScale.formatRating(state.botLevel.baseRating)} ${ratingScale.shortLabel})"
+            "vs ${ratingScale.formatRating(state.botLevel.baseRating)}"
           } else {
             "Pass & Play"
           },
@@ -555,7 +555,7 @@ private fun playerLabel(side: PieceColor, state: GameUiState, ratingScale: Ratin
     if (side == state.playerSide) {
       "You"
     } else {
-      "${state.botLevel.tierTitle} (${ratingScale.formatRating(state.botLevel.baseRating)})"
+      "Computer (${ratingScale.formatRating(state.botLevel.baseRating)})"
     }
   }
 }

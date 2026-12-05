@@ -46,7 +46,7 @@ object TestDataHooks {
           refutationPvUci = listOf("f3h4"),
           refutationPvSan = listOf("Nxh4"),
           category = BlunderCategory.HUNG_PIECE,
-          explanation = "Leaves your Queen on h4 undefended — White captures it immediately with Nxh4.",
+          explanation = "Undefended Queen on h4; White takes with Nxh4.",
         )
       } else {
         baselineAnalyzedMove(rec, evalWhiteCp = 25)
@@ -60,7 +60,7 @@ object TestDataHooks {
       playerSideName = "BLACK",
       result = "1-0",
       resultReason = "Resignation",
-      pgn = ChessHelpers.buildPgn(moves, "1-0", "Casual Bot", "You"),
+      pgn = ChessHelpers.buildPgn(moves, "1-0", "Computer", "You"),
       moves = moves,
       analysis = analysis,
     )
@@ -103,7 +103,7 @@ object TestDataHooks {
       playerSideName = "BLACK",
       result = "1-0",
       resultReason = "Resignation",
-      pgn = ChessHelpers.buildPgn(moves, "1-0", "Intermediate Bot", "You"),
+      pgn = ChessHelpers.buildPgn(moves, "1-0", "Computer", "You"),
       moves = moves,
       analysis = analysis,
     )
@@ -146,7 +146,7 @@ object TestDataHooks {
       playerSideName = "WHITE",
       result = "1/2-1/2",
       resultReason = "Draw",
-      pgn = ChessHelpers.buildPgn(moves, "1/2-1/2", "You", "Casual Bot"),
+      pgn = ChessHelpers.buildPgn(moves, "1/2-1/2", "You", "Computer"),
       moves = moves,
       analysis = analysis,
     )
@@ -188,6 +188,6 @@ object TestDataHooks {
     bestMoveSan = rec.san,
     bestPvUci = listOf(rec.uci),
     bestPvSan = listOf(rec.san),
-    explanation = "Good move.",
+    explanation = "",
   )
 }

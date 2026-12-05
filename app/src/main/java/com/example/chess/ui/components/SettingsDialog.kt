@@ -132,7 +132,7 @@ fun SettingsDialog(
             )
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
               Text(
-                text = "Design system",
+                text = "Theme",
                 style = MaterialTheme.typography.titleMedium,
                 color = style.textPrimary,
               )
@@ -145,7 +145,7 @@ fun SettingsDialog(
           }
           Icon(
             imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-            contentDescription = "Choose design system",
+            contentDescription = "Choose theme",
             tint = style.textSecondary,
           )
         }
@@ -307,21 +307,12 @@ fun SettingsDialog(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column(
+          Text(
+            text = "Haptic feedback",
+            style = MaterialTheme.typography.titleMedium,
+            color = style.textPrimary,
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-          ) {
-            Text(
-              text = "Haptic feedback",
-              style = MaterialTheme.typography.titleMedium,
-              color = style.textPrimary,
-            )
-            Text(
-              text = "Moves, captures & checks",
-              style = MaterialTheme.typography.labelMedium,
-              color = style.textSecondary,
-            )
-          }
+          )
           Switch(
             checked = hapticsEnabled,
             onCheckedChange = onToggleHaptics,
@@ -407,13 +398,13 @@ fun SettingsDialog(
                 modifier = Modifier.size(18.dp),
               )
               Text(
-                text = "Test data (debug build)",
+                text = "Sample data",
                 style = MaterialTheme.typography.titleMedium,
                 color = style.textPrimary,
               )
             }
             Text(
-              text = "Inject 3 analyzed sample games with blunders to test the drill stack.",
+              text = "Adds 3 analyzed games with mistakes for replay.",
               style = MaterialTheme.typography.labelMedium,
               color = style.textSecondary,
             )
@@ -435,7 +426,7 @@ fun SettingsDialog(
                   .testTag("settings_inject_sample_blunders"),
               ) {
                 Text(
-                  text = "Load sample blunders",
+                  text = "Load samples",
                   style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
@@ -489,7 +480,7 @@ fun SettingsDialog(
       containerColor = style.dialogSurface,
       shape = themedPanelShape(style),
       title = {
-        Text("Design System", style = MaterialTheme.typography.titleLarge, color = style.textPrimary)
+        Text("Theme", style = MaterialTheme.typography.titleLarge, color = style.textPrimary)
       },
       text = {
         Column(
@@ -608,7 +599,7 @@ private fun ScaleTile(
       overflow = TextOverflow.Ellipsis,
     )
     Text(
-      text = "${scale.convertFromBase(1200)} mid",
+      text = "${scale.convertFromBase(1200)}",
       style = MaterialTheme.typography.labelSmall,
       color = when {
         isM3 && selected -> style.lcdSubtle

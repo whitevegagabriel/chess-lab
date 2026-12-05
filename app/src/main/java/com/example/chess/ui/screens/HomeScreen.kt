@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentPaste
@@ -89,7 +88,6 @@ import com.example.chess.model.BlunderDrillSummary
 import com.example.chess.model.BotDifficulty
 import com.example.chess.model.BotDifficultyCatalog
 import com.example.chess.model.DesignLanguage
-import com.example.chess.model.DifficultyPreset
 import com.example.chess.model.GameMode
 import com.example.chess.model.MaterialPalette
 import com.example.chess.model.RatingScale
@@ -137,7 +135,6 @@ fun HomeScreen(
   hasSampleData: Boolean = false,
   onSelectMode: (GameMode) -> Unit,
   onSelectBotLevel: (Int) -> Unit,
-  onSelectDifficulty: (DifficultyPreset) -> Unit,
   onSelectSide: (SideChoice) -> Unit,
   onSelectTimeControl: (TimeControl) -> Unit,
   onStartGame: () -> Unit,
@@ -434,42 +431,18 @@ fun HomeScreen(
                       style = MaterialTheme.typography.labelLarge,
                       color = style.textSecondary,
                     )
-                    Row(
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ThemedLcdWell(
+                      contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
                     ) {
-                      ThemedLcdWell(
-                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
-                      ) {
-                        Text(
-                          text = "${selectedBotLevel.tierTitle} • ${ratingScale.formatRating(selectedBotLevel.baseRating)}",
-                          style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum",
-                          ),
-                          color = style.lcdText,
-                          modifier = Modifier.testTag("selected_strength_label"),
-                        )
-                      }
-                      val badgeShape = themedChipShape(style, isM3)
-                      Surface(
-                        color = if (isM3) MaterialTheme.colorScheme.secondaryContainer else style.surfaceRecessed,
-                        shape = badgeShape,
-                        modifier = Modifier
-                          .clip(badgeShape)
-                          .then(
-                            if (isM3) Modifier else Modifier.border(1.dp, style.outline, badgeShape),
-                          )
-                          .clickable { showSettingsDialog = true }
-                          .testTag("strength_scale_badge"),
-                      ) {
-                        Text(
-                          text = ratingScale.shortLabel,
-                          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                          color = if (isM3) MaterialTheme.colorScheme.onSecondaryContainer else style.textSecondary,
-                          modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
-                      }
+                      Text(
+                        text = ratingScale.formatRating(selectedBotLevel.baseRating),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                          fontWeight = FontWeight.Bold,
+                          fontFeatureSettings = "tnum",
+                        ),
+                        color = style.lcdText,
+                        modifier = Modifier.testTag("selected_strength_label"),
+                      )
                     }
                   }
 
@@ -477,7 +450,6 @@ fun HomeScreen(
                   ThemedStrengthSlider(
                     valueIndex = selectedBotLevel.index,
                     maxIndex = levels.lastIndex,
-                    majorIndices = setOf(4, 8, 12, 16),
                     onValueIndexChange = { idx ->
                       onSelectBotLevel(levels[idx.coerceIn(0, levels.lastIndex)].baseRating)
                     },
@@ -485,21 +457,6 @@ fun HomeScreen(
                       .fillMaxWidth()
                       .testTag("strength_slider"),
                   )
-
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                  ) {
-                    DifficultyPreset.entries.forEach { preset ->
-                      DifficultyChip(
-                        preset = preset,
-                        ratingText = ratingScale.formatRating(preset.baseRating),
-                        selected = selectedBotLevel.baseRating == preset.baseRating,
-                        onClick = { onSelectDifficulty(preset) },
-                        modifier = Modifier.weight(1f),
-                      )
-                    }
-                  }
                 }
 
                 // Side Selection
@@ -697,11 +654,6 @@ fun HomeScreen(
                 text = "No games yet",
                 style = MaterialTheme.typography.titleMedium,
                 color = style.textPrimary,
-              )
-              Text(
-                text = "Play a game or import a PGN.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = style.textSecondary,
               )
             }
           }
@@ -952,49 +904,6 @@ private fun ModeTab(
 }
 
 @Composable
-private fun DifficultyChip(
-  preset: DifficultyPreset,
-  ratingText: String,
-  selected: Boolean,
-  onClick: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val style = KnightLabTheme.style
-  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
-  ThemedChoiceTile(
-    selected = selected,
-    onClick = onClick,
-    selectedBorderColor = style.accentPrimary,
-    horizontal = false,
-    height = 48.dp,
-    modifier = modifier.testTag("difficulty_${preset.name.lowercase()}"),
-  ) {
-    Text(
-      text = preset.title,
-      style = MaterialTheme.typography.labelMedium.copy(
-        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-      ),
-      color = when {
-        isM3 && selected -> style.lcdText
-        selected -> style.textPrimary
-        else -> style.textSecondary
-      },
-      maxLines = 1,
-    )
-    Text(
-      text = ratingText,
-      style = MaterialTheme.typography.labelSmall,
-      color = when {
-        isM3 && selected -> style.lcdSubtle
-        selected -> style.accentPrimary
-        else -> style.textMuted
-      },
-      maxLines = 1,
-    )
-  }
-}
-
-@Composable
 private fun SavedGameRow(
   game: SavedGame,
   ratingScale: RatingScale,
@@ -1013,9 +922,9 @@ private fun SavedGameRow(
       val baseElo = game.resolvedBotBaseElo
       val lvl = baseElo?.let { BotDifficultyCatalog.byBaseRating(it) }
       if (lvl != null) {
-        "vs ${lvl.tierTitle} (${ratingScale.formatRating(lvl.baseRating)} ${ratingScale.shortLabel})"
+        "vs ${ratingScale.formatRating(lvl.baseRating)}"
       } else {
-        "vs Bot"
+        "vs Computer"
       }
     }
   }
@@ -1192,7 +1101,6 @@ private fun BlunderDrillEntryCard(
   val peekShape = themedPanelShape(style)
   val hasDue = summary.dueCards > 0
   val hasCards = summary.totalCards > 0
-  val allMastered = hasCards && summary.masteredCards >= summary.totalCards
   val nextReviewWait = if (hasCards && !hasDue) {
     summary.nextDueAtMillis?.let {
       BlunderDrillManager.formatRemainingTime(it, System.currentTimeMillis())
@@ -1206,26 +1114,17 @@ private fun BlunderDrillEntryCard(
   }
 
   val subtitleText = when {
-    hasDue -> "${summary.dueCards} due • ${summary.masteredCards}/${summary.totalCards} mastered"
-    allMastered -> "All ${summary.totalCards} mastered"
-    nextReviewWait != null ->
-      "Cleared • Next in $nextReviewWait • ${summary.masteredCards}/${summary.totalCards} mastered"
-    hasCards -> "Cleared • ${summary.masteredCards}/${summary.totalCards} mastered"
+    hasDue -> null
+    nextReviewWait != null -> "Next in $nextReviewWait"
+    hasCards -> "All caught up"
     summary.unanalyzedGamesCount > 0 ->
-      "Analyze ${summary.unanalyzedGamesCount} saved ${if (summary.unanalyzedGamesCount == 1) "game" else "games"} to build deck"
-    else -> "Play or import a game to start building your stack"
-  }
-
-  val actionLabel = when {
-    hasDue -> "Drill ${summary.dueCards}"
-    allMastered -> "Mastered"
-    hasCards -> "Cleared"
-    else -> "Empty"
+      "Analyze ${summary.unanalyzedGamesCount} recent ${if (summary.unanalyzedGamesCount == 1) "game" else "games"} to add mistakes"
+    else -> "Analyze a finished or imported game to add mistakes"
   }
 
   Box(modifier = modifier) {
-    // Back card edge peeking below only when flashcards exist in the stack
-    if (hasCards) {
+    // Back card edge peeking below only when mistakes are queued right now
+    if (hasDue) {
       Box(
         modifier = Modifier
           .fillMaxWidth()
@@ -1241,7 +1140,7 @@ private fun BlunderDrillEntryCard(
     ThemedPanel(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(bottom = if (hasCards) 5.dp else 0.dp)
+        .padding(bottom = if (hasDue) 5.dp else 0.dp)
         .clickable(onClick = onClick)
         .testTag("home_blunder_drill_card"),
     ) {
@@ -1257,7 +1156,7 @@ private fun BlunderDrillEntryCard(
           modifier = Modifier
             .size(40.dp)
             .clip(iconShape)
-            .background(accentTint.copy(alpha = if (hasCards) 0.16f else 0.10f))
+            .background(accentTint.copy(alpha = if (hasDue || hasCards) 0.16f else 0.10f))
             .then(
               if (isWizard) Modifier.border(1.dp, accentTint.copy(alpha = 0.55f), iconShape) else Modifier,
             ),
@@ -1266,7 +1165,7 @@ private fun BlunderDrillEntryCard(
           Icon(
             imageVector = Icons.Outlined.School,
             contentDescription = null,
-            tint = if (hasCards) accentTint else style.textSecondary,
+            tint = if (hasDue || hasCards) accentTint else style.textSecondary,
             modifier = Modifier.size(21.dp),
           )
         }
@@ -1275,60 +1174,70 @@ private fun BlunderDrillEntryCard(
           modifier = Modifier.weight(1f),
           verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-          Text(
-            text = "Blunder Drill",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = style.textPrimary,
-          )
-          Text(
-            text = subtitleText,
-            style = MaterialTheme.typography.labelMedium,
-            color = style.textSecondary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-
-        val actionInk = when {
-          hasDue -> com.example.ui.theme.contrastInkOn(accentTint)
-          hasCards -> style.textPrimary
-          else -> style.textSecondary
-        }
-        Surface(
-          color = when {
-            hasDue -> accentTint
-            hasCards -> style.surfaceElevated
-            else -> style.surfaceRecessed
-          },
-          shape = chipShape,
-          modifier = if (!hasDue && !isM3) {
-            Modifier.border(1.dp, if (hasCards) style.outline else style.hairline, chipShape)
-          } else {
-            Modifier
-          },
-        ) {
           Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             Text(
-              text = actionLabel,
-              style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = if (hasDue) FontWeight.Bold else FontWeight.Medium,
-              ),
-              color = actionInk,
-              maxLines = 1,
+              text = "Replay Mistakes",
+              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+              color = style.textPrimary,
             )
             if (hasDue) {
-              Icon(
-                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                contentDescription = null,
-                tint = actionInk,
-                modifier = Modifier.size(15.dp),
-              )
+              Surface(
+                color = accentTint.copy(alpha = 0.16f),
+                shape = chipShape,
+                modifier = Modifier.testTag("home_replay_due_count"),
+              ) {
+                Text(
+                  text = "${summary.dueCards}",
+                  style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                  ),
+                  color = accentTint,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+              }
             }
           }
+          if (subtitleText != null) {
+            Text(
+              text = subtitleText,
+              style = MaterialTheme.typography.labelMedium,
+              color = style.textSecondary,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+
+        if (hasDue) {
+          val playShape = if (isM3) CircleShape else chipShape
+          val playInk = com.example.ui.theme.contrastInkOn(accentTint)
+          Box(
+            modifier = Modifier
+              .size(40.dp)
+              .clip(playShape)
+              .background(accentTint)
+              .clickable(onClick = onClick)
+              .testTag("home_replay_play_button"),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.PlayArrow,
+              contentDescription = "Replay mistakes",
+              tint = playInk,
+              modifier = Modifier.size(22.dp),
+            )
+          }
+        } else if (hasCards && nextReviewWait == null) {
+          Icon(
+            imageVector = Icons.Outlined.Check,
+            contentDescription = "All caught up",
+            tint = accentTint,
+            modifier = Modifier.size(20.dp),
+          )
         }
       }
     }

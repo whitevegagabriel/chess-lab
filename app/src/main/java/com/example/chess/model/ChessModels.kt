@@ -23,7 +23,7 @@ enum class RatingScale(val label: String, val shortLabel: String) {
     return ((raw / 10.0).roundToInt() * 10).coerceAtLeast(100)
   }
 
-  fun formatRating(baseRating: Int, prefixTilde: Boolean = true): String {
+  fun formatRating(baseRating: Int, prefixTilde: Boolean = false): String {
     val converted = convertFromBase(baseRating)
     return if (prefixTilde) "~$converted" else converted.toString()
   }
@@ -58,10 +58,10 @@ enum class DifficultyPreset(
   val timeBudgetMs: Long,
   val baseRating: Int,
 ) {
-  BEGINNER("Beginner", "~800", searchDepth = 1, blunderProbability = 0.35, noiseCentipawns = 130, timeBudgetMs = 250L, baseRating = 800),
-  CASUAL("Casual", "~1200", searchDepth = 2, blunderProbability = 0.16, noiseCentipawns = 65, timeBudgetMs = 450L, baseRating = 1200),
-  CLUB("Club", "~1600", searchDepth = 3, blunderProbability = 0.04, noiseCentipawns = 20, timeBudgetMs = 750L, baseRating = 1600),
-  MASTER("Master", "~2000", searchDepth = 4, blunderProbability = 0.0, noiseCentipawns = 0, timeBudgetMs = 1200L, baseRating = 2000),
+  BEGINNER("Beginner", "800", searchDepth = 1, blunderProbability = 0.35, noiseCentipawns = 130, timeBudgetMs = 250L, baseRating = 800),
+  CASUAL("Casual", "1200", searchDepth = 2, blunderProbability = 0.16, noiseCentipawns = 65, timeBudgetMs = 450L, baseRating = 1200),
+  CLUB("Club", "1600", searchDepth = 3, blunderProbability = 0.04, noiseCentipawns = 20, timeBudgetMs = 750L, baseRating = 1600),
+  MASTER("Master", "2000", searchDepth = 4, blunderProbability = 0.0, noiseCentipawns = 0, timeBudgetMs = 1200L, baseRating = 2000),
 }
 
 data class BotDifficulty(

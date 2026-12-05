@@ -489,17 +489,7 @@ fun ChessBoardView(
                 val event = awaitPointerEvent()
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
 
-                if (!change.pressed) {
-                  change.consume()
-                  if (isDragging) {
-                    val dropSquare = offsetToSquare(change.position)
-                    if (dropSquare != null && dropSquare != downSquare) {
-                      tracker.lastDraggedMove = downSquare to dropSquare
-                      currentOnDragMove(downSquare, dropSquare)
-                    }
-                  } else {
-                    currentOnTap(downSquare)
-                  }
+                if (!isDragging && change.isConsumed) {
                   draggingFrom = null
                   dragPosition = null
                   dragHoverSquare = null
@@ -510,6 +500,24 @@ fun ChessBoardView(
                   (change.position.x - downPos.x).toDouble(),
                   (change.position.y - downPos.y).toDouble(),
                 ).toFloat()
+
+                if (!change.pressed) {
+                  if (isDragging) {
+                    change.consume()
+                    val dropSquare = offsetToSquare(change.position)
+                    if (dropSquare != null && dropSquare != downSquare) {
+                      tracker.lastDraggedMove = downSquare to dropSquare
+                      currentOnDragMove(downSquare, dropSquare)
+                    }
+                  } else if (hasPiece || dist <= touchSlop * 1.5f) {
+                    change.consume()
+                    currentOnTap(downSquare)
+                  }
+                  draggingFrom = null
+                  dragPosition = null
+                  dragHoverSquare = null
+                  break
+                }
 
                 if (!isDragging && hasPiece && dist > touchSlop) {
                   isDragging = true

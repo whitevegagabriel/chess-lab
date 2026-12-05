@@ -387,18 +387,11 @@ fun RoyalPrototypePickerDialog(
     containerColor = currentStyle.dialogSurface,
     shape = RoundedCornerShape(currentStyle.panelRadius),
     title = {
-      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-          text = "Royal Material Prototypes",
-          style = MaterialTheme.typography.titleLarge,
-          color = currentStyle.textPrimary,
-        )
-        Text(
-          text = "Test Pure Tactile hardware mechanics against Pure Glass optics and their blend.",
-          style = MaterialTheme.typography.bodyMedium,
-          color = currentStyle.textSecondary,
-        )
-      }
+      Text(
+        text = "Material Prototypes",
+        style = MaterialTheme.typography.titleLarge,
+        color = currentStyle.textPrimary,
+      )
     },
     text = {
       Column(
@@ -824,18 +817,11 @@ fun ColorSchemePickerDialog(
     containerColor = currentStyle.dialogSurface,
     shape = RoundedCornerShape(currentStyle.panelRadius),
     title = {
-      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-          text = "Cobalt & Brass Schemes",
-          style = MaterialTheme.typography.titleLarge,
-          color = currentStyle.textPrimary,
-        )
-        Text(
-          text = "Compare all 6 high-contrast finishes live across the app.",
-          style = MaterialTheme.typography.bodyMedium,
-          color = currentStyle.textSecondary,
-        )
-      }
+      Text(
+        text = "Color Schemes",
+        style = MaterialTheme.typography.titleLarge,
+        color = currentStyle.textPrimary,
+      )
     },
     text = {
       Column(

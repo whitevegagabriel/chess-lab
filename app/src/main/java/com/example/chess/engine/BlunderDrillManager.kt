@@ -302,9 +302,7 @@ object BlunderDrillManager {
     val tail = currentQueue.drop(1)
     return when (action) {
       DrillQueueAction.CLEAN_PASS -> tail
-      DrillQueueAction.SKIP -> {
-        if (tail.isEmpty()) emptyList() else tail + head
-      }
+      DrillQueueAction.SKIP -> tail
       DrillQueueAction.FAILED -> {
         val insertIdx = 2.coerceAtMost(tail.size)
         tail.toMutableList().apply { add(insertIdx, head) }
@@ -342,9 +340,7 @@ object BlunderDrillManager {
         refutationSan = card.refutationPvSan.firstOrNull(),
         refutationUci = card.refutationPvUci.firstOrNull(),
         feedbackHeadline = "Same ${card.quality.label.lowercase()}: $playedSan",
-        feedbackDetail = card.explanation.ifBlank {
-          "That repeats the move from the game. Best was ${card.bestMoveSan}."
-        },
+        feedbackDetail = card.explanation,
       )
     }
 
@@ -366,14 +362,14 @@ object BlunderDrillManager {
         evalAfterWhiteCp = mateScore,
         evalLossCp = 0,
         feedbackHeadline = if (usedHint) {
-          "Best move ($playedSan) — Hint used"
+          "Best: $playedSan (hint)"
         } else {
-          "Best move: $playedSan"
+          "Best: $playedSan"
         },
         feedbackDetail = if (usedHint) {
-          "Hints don't count as a pass. Re-queued so you can solve it unassisted."
+          "Re-queued so you can solve without hints."
         } else {
-          "You found the top engine move and avoided ${card.playerMovedSan}${card.quality.symbol}."
+          ""
         },
       )
     }
@@ -404,14 +400,14 @@ object BlunderDrillManager {
       val isPracticallyBest = evalLoss <= 20
       val verdictOutcome = if (usedHint) DrillOutcome.HINT_SOLVED else DrillOutcome.CLEAN_PASS
       val headline = when {
-        usedHint -> "Sound move ($playedSan) — Hint used"
-        isPracticallyBest -> "Strong move: $playedSan"
-        else -> "Sound move: $playedSan"
+        usedHint -> "Sound: $playedSan (hint)"
+        isPracticallyBest -> "Strong: $playedSan"
+        else -> "Sound: $playedSan"
       }
       val detail = if (usedHint) {
-        "Avoids ${card.playerMovedSan}${card.quality.symbol}, but hints don't count as a pass. You'll get another shot unassisted."
+        "Re-queued so you can solve without hints."
       } else {
-        "Avoided ${card.playerMovedSan}${card.quality.symbol}. Top engine choice was ${card.bestMoveSan}."
+        ""
       }
       return DrillAttemptGrade(
         outcome = verdictOutcome,
@@ -437,14 +433,14 @@ object BlunderDrillManager {
     val pawnsLost = String.format(Locale.US, "%.1f", evalLoss / 100.0)
     val failDetail = buildString {
       if (allowsMateAgainstMover) {
-        append("$playedSan allows a forced checkmate")
+        append("Allows forced checkmate")
       } else {
-        append("$playedSan still loses about $pawnsLost pawns")
+        append("Loses ~$pawnsLost pawns")
       }
       if (refSan != null) {
         append(" after $refSan")
       }
-      append(". Best was ${card.bestMoveSan}.")
+      append(".")
     }
 
     return DrillAttemptGrade(
@@ -470,7 +466,7 @@ object BlunderDrillManager {
       val baseElo = game.resolvedBotBaseElo
       val lvl = baseElo?.let { BotDifficultyCatalog.byBaseRating(it) }
       if (lvl != null) {
-        "vs ${lvl.tierTitle} (${ratingScale.formatRating(lvl.baseRating)})"
+        "vs ${ratingScale.formatRating(lvl.baseRating)}"
       } else {
         "vs Computer"
       }

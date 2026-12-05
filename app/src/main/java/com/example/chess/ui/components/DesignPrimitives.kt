@@ -1861,7 +1861,6 @@ fun ThemedChoiceTile(
 fun ThemedStrengthSlider(
   valueIndex: Int,
   maxIndex: Int,
-  majorIndices: Set<Int>,
   onValueIndexChange: (Int) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -1968,21 +1967,6 @@ fun ThemedStrengthSlider(
         )
       }
 
-      // M3 stop dots along inactive & active track (skip dots underneath thumb gap)
-      val allStops = majorIndices + setOf(0, maxIndex)
-      allStops.forEach { idx ->
-        val tx = pad + (idx.toFloat() / maxIndex.coerceAtLeast(1)) * trackW
-        val clearOfThumb = kotlin.math.abs(tx - thumbX) > (handleW / 2f + gap + 3.dp.toPx())
-        if (clearOfThumb) {
-          val isPassed = tx < thumbX
-          drawCircle(
-            color = if (isPassed) style.onAccentPrimary.copy(alpha = 0.65f) else style.accentPrimary.copy(alpha = 0.55f),
-            radius = 2.dp.toPx(),
-            center = Offset(tx, midY),
-          )
-        }
-      }
-
       // Vertical pill handle
       drawRoundRect(
         color = style.accentPrimary,
@@ -2018,19 +2002,6 @@ fun ThemedStrengthSlider(
         size = Size((thumbX - pad).coerceAtLeast(0f), grooveH),
         cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
       )
-      for (i in majorIndices) {
-        val tx = pad + (i.toFloat() / maxIndex.coerceAtLeast(1)) * trackW
-        val tickColor = if (i <= clampedIndex) style.accentPrimaryLight else style.textMuted.copy(alpha = 0.50f)
-        val r = 2.4.dp.toPx()
-        val diamond = Path().apply {
-          moveTo(tx, midY + 9.dp.toPx() - r)
-          lineTo(tx + r, midY + 9.dp.toPx())
-          lineTo(tx, midY + 9.dp.toPx() + r)
-          lineTo(tx - r, midY + 9.dp.toPx())
-          close()
-        }
-        drawPath(diamond, color = tickColor)
-      }
       // Engraved brass diamond pommel handle
       val r = 11.5.dp.toPx()
       val pommel = Path().apply {
@@ -2082,16 +2053,6 @@ fun ThemedStrengthSlider(
           size = Size(((thumbX - pad) - 1.dp.toPx()).coerceAtLeast(0f), slotH - 2.dp.toPx()),
           cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()),
         )
-
-        for (i in 0..maxIndex) {
-          val tx = pad + (i.toFloat() / maxIndex.coerceAtLeast(1)) * trackW
-          val isMajor = i in majorIndices
-          val tickLen = if (isMajor) 6.dp.toPx() else 3.5.dp.toPx()
-          val tickColor = if (isMajor) style.textSecondary.copy(alpha = 0.72f) else style.textMuted.copy(alpha = 0.42f)
-          val tickW = if (isMajor) 1.3.dp.toPx() else 1.dp.toPx()
-          drawLine(tickColor, Offset(tx, slotTop - 3.dp.toPx()), Offset(tx, slotTop - 3.dp.toPx() - tickLen), tickW)
-          drawLine(tickColor, Offset(tx, slotTop + slotH + 3.dp.toPx()), Offset(tx, slotTop + slotH + 3.dp.toPx() + tickLen), tickW)
-        }
 
         val capW = 18.dp.toPx()
         val capH = 26.dp.toPx()
@@ -2218,11 +2179,6 @@ fun ThemedStrengthSlider(
           size = Size((thumbX - pad).coerceAtLeast(0f), grooveH),
           cornerRadius = CornerRadius(grooveH / 2f, grooveH / 2f),
         )
-        for (i in majorIndices) {
-          val tx = pad + (i.toFloat() / maxIndex.coerceAtLeast(1)) * trackW
-          val tickColor = if (i <= clampedIndex) style.accentPrimary else style.textMuted.copy(alpha = 0.50f)
-          drawCircle(color = tickColor, radius = 1.8.dp.toPx(), center = Offset(tx, midY + 9.dp.toPx()))
-        }
         val capW = 18.dp.toPx()
         val capH = 24.dp.toPx()
         val capR = CornerRadius(6.dp.toPx(), 6.dp.toPx())

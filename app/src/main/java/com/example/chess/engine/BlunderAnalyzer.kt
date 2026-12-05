@@ -15,7 +15,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.util.Locale
 import kotlin.math.abs
 
 class LivePositionEvalTracker {
@@ -179,10 +178,8 @@ class BlunderAnalyzer(
           refutationPvSan = refutationPvSan,
           cpLoss = cpLoss,
         )
-      } else if (quality == MoveQuality.BEST) {
-        null to "Best move."
       } else {
-        null to "Good move."
+        null to ""
       }
 
       AnalyzedMove(
@@ -288,11 +285,11 @@ class BlunderAnalyzer(
 
           if (defendersAfterCapture == 0L && capVal >= 100) {
             return BlunderCategory.HUNG_PIECE to
-              "Leaves your $capturedName on $sqName undefended—$oppName captures it immediately with $oppFirstSan."
+              "Undefended $capturedName on $sqName; $oppName takes with $oppFirstSan."
           }
           if (capVal > attVal + 100) {
             return BlunderCategory.HUNG_PIECE to
-              "Drops your $capturedName on $sqName to a lesser piece—$oppName wins material immediately with $oppFirstSan."
+              "Drops $capturedName on $sqName; $oppName wins material with $oppFirstSan."
           }
         }
       }
@@ -332,15 +329,14 @@ class BlunderAnalyzer(
     if (materialLost >= 150 && captureCount >= 1) {
       val pvStr = refutationPvSan.take(3).joinToString(", ")
       val lossText = when {
-        materialLost in 150..250 -> "losing the exchange"
-        materialLost >= 800 -> "losing the Queen"
-        materialLost >= 450 -> "losing a Rook"
-        materialLost >= 280 -> "losing a full piece"
-        else -> "losing material"
+        materialLost in 150..250 -> "Loses the exchange"
+        materialLost >= 800 -> "Loses the Queen"
+        materialLost >= 450 -> "Loses a Rook"
+        materialLost >= 280 -> "Loses a piece"
+        else -> "Loses material"
       }
       val seqNote = if (pvStr.isNotEmpty()) " ($pvStr)" else ""
-      return BlunderCategory.BAD_TRADE to
-        "Allows a capture sequence$seqNote $lossText within ${refutationPvSan.size.coerceAtMost(3)} moves."
+      return BlunderCategory.BAD_TRADE to "$lossText$seqNote."
     }
 
     // 5. Check Missed Tactic on the mover's own turn before the blunder
@@ -352,22 +348,18 @@ class BlunderAnalyzer(
       val afterBest = boardBefore.clone()
       val givesCheck = afterBest.doMove(bestMove, true) && afterBest.isKingAttacked
       if (wasCapture || givesCheck || wasPromo) {
-        val qualifier = when {
-          givesCheck && wasCapture -> "which wins material with check"
-          givesCheck -> "which seizes the initiative with check"
-          wasPromo -> "which promotes decisively"
-          else -> "which wins clear material"
+        val reason = when {
+          givesCheck && wasCapture -> "Wins material with check."
+          givesCheck -> "Seizes the initiative with check."
+          wasPromo -> "Promotes pawn."
+          else -> "Wins material."
         }
-        return BlunderCategory.MISSED_TACTIC to
-          "Missed $bestMoveSan, $qualifier."
+        return BlunderCategory.MISSED_TACTIC to reason
       }
     }
 
-    // 6. Positional fallback
-    val pawnsLost = String.format(Locale.US, "%.1f", cpLoss / 100.0)
-    val bestHint = bestMoveSan?.let { " $it kept a much stronger position." } ?: ""
-    return BlunderCategory.POSITIONAL to
-      "Costs roughly $pawnsLost pawns of advantage.$bestHint"
+    // 6. Positional fallback (pawn delta and Best chip already show this cleanly)
+    return BlunderCategory.POSITIONAL to ""
   }
 
   private fun materialBalanceFor(board: Board, side: Side): Int {

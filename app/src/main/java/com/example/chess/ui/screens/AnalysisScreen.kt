@@ -37,7 +37,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Close
@@ -261,7 +260,7 @@ fun AnalysisScreen(
         }
         val headerTitle = if (state.mode == GameMode.VS_BOT && state.botBaseElo != null) {
           val lvl = BotDifficultyCatalog.byBaseRating(state.botBaseElo)
-          "vs ${lvl.tierTitle} (${ratingScale.formatRating(lvl.baseRating)} ${ratingScale.shortLabel})"
+          "vs ${ratingScale.formatRating(lvl.baseRating)}"
         } else {
           state.title
         }
@@ -875,12 +874,12 @@ private fun AnalysisLowerCards(
         onPlayRefutationStep = onPlayRefutationStep,
         onResetRefutation = onResetRefutation,
       )
-    } else {
+    } else if (state.isAnalyzing) {
       ThemedPanel(
         modifier = Modifier.fillMaxWidth(),
       ) {
         Text(
-          text = if (state.isAnalyzing) "Evaluating..." else "Starting position",
+          text = "Evaluating...",
           style = MaterialTheme.typography.bodyMedium,
           color = style.textSecondary,
           modifier = Modifier.padding(12.dp),
@@ -910,16 +909,16 @@ private fun AnalysisLowerCards(
               modifier = Modifier.size(19.dp),
             )
             Text(
-              text = "Drill ${state.dueDrillMistakeCount} ${if (state.dueDrillMistakeCount == 1) "mistake" else "mistakes"} from this game",
+              text = "Replay ${state.dueDrillMistakeCount} ${if (state.dueDrillMistakeCount == 1) "mistake" else "mistakes"}",
               style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
               color = style.textPrimary,
               modifier = Modifier.weight(1f),
             )
             Icon(
-              imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+              imageVector = Icons.Outlined.PlayArrow,
               contentDescription = null,
               tint = style.accentPrimary,
-              modifier = Modifier.size(16.dp),
+              modifier = Modifier.size(18.dp),
             )
           }
         }
@@ -947,9 +946,9 @@ private fun AnalysisLowerCards(
             )
             Text(
               text = if (waitText != null) {
-                "Mistakes cleared • Next review in $waitText"
+                "Next review in $waitText"
               } else {
-                "All mistakes from this game mastered"
+                "All caught up"
               },
               style = MaterialTheme.typography.labelLarge,
               color = style.textSecondary,
@@ -1242,11 +1241,13 @@ private fun AnalysisExplainerCard(
         }
       }
 
-      Text(
-        text = move.explanation,
-        style = MaterialTheme.typography.bodyLarge,
-        color = style.textPrimary,
-      )
+      if (move.explanation.isNotBlank()) {
+        Text(
+          text = move.explanation,
+          style = MaterialTheme.typography.bodyLarge,
+          color = style.textPrimary,
+        )
+      }
 
       if (move.bestMoveSan != null && move.quality != MoveQuality.BEST && move.quality != MoveQuality.GOOD) {
         FlowRow(

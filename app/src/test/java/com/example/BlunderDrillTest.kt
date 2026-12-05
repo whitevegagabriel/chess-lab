@@ -210,11 +210,16 @@ class BlunderDrillTest {
     val c4 = base.copy(cardId = "c4")
     val queue = listOf(c1, c2, c3, c4)
 
-    // Skip moves head to end
+    // Skip removes card from the current session queue so skipping all reaches completion
     assertEquals(
-      listOf("c2", "c3", "c4", "c1"),
+      listOf("c2", "c3", "c4"),
       BlunderDrillManager.nextSessionQueue(queue, DrillQueueAction.SKIP).map { it.cardId },
     )
+    var remaining = queue
+    repeat(queue.size) {
+      remaining = BlunderDrillManager.nextSessionQueue(remaining, DrillQueueAction.SKIP)
+    }
+    assertTrue(remaining.isEmpty())
     // Failed re-queues 2 slots ahead
     assertEquals(
       listOf("c2", "c3", "c1", "c4"),
@@ -230,8 +235,6 @@ class BlunderDrillTest {
       listOf("c2", "c3", "c4"),
       BlunderDrillManager.nextSessionQueue(queue, DrillQueueAction.CLEAN_PASS).map { it.cardId },
     )
-    // Skipping the last remaining card completes cleanly
-    assertTrue(BlunderDrillManager.nextSessionQueue(listOf(c1), DrillQueueAction.SKIP).isEmpty())
   }
 
   @Test

@@ -810,12 +810,12 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     val whiteName = when {
       state.mode == GameMode.LOCAL_PASS_AND_PLAY -> "White (Local)"
       state.playerSide == PieceColor.WHITE -> "You"
-      else -> "KnightLab (${scale.formatRating(state.botLevel.baseRating)} ${scale.shortLabel})"
+      else -> "KnightLab (${scale.formatRating(state.botLevel.baseRating)})"
     }
     val blackName = when {
       state.mode == GameMode.LOCAL_PASS_AND_PLAY -> "Black (Local)"
       state.playerSide == PieceColor.BLACK -> "You"
-      else -> "KnightLab (${scale.formatRating(state.botLevel.baseRating)} ${scale.shortLabel})"
+      else -> "KnightLab (${scale.formatRating(state.botLevel.baseRating)})"
     }
 
     val pgn = ChessHelpers.buildPgn(
@@ -891,7 +891,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       return
     }
     val whiteName = if (state.mode == GameMode.LOCAL_PASS_AND_PLAY) "White (Local)" else "Player"
-    val blackName = if (state.mode == GameMode.LOCAL_PASS_AND_PLAY) "Black (Local)" else state.botLevel.tierTitle
+    val blackName = if (state.mode == GameMode.LOCAL_PASS_AND_PLAY) "Black (Local)" else "Computer"
     val saved = SavedGame(
       id = state.gameId,
       createdAtMillis = System.currentTimeMillis(),
@@ -930,9 +930,9 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       GameMode.VS_BOT -> {
         val lvl = baseElo?.let { BotDifficultyCatalog.byBaseRating(it) }
         if (lvl != null) {
-          "vs ${lvl.tierTitle} (${scale.formatRating(lvl.baseRating)} ${scale.shortLabel})"
+          "vs ${scale.formatRating(lvl.baseRating)}"
         } else {
-          "vs Bot"
+          "vs Computer"
         }
       }
     }
@@ -2198,11 +2198,11 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   private fun terminalStatusNote(board: Board): String? = when {
     board.isMated -> {
       val winner = if (board.sideToMove == Side.BLACK) "White" else "Black"
-      "Checkmate — $winner wins"
+      "Checkmate, $winner wins"
     }
     board.isStaleMate -> "Stalemate"
-    board.isInsufficientMaterial -> "Draw — insufficient material"
-    board.isRepetition(3) -> "Draw — repetition"
+    board.isInsufficientMaterial -> "Draw: insufficient material"
+    board.isRepetition(3) -> "Draw: repetition"
     board.isDraw -> "Draw"
     else -> null
   }
