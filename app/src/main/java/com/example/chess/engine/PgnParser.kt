@@ -2,6 +2,7 @@ package com.example.chess.engine
 
 import com.example.chess.model.GameMode
 import com.example.chess.model.MoveRecord
+import com.example.chess.model.ReviewSide
 import com.example.chess.model.SavedGame
 import com.example.chess.model.TimeControl
 import com.example.chess.ui.components.PieceColor
@@ -23,7 +24,26 @@ object PgnParser {
   private val SAN_REGEX = Regex("""^([KQRBN])?([a-h])?([1-8])?x?([a-h][1-8])(?:=?([QRBNqrbn]))?$""")
   private val RESULT_TOKENS = setOf("1-0", "0-1", "1/2-1/2", "*")
 
-  fun parse(rawInput: String): PgnParseResult {
+  fun extractPlayerNames(rawInput: String): Pair<String?, String?> {
+    var white: String? = null
+    var black: String? = null
+    for (line in rawInput.lines()) {
+      val clean = line.trim()
+      if (clean.isEmpty()) continue
+      val m = TAG_REGEX.matchEntire(clean) ?: break
+      val key = m.groupValues[1]
+      val value = m.groupValues[2].replace("\\\"", "\"").trim().takeIf { it.isNotEmpty() && it != "?" }
+      if (key == "White") white = value
+      if (key == "Black") black = value
+    }
+    return white to black
+  }
+
+  fun parse(
+    rawInput: String,
+    reviewSide: ReviewSide = ReviewSide.BOTH,
+    mistakeReviewEnabled: Boolean = true,
+  ): PgnParseResult {
     val trimmed = rawInput.trim()
     if (trimmed.isEmpty()) {
       return PgnParseResult.Error("Paste a PGN or move list to import.")
@@ -129,7 +149,7 @@ object PgnParser {
       createdAtMillis = System.currentTimeMillis(),
       mode = GameMode.IMPORTED_PGN,
       botStrength = null,
-      playerSideName = PieceColor.WHITE.name,
+      playerSideName = if (reviewSide == ReviewSide.BLACK) PieceColor.BLACK.name else PieceColor.WHITE.name,
       timeControl = TimeControl.UNTIMED,
       result = result,
       resultReason = reason,
@@ -138,6 +158,8 @@ object PgnParser {
       analysis = null,
       whiteName = whiteName,
       blackName = blackName,
+      mistakeReviewEnabled = mistakeReviewEnabled,
+      reviewSides = reviewSide,
     )
     return PgnParseResult.Success(saved)
   }

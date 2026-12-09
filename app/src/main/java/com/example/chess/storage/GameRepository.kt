@@ -50,6 +50,20 @@ class GameRepository(private val context: Context) {
     updated
   }
 
+  suspend fun updateReviewSettings(
+    gameId: String,
+    mistakeReviewEnabled: Boolean? = null,
+    reviewSides: com.example.chess.model.ReviewSide? = null,
+  ): SavedGame? = withContext(Dispatchers.IO) {
+    val existing = loadGame(gameId) ?: return@withContext null
+    val updated = existing.copy(
+      mistakeReviewEnabled = mistakeReviewEnabled ?: existing.mistakeReviewEnabled,
+      reviewSides = reviewSides ?: existing.reviewSides,
+    )
+    saveGame(updated)
+    updated
+  }
+
   suspend fun deleteGame(id: String) = withContext(Dispatchers.IO) {
     File(gamesDir, "$id.json").delete()
     File(gamesDir, "$id.pgn").delete()

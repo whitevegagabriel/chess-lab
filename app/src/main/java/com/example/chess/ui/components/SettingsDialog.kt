@@ -22,10 +22,10 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -35,7 +35,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +43,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,6 +56,10 @@ import com.example.chess.model.MaterialPalette
 import com.example.chess.model.RatingScale
 import com.example.chess.model.RoyalPrototype
 import com.example.chess.model.ThemeBrightness
+import com.example.chess.ui.components.ThemedDialog
+import com.example.chess.ui.components.ThemedDialogActionPill
+import com.example.chess.ui.components.rememberWaterDropletState
+import com.example.chess.ui.components.waterDropletContainer
 import com.example.ui.theme.KnightLabTheme
 
 @Composable
@@ -79,15 +84,18 @@ fun SettingsDialog(
   onDismiss: () -> Unit,
 ) {
   val style = KnightLabTheme.style
+  val clipboardManager = LocalClipboardManager.current
   var showSchemePicker by remember { mutableStateOf(false) }
   var showPrototypePicker by remember { mutableStateOf(false) }
   var showLanguagePicker by remember { mutableStateOf(false) }
+  var copiedSamplePgn by remember { mutableStateOf(false) }
   val isM3 = designLanguage == DesignLanguage.MATERIAL_EXPRESSIVE
 
-  AlertDialog(
+  val isWater = designLanguage == DesignLanguage.WATERMORPHISM
+
+  ThemedDialog(
     onDismissRequest = onDismiss,
-    containerColor = style.dialogSurface,
-    shape = themedPanelShape(style),
+    scrollBody = true,
     title = {
       Text(
         text = "Settings",
@@ -96,22 +104,34 @@ fun SettingsDialog(
       )
     },
     text = {
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-      ) {
-        val pickerRowShape = if (isM3) RoundedCornerShape(16.dp) else themedControlShape(style, isM3 = false)
+      val pickerRowShape = if (isM3) RoundedCornerShape(16.dp) else themedControlShape(style, isM3 = false)
+      val themeRowDroplet = if (isWater) rememberWaterDropletState(gridCols = 28, gridRows = 14) else null
 
         // Design System selector
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .clip(pickerRowShape)
-            .background(style.surfaceRecessed)
             .then(
-              if (isM3) Modifier else Modifier.border(1.dp, style.outline, pickerRowShape),
+              if (themeRowDroplet != null) {
+                Modifier.waterDropletContainer(
+                  state = themeRowDroplet,
+                  cornerRadius = style.controlRadius,
+                  baseFill = style.surfaceRecessed,
+                  accentTint = style.accentPrimaryLight,
+                  refractStrengthDp = 4.2f,
+                  fresnelStrength = 0.62f,
+                  restInsetDp = 1.2f,
+                  deformAmplitude = 0.72f,
+                  castShadowAlpha = 0.55f,
+                )
+              } else {
+                Modifier
+                  .clip(pickerRowShape)
+                  .background(style.surfaceRecessed)
+                  .then(
+                    if (isM3) Modifier else Modifier.border(1.dp, style.outline, pickerRowShape),
+                  )
+              },
             )
             .clickable { showLanguagePicker = true }
             .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -409,84 +429,177 @@ fun SettingsDialog(
               color = style.textSecondary,
             )
             val buttonShape = themedControlShape(style, isM3)
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              FilledTonalButton(
-                onClick = onInjectSampleData,
-                shape = buttonShape,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                  containerColor = style.accentPrimary.copy(alpha = 0.16f),
-                  contentColor = style.accentPrimary,
-                ),
-                modifier = Modifier
-                  .weight(1f)
-                  .testTag("settings_inject_sample_blunders"),
+            if (isWater) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
+                ThemedDialogActionPill(
+                  onClick = onInjectSampleData,
+                  prominent = false,
+                  height = 40.dp,
+                  modifier = Modifier
+                    .weight(1f)
+                    .testTag("settings_inject_sample_blunders"),
+                ) {
+                  Text(
+                    text = "Load samples",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+                ThemedDialogActionPill(
+                  onClick = onClearSampleData,
+                  enabled = hasSampleData,
+                  prominent = false,
+                  height = 40.dp,
+                  modifier = Modifier.testTag("settings_clear_sample_blunders"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Text(
+                    text = "Clear",
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                  )
+                }
+              }
+              ThemedDialogActionPill(
+                onClick = {
+                  clipboardManager.setText(AnnotatedString(TestDataHooks.samplePgnForClipboard))
+                  copiedSamplePgn = true
+                },
+                prominent = copiedSamplePgn,
+                height = 40.dp,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("settings_copy_sample_pgn"),
+              ) {
+                Icon(
+                  imageVector = if (copiedSamplePgn) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp),
+                )
                 Text(
-                  text = "Load samples",
+                  text = if (copiedSamplePgn) "Sample PGN copied" else "Copy sample PGN",
                   style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
               }
+            } else {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                FilledTonalButton(
+                  onClick = onInjectSampleData,
+                  shape = buttonShape,
+                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                  colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = style.accentPrimary.copy(alpha = 0.16f),
+                    contentColor = style.accentPrimary,
+                  ),
+                  modifier = Modifier
+                    .weight(1f)
+                    .testTag("settings_inject_sample_blunders"),
+                ) {
+                  Text(
+                    text = "Load samples",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+                OutlinedButton(
+                  onClick = onClearSampleData,
+                  enabled = hasSampleData,
+                  shape = buttonShape,
+                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                  colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = style.textPrimary,
+                    disabledContentColor = style.textMuted,
+                  ),
+                  border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (hasSampleData) style.outline else style.hairline,
+                  ),
+                  modifier = Modifier.testTag("settings_clear_sample_blunders"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text(
+                    text = "Clear",
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                  )
+                }
+              }
               OutlinedButton(
-                onClick = onClearSampleData,
-                enabled = hasSampleData,
+                onClick = {
+                  clipboardManager.setText(AnnotatedString(TestDataHooks.samplePgnForClipboard))
+                  copiedSamplePgn = true
+                },
                 shape = buttonShape,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 colors = ButtonDefaults.outlinedButtonColors(
-                  contentColor = style.textPrimary,
-                  disabledContentColor = style.textMuted,
+                  contentColor = if (copiedSamplePgn) style.accentPrimary else style.textPrimary,
                 ),
                 border = androidx.compose.foundation.BorderStroke(
                   1.dp,
-                  if (hasSampleData) style.outline else style.hairline,
+                  if (copiedSamplePgn) style.accentPrimary else style.outline,
                 ),
-                modifier = Modifier.testTag("settings_clear_sample_blunders"),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("settings_copy_sample_pgn"),
               ) {
                 Icon(
-                  imageVector = Icons.Outlined.DeleteOutline,
+                  imageVector = if (copiedSamplePgn) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
                   contentDescription = null,
                   modifier = Modifier.size(16.dp),
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                  text = "Clear",
-                  style = MaterialTheme.typography.labelMedium,
+                  text = if (copiedSamplePgn) "Sample PGN copied" else "Copy sample PGN",
+                  style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                   maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
                 )
               }
             }
           }
         }
-      }
     },
     confirmButton = {
-      TextButton(
+      ThemedDialogActionPill(
         onClick = onDismiss,
+        prominent = true,
+        height = 40.dp,
         modifier = Modifier.testTag("settings_done_button"),
       ) {
-        Text("Done", color = style.accentPrimary, fontWeight = FontWeight.Bold)
+        Text("Done", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
       }
     },
   )
 
   if (showLanguagePicker) {
-    AlertDialog(
+    ThemedDialog(
       onDismissRequest = { showLanguagePicker = false },
-      containerColor = style.dialogSurface,
-      shape = themedPanelShape(style),
+      scrollBody = true,
       title = {
         Text("Theme", style = MaterialTheme.typography.titleLarge, color = style.textPrimary)
       },
       text = {
         Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
+          modifier = Modifier.fillMaxWidth(),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           DesignLanguage.entries.forEach { lang ->
@@ -496,15 +609,35 @@ fun SettingsDialog(
             } else {
               RoundedCornerShape(16.dp)
             }
+            val useWaterOptics = designLanguage == DesignLanguage.WATERMORPHISM || lang == DesignLanguage.WATERMORPHISM
+            val optionDroplet = if (useWaterOptics) rememberWaterDropletState(gridCols = 28, gridRows = 14) else null
             Row(
               modifier = Modifier
                 .fillMaxWidth()
-                .clip(optionShape)
-                .background(if (selected) style.lcdBg else style.surfaceRecessed)
-                .border(
-                  width = if (selected) 1.5.dp else 1.dp,
-                  color = if (selected) style.accentPrimary else style.outline,
-                  shape = optionShape,
+                .then(
+                  if (optionDroplet != null) {
+                    Modifier.waterDropletContainer(
+                      state = optionDroplet,
+                      cornerRadius = 16.dp,
+                      baseFill = if (selected) style.lcdBg else style.surfaceRecessed,
+                      accentTint = style.accentPrimaryLight,
+                      selected = selected,
+                      refractStrengthDp = 4.2f,
+                      fresnelStrength = 0.65f,
+                      restInsetDp = 1.2f,
+                      deformAmplitude = 0.72f,
+                      castShadowAlpha = 0.45f,
+                    )
+                  } else {
+                    Modifier
+                      .clip(optionShape)
+                      .background(if (selected) style.lcdBg else style.surfaceRecessed)
+                      .border(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) style.accentPrimary else style.outline,
+                        shape = optionShape,
+                      )
+                  },
                 )
                 .clickable {
                   onSelectDesignLanguage(lang)
@@ -531,7 +664,7 @@ fun SettingsDialog(
                 Icon(
                   imageVector = Icons.Outlined.Check,
                   contentDescription = "Selected",
-                  tint = style.accentPrimary,
+                  tint = style.lcdText,
                   modifier = Modifier
                     .padding(start = 8.dp)
                     .clip(CircleShape)
@@ -543,8 +676,12 @@ fun SettingsDialog(
         }
       },
       confirmButton = {
-        TextButton(onClick = { showLanguagePicker = false }) {
-          Text("Done", color = style.accentPrimary, fontWeight = FontWeight.Bold)
+        ThemedDialogActionPill(
+          onClick = { showLanguagePicker = false },
+          prominent = true,
+          height = 40.dp,
+        ) {
+          Text("Done", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
         }
       },
     )

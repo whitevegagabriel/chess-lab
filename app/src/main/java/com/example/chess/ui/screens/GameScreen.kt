@@ -31,9 +31,6 @@ import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SwapVert
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -41,7 +38,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,14 +74,17 @@ import com.example.chess.ui.components.MoveHistoryStrip
 import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
 import com.example.chess.ui.components.SettingsDialog
+import com.example.chess.ui.components.ThemedDialog
+import com.example.chess.ui.components.ThemedDialogActionPill
 import com.example.chess.ui.components.ThemedDivider
 import com.example.chess.ui.components.ThemedLcdWell
 import com.example.chess.ui.components.ThemedPrimaryButton
 import com.example.chess.ui.components.ThemedStatusDot
 import com.example.chess.ui.components.UiPiece
+import com.example.chess.ui.components.rememberWaterDropletState
 import com.example.chess.ui.components.themedChipShape
 import com.example.chess.ui.components.themedControlShape
-import com.example.chess.ui.components.themedPanelShape
+import com.example.chess.ui.components.waterDropletContainer
 import com.example.ui.theme.KnightLabTheme
 import com.example.ui.theme.contrastInkOn
 import java.util.Locale
@@ -160,6 +159,7 @@ fun GameScreen(
   BackHandler(onBack = onNavigateBack)
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  val isWater = style.language == DesignLanguage.WATERMORPHISM
   var showResignConfirm by remember { mutableStateOf(false) }
   var showSettingsDialog by remember { mutableStateOf(false) }
 
@@ -241,41 +241,95 @@ fun GameScreen(
           }
         } else if (isInspectingPast) {
           val liveShape = themedChipShape(style, isM3)
-          Surface(
-            color = if (isM3) MaterialTheme.colorScheme.primaryContainer else style.surfaceElevated,
-            shape = liveShape,
-            modifier = Modifier
-              .padding(end = 8.dp)
-              .clip(liveShape)
-              .then(
-                if (isM3) Modifier else Modifier.border(1.dp, style.accentPrimary.copy(alpha = 0.65f), liveShape),
+          if (isWater) {
+            val liveDroplet = rememberWaterDropletState(gridCols = 24, gridRows = 12)
+            Box(
+              modifier = Modifier
+                .padding(end = 8.dp)
+                .waterDropletContainer(
+                  state = liveDroplet,
+                  cornerRadius = 16.dp,
+                  baseFill = style.surfaceElevated,
+                  accentTint = style.accentPrimaryLight,
+                  selected = true,
+                  refractStrengthDp = 3.8f,
+                  fresnelStrength = 0.65f,
+                  restInsetDp = 1.0f,
+                  deformAmplitude = 0.72f,
+                  castShadowAlpha = 0f,
+                )
+                .clickable { onSelectInspectPly(state.moves.size) },
+            ) {
+              Text(
+                text = "Live position",
+                style = MaterialTheme.typography.labelSmall,
+                color = style.accentPrimary,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
               )
-              .clickable { onSelectInspectPly(state.moves.size) },
-          ) {
-            Text(
-              text = "Live position",
-              style = MaterialTheme.typography.labelSmall,
-              color = if (isM3) MaterialTheme.colorScheme.onPrimaryContainer else style.accentPrimary,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            )
+            }
+          } else {
+            Surface(
+              color = if (isM3) MaterialTheme.colorScheme.primaryContainer else style.surfaceElevated,
+              shape = liveShape,
+              modifier = Modifier
+                .padding(end = 8.dp)
+                .clip(liveShape)
+                .then(
+                  if (isM3) Modifier else Modifier.border(1.dp, style.accentPrimary.copy(alpha = 0.65f), liveShape),
+                )
+                .clickable { onSelectInspectPly(state.moves.size) },
+            ) {
+              Text(
+                text = "Live position",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isM3) MaterialTheme.colorScheme.onPrimaryContainer else style.accentPrimary,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+              )
+            }
           }
         } else {
           val tcShape = themedChipShape(style, isM3)
-          Surface(
-            color = if (isM3) MaterialTheme.colorScheme.secondaryContainer else style.surface,
-            shape = tcShape,
-            modifier = Modifier
-              .padding(end = 4.dp)
-              .then(
-                if (isM3) Modifier else Modifier.border(1.dp, style.hairline, tcShape),
-              ),
-          ) {
-            Text(
-              text = state.timeControl.label,
-              style = MaterialTheme.typography.labelSmall,
-              color = if (isM3) MaterialTheme.colorScheme.onSecondaryContainer else style.textSecondary,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            )
+          if (isWater) {
+            val tcDroplet = rememberWaterDropletState(gridCols = 20, gridRows = 12)
+            Box(
+              modifier = Modifier
+                .padding(end = 4.dp)
+                .waterDropletContainer(
+                  state = tcDroplet,
+                  cornerRadius = 16.dp,
+                  baseFill = style.surface,
+                  accentTint = style.accentPrimaryLight,
+                  refractStrengthDp = 3.5f,
+                  fresnelStrength = 0.6f,
+                  restInsetDp = 1.0f,
+                  deformAmplitude = 0.65f,
+                  castShadowAlpha = 0f,
+                ),
+            ) {
+              Text(
+                text = state.timeControl.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = style.textSecondary,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+              )
+            }
+          } else {
+            Surface(
+              color = if (isM3) MaterialTheme.colorScheme.secondaryContainer else style.surface,
+              shape = tcShape,
+              modifier = Modifier
+                .padding(end = 4.dp)
+                .then(
+                  if (isM3) Modifier else Modifier.border(1.dp, style.hairline, tcShape),
+                ),
+            ) {
+              Text(
+                text = state.timeControl.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isM3) MaterialTheme.colorScheme.onSecondaryContainer else style.textSecondary,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+              )
+            }
           }
         }
         IconButton(
@@ -401,9 +455,12 @@ fun GameScreen(
         modifier = Modifier
           .fillMaxWidth()
           .clip(bottomBarShape)
-          .background(style.surface)
-          .padding(horizontal = if (isM3) 8.dp else if (isWizard) 8.dp else 0.dp, vertical = if (isM3 || isWizard) 6.dp else 4.dp),
-        horizontalArrangement = if (isWizard) Arrangement.spacedBy(6.dp) else Arrangement.SpaceEvenly,
+          .background(if (isWater) style.surface.copy(alpha = 0.68f) else style.surface)
+          .padding(
+            horizontal = if (isM3 || isWizard || isWater) 10.dp else 0.dp,
+            vertical = if (isM3 || isWizard || isWater) 7.dp else 4.dp,
+          ),
+        horizontalArrangement = if (isWizard || isWater) Arrangement.spacedBy(8.dp) else Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
       ) {
         BottomActionButton(
@@ -452,10 +509,8 @@ fun GameScreen(
   val promo = state.pendingPromotion
   if (promo != null) {
     val tileShape = themedControlShape(style, isM3)
-    AlertDialog(
+    ThemedDialog(
       onDismissRequest = onCancelPromotion,
-      containerColor = style.dialogSurface,
-      shape = themedPanelShape(style),
       title = {
         Text(
           text = "Promote Pawn",
@@ -469,12 +524,30 @@ fun GameScreen(
           horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
           listOf(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT).forEach { type ->
+            val promoDroplet = if (isWater) rememberWaterDropletState(gridCols = 20, gridRows = 20) else null
             Box(
               modifier = Modifier
                 .size(60.dp)
-                .clip(tileShape)
-                .background(style.surfaceElevated)
-                .border(1.dp, style.outline, tileShape)
+                .then(
+                  if (promoDroplet != null) {
+                    Modifier.waterDropletContainer(
+                      state = promoDroplet,
+                      cornerRadius = style.controlRadius,
+                      baseFill = style.surfaceElevated,
+                      accentTint = style.accentPrimaryLight,
+                      refractStrengthDp = 5.0f,
+                      fresnelStrength = 0.72f,
+                      restInsetDp = 1.4f,
+                      deformAmplitude = 0.9f,
+                      castShadowAlpha = 0.75f,
+                    )
+                  } else {
+                    Modifier
+                      .clip(tileShape)
+                      .background(style.surfaceElevated)
+                      .border(1.dp, style.outline, tileShape)
+                  },
+                )
                 .clickable { onChoosePromotion(type) }
                 .testTag("promote_${type.name.lowercase()}"),
               contentAlignment = Alignment.Center,
@@ -487,10 +560,9 @@ fun GameScreen(
           }
         }
       },
-      confirmButton = {},
       dismissButton = {
-        TextButton(onClick = onCancelPromotion) {
-          Text("Cancel", color = style.textSecondary)
+        ThemedDialogActionPill(onClick = onCancelPromotion, prominent = false, height = 40.dp) {
+          Text("Cancel", style = MaterialTheme.typography.labelLarge)
         }
       },
     )
@@ -498,27 +570,26 @@ fun GameScreen(
 
   // Resign Confirmation Dialog
   if (showResignConfirm) {
-    AlertDialog(
+    ThemedDialog(
       onDismissRequest = { showResignConfirm = false },
-      containerColor = style.dialogSurface,
-      shape = themedPanelShape(style),
-      title = { Text("Resign?", color = style.textPrimary) },
+      title = { Text("Resign?", style = MaterialTheme.typography.titleLarge, color = style.textPrimary) },
+      dismissButton = {
+        ThemedDialogActionPill(onClick = { showResignConfirm = false }, prominent = false, height = 40.dp) {
+          Text("Cancel", style = MaterialTheme.typography.labelLarge)
+        }
+      },
       confirmButton = {
-        Button(
+        ThemedDialogActionPill(
           onClick = {
             showResignConfirm = false
             onResign()
           },
-          shape = themedControlShape(style, isM3),
-          colors = ButtonDefaults.buttonColors(containerColor = style.evalBlunder),
+          prominent = true,
+          accentColor = style.evalBlunder,
+          height = 40.dp,
           modifier = Modifier.testTag("confirm_resign_button"),
         ) {
-          Text("Resign", color = Color.White)
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = { showResignConfirm = false }) {
-          Text("Cancel", color = style.textSecondary)
+          Text("Resign", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
         }
       },
     )
@@ -640,33 +711,64 @@ private fun PlayerBar(
         else -> style.surfaceRecessed
       }
       val clockShape = themedChipShape(style, isM3)
-      Surface(
-        color = activeClockBg,
-        shape = clockShape,
-        modifier = if (isM3) {
-          Modifier
-        } else {
-          Modifier.border(
-            width = 1.dp,
-            color = if (isActiveTurn) style.accentPrimary else style.hairline,
-            shape = clockShape,
-          )
-        },
-      ) {
-        Text(
-          text = formatClock(timeRemainingMs),
-          style = MaterialTheme.typography.titleMedium.copy(
-            fontWeight = FontWeight.Bold,
-            fontFamily = style.monoFontFamily,
-            fontFeatureSettings = "tnum",
+      val isWaterClock = style.language == DesignLanguage.WATERMORPHISM
+      val clockInk = when {
+        isActiveTurn && lowTime -> Color.White
+        isActiveTurn -> style.lcdText
+        else -> style.textSecondary
+      }
+      if (isWaterClock) {
+        val clockDroplet = rememberWaterDropletState(gridCols = 22, gridRows = 14)
+        Box(
+          modifier = Modifier.waterDropletContainer(
+            state = clockDroplet,
+            cornerRadius = 16.dp,
+            baseFill = activeClockBg,
+            accentTint = if (isActiveTurn && lowTime) style.evalBlunder else style.accentPrimaryLight,
+            selected = isActiveTurn,
+            refractStrengthDp = 3.8f,
+            fresnelStrength = 0.65f,
+            restInsetDp = 1.0f,
+            deformAmplitude = 0.7f,
+            castShadowAlpha = if (isActiveTurn) 0.55f else 0.25f,
           ),
-          color = when {
-            isActiveTurn && lowTime -> Color.White
-            isActiveTurn -> style.lcdText
-            else -> style.textSecondary
+        ) {
+          Text(
+            text = formatClock(timeRemainingMs),
+            style = MaterialTheme.typography.titleMedium.copy(
+              fontWeight = FontWeight.Bold,
+              fontFamily = style.monoFontFamily,
+              fontFeatureSettings = "tnum",
+            ),
+            color = clockInk,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+          )
+        }
+      } else {
+        Surface(
+          color = activeClockBg,
+          shape = clockShape,
+          modifier = if (isM3) {
+            Modifier
+          } else {
+            Modifier.border(
+              width = 1.dp,
+              color = if (isActiveTurn) style.accentPrimary else style.hairline,
+              shape = clockShape,
+            )
           },
-          modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-        )
+        ) {
+          Text(
+            text = formatClock(timeRemainingMs),
+            style = MaterialTheme.typography.titleMedium.copy(
+              fontWeight = FontWeight.Bold,
+              fontFamily = style.monoFontFamily,
+              fontFeatureSettings = "tnum",
+            ),
+            color = clockInk,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+          )
+        }
       }
     }
   }
@@ -684,13 +786,28 @@ private fun BottomActionButton(
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val isWizard = style.language == DesignLanguage.WIZARD_CHESS
+  val isWater = style.language == DesignLanguage.WATERMORPHISM
   val keyShape = if (isM3) RoundedCornerShape(16.dp) else themedControlShape(style, isM3 = false)
+  val btnDroplet = if (isWater) rememberWaterDropletState(gridCols = 22, gridRows = 16) else null
   Column(
     modifier = modifier
-      .clip(keyShape)
       .then(
-        if (isWizard) {
-          Modifier
+        when {
+          btnDroplet != null -> Modifier.waterDropletContainer(
+            state = btnDroplet,
+            cornerRadius = style.controlRadius,
+            baseFill = if (enabled) style.surfaceElevated else style.surfaceRecessed.copy(alpha = 0.55f),
+            accentTint = if (enabled && tint == style.evalBlunder) style.evalBlunder else if (enabled) style.accentPrimaryLight else style.outline,
+            alpha = if (enabled) 1f else 0.52f,
+            refractStrengthDp = 4.4f,
+            fresnelStrength = 0.68f,
+            restInsetDp = 1.2f,
+            deformAmplitude = 0.85f,
+            castShadowAlpha = if (enabled) 0.58f else 0f,
+            touchEnabled = enabled,
+          )
+          isWizard -> Modifier
+            .clip(keyShape)
             .background(if (enabled) style.surfaceElevated else style.surfaceRecessed.copy(alpha = 0.72f))
             .border(
               width = 1.dp,
@@ -707,8 +824,7 @@ private fun BottomActionButton(
                 )
               }
             }
-        } else {
-          Modifier
+          else -> Modifier.clip(keyShape)
         },
       )
       .clickable(enabled = enabled, onClick = onClick)

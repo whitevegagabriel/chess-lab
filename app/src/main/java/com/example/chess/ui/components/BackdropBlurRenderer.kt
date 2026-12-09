@@ -61,23 +61,24 @@ object BackdropBlurRenderer {
       canvas.drawCircle(cx, cy, r, p)
     }
 
+    val waveTone = if (style.isDark) style.accentPrimary else style.accentPrimaryLight
     drawOrb(
       wf * 0.18f,
       hf * 0.20f,
       wf * 0.72f,
-      style.ambientGlowA.copy(alpha = (if (style.isDark) 0.62f else 0.34f) * intensity).toArgb(),
+      style.ambientGlowA.copy(alpha = (if (style.isDark) 0.50f else 0.28f) * intensity).toArgb(),
     )
     drawOrb(
       wf * 0.86f,
       hf * 0.48f,
       wf * 0.70f,
-      style.ambientGlowB.copy(alpha = (if (style.isDark) 0.52f else 0.28f) * intensity).toArgb(),
+      style.ambientGlowB.copy(alpha = (if (style.isDark) 0.42f else 0.24f) * intensity).toArgb(),
     )
     drawOrb(
       wf * 0.28f,
       hf * 0.80f,
       wf * 0.64f,
-      style.accentPrimary.copy(alpha = (if (style.isDark) 0.40f else 0.22f) * intensity).toArgb(),
+      waveTone.copy(alpha = (if (style.isDark) 0.34f else 0.22f) * intensity).toArgb(),
     )
 
     val ribbonPath = Path().apply {
@@ -94,9 +95,9 @@ object BackdropBlurRenderer {
         wf,
         0f,
         intArrayOf(
-          style.accentPrimary.copy(alpha = 0.20f * intensity).toArgb(),
-          style.accentPrimaryLight.copy(alpha = 0.60f * intensity).toArgb(),
-          style.accentPrimary.copy(alpha = 0.22f * intensity).toArgb(),
+          waveTone.copy(alpha = 0.16f * intensity).toArgb(),
+          style.accentPrimaryLight.copy(alpha = 0.38f * intensity).toArgb(),
+          waveTone.copy(alpha = 0.18f * intensity).toArgb(),
         ),
         null,
         Shader.TileMode.CLAMP,
@@ -118,9 +119,9 @@ object BackdropBlurRenderer {
         wf,
         0f,
         intArrayOf(
-          style.ambientGlowB.copy(alpha = 0.26f * intensity).toArgb(),
-          style.accentPrimary.copy(alpha = 0.50f * intensity).toArgb(),
-          style.accentPrimaryLight.copy(alpha = 0.24f * intensity).toArgb(),
+          style.ambientGlowB.copy(alpha = 0.20f * intensity).toArgb(),
+          waveTone.copy(alpha = 0.34f * intensity).toArgb(),
+          style.accentPrimaryLight.copy(alpha = 0.18f * intensity).toArgb(),
         ),
         null,
         Shader.TileMode.CLAMP,
@@ -131,7 +132,7 @@ object BackdropBlurRenderer {
     val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       this.style = Paint.Style.STROKE
       strokeWidth = (wf * 0.008f).coerceAtLeast(1f)
-      color = style.accentPrimaryLight.copy(alpha = (if (style.isDark) 0.34f else 0.26f) * intensity).toArgb()
+      color = style.accentPrimaryLight.copy(alpha = (if (style.isDark) 0.28f else 0.24f) * intensity).toArgb()
     }
     canvas.drawCircle(wf * 0.78f, hf * 0.30f, (wf * 0.24f).coerceAtLeast(1f), ringPaint)
 

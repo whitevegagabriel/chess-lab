@@ -50,7 +50,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.SwapVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -61,8 +60,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,6 +87,7 @@ import com.example.chess.model.MaterialPalette
 import com.example.chess.model.MoveQuality
 import com.example.chess.model.MoveRecord
 import com.example.chess.model.RatingScale
+import com.example.chess.model.ReviewSide
 import com.example.chess.model.RoyalPrototype
 import com.example.chess.model.ThemeBrightness
 import com.example.chess.ui.components.BoardArrow
@@ -98,14 +99,18 @@ import com.example.chess.ui.components.MoveHistoryStrip
 import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
 import com.example.chess.ui.components.SettingsDialog
+import com.example.chess.ui.components.ThemedChoiceTile
+import com.example.chess.ui.components.ThemedDialog
+import com.example.chess.ui.components.ThemedDialogActionPill
 import com.example.chess.ui.components.ThemedDivider
 import com.example.chess.ui.components.ThemedLcdWell
 import com.example.chess.ui.components.ThemedPanel
 import com.example.chess.ui.components.ThemedPrimaryButton
 import com.example.chess.ui.components.UiPiece
+import com.example.chess.ui.components.rememberWaterDropletState
 import com.example.chess.ui.components.themedChipShape
 import com.example.chess.ui.components.themedControlShape
-import com.example.chess.ui.components.themedPanelShape
+import com.example.chess.ui.components.waterDropletContainer
 import com.example.ui.theme.KnightLabTheme
 import com.example.ui.theme.contrastInkOn
 import java.util.Locale
@@ -116,6 +121,8 @@ data class AnalysisUiState(
   val gameId: String = "",
   val mode: GameMode = GameMode.VS_BOT,
   val playerSide: PieceColor = PieceColor.WHITE,
+  val reviewSides: ReviewSide = ReviewSide.BOTH,
+  val mistakeReviewEnabled: Boolean = true,
   val botBaseElo: Int? = null,
   val title: String = "Game Analysis",
   val resultSummary: String = "",
@@ -151,7 +158,12 @@ data class AnalysisUiState(
 ) {
   fun isBlunderHighlighted(move: AnalyzedMove): Boolean = when (mode) {
     GameMode.VS_BOT -> move.isWhiteMove == (playerSide == PieceColor.WHITE)
-    GameMode.LOCAL_PASS_AND_PLAY, GameMode.IMPORTED_PGN -> true
+    GameMode.LOCAL_PASS_AND_PLAY -> true
+    GameMode.IMPORTED_PGN -> when (reviewSides) {
+      ReviewSide.WHITE -> move.isWhiteMove
+      ReviewSide.BLACK -> !move.isWhiteMove
+      ReviewSide.BOTH -> true
+    }
   }
 }
 
@@ -192,6 +204,8 @@ fun AnalysisScreen(
   onExitExploration: () -> Unit = {},
   onRetryAnalysis: () -> Unit = {},
   onDrillGameMistakes: () -> Unit = {},
+  onToggleMistakeReview: (Boolean) -> Unit = {},
+  onSelectReviewSides: (ReviewSide) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   BackHandler(onBack = onNavigateBack)
@@ -412,6 +426,8 @@ fun AnalysisScreen(
               onExitExploration = onExitExploration,
               onRetryAnalysis = onRetryAnalysis,
               onDrillGameMistakes = onDrillGameMistakes,
+              onToggleMistakeReview = onToggleMistakeReview,
+              onSelectReviewSides = onSelectReviewSides,
             )
           }
         } else {
@@ -479,6 +495,8 @@ fun AnalysisScreen(
                 onExitExploration = onExitExploration,
                 onRetryAnalysis = onRetryAnalysis,
                 onDrillGameMistakes = onDrillGameMistakes,
+                onToggleMistakeReview = onToggleMistakeReview,
+                onSelectReviewSides = onSelectReviewSides,
               )
             }
           }
@@ -490,10 +508,8 @@ fun AnalysisScreen(
   val promo = state.pendingPromotion
   if (promo != null) {
     val tileShape = themedControlShape(style)
-    AlertDialog(
+    ThemedDialog(
       onDismissRequest = onCancelPromotion,
-      containerColor = style.dialogSurface,
-      shape = themedPanelShape(style),
       title = {
         Text(
           text = "Promote Pawn",
@@ -506,13 +522,32 @@ fun AnalysisScreen(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
+          val isWaterPromo = style.language == DesignLanguage.WATERMORPHISM
           listOf(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT).forEach { type ->
+            val promoDroplet = if (isWaterPromo) rememberWaterDropletState(gridCols = 20, gridRows = 20) else null
             Box(
               modifier = Modifier
                 .size(60.dp)
-                .clip(tileShape)
-                .background(style.surfaceElevated)
-                .border(1.dp, style.outline, tileShape)
+                .then(
+                  if (promoDroplet != null) {
+                    Modifier.waterDropletContainer(
+                      state = promoDroplet,
+                      cornerRadius = style.controlRadius,
+                      baseFill = style.surfaceElevated,
+                      accentTint = style.accentPrimaryLight,
+                      refractStrengthDp = 5.0f,
+                      fresnelStrength = 0.72f,
+                      restInsetDp = 1.4f,
+                      deformAmplitude = 0.9f,
+                      castShadowAlpha = 0.75f,
+                    )
+                  } else {
+                    Modifier
+                      .clip(tileShape)
+                      .background(style.surfaceElevated)
+                      .border(1.dp, style.outline, tileShape)
+                  },
+                )
                 .clickable { onChoosePromotion(type) }
                 .testTag("analysis_promote_${type.name.lowercase()}"),
               contentAlignment = Alignment.Center,
@@ -525,10 +560,9 @@ fun AnalysisScreen(
           }
         }
       },
-      confirmButton = {},
       dismissButton = {
-        TextButton(onClick = onCancelPromotion) {
-          Text("Cancel", color = style.textSecondary)
+        ThemedDialogActionPill(onClick = onCancelPromotion, prominent = false, height = 40.dp) {
+          Text("Cancel", style = MaterialTheme.typography.labelLarge)
         }
       },
     )
@@ -741,6 +775,85 @@ private fun TransportAndBlunderBar(
           Spacer(modifier = Modifier.width(6.dp))
           Icon(Icons.Outlined.FastForward, contentDescription = null, modifier = Modifier.size(16.dp))
         }
+      } else if (style.language == DesignLanguage.WATERMORPHISM) {
+        val prevDroplet = rememberWaterDropletState(gridCols = 24, gridRows = 14)
+        Row(
+          modifier = Modifier
+            .weight(1f)
+            .height(36.dp)
+            .waterDropletContainer(
+              state = prevDroplet,
+              cornerRadius = 18.dp,
+              baseFill = if (hasPrevBlunder) style.surfaceElevated else style.surfaceRecessed.copy(alpha = 0.6f),
+              accentTint = if (hasPrevBlunder) style.accentPrimaryLight else style.outline,
+              alpha = if (hasPrevBlunder) 1f else 0.55f,
+              refractStrengthDp = 4.0f,
+              fresnelStrength = 0.65f,
+              restInsetDp = 1.1f,
+              deformAmplitude = 0.78f,
+              castShadowAlpha = if (hasPrevBlunder) 0.55f else 0f,
+              touchEnabled = hasPrevBlunder,
+            )
+            .clickable(enabled = hasPrevBlunder, onClick = onPrevBlunder)
+            .padding(horizontal = 10.dp)
+            .testTag("prev_blunder_button"),
+          horizontalArrangement = Arrangement.Center,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(
+            Icons.Outlined.FastRewind,
+            contentDescription = null,
+            tint = if (hasPrevBlunder) style.textPrimary else style.textMuted.copy(alpha = 0.55f),
+            modifier = Modifier.size(16.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = "Prev Blunder",
+            style = MaterialTheme.typography.labelMedium,
+            color = if (hasPrevBlunder) style.textPrimary else style.textMuted.copy(alpha = 0.55f),
+            maxLines = 1,
+            softWrap = false,
+          )
+        }
+        val nextDroplet = rememberWaterDropletState(gridCols = 24, gridRows = 14)
+        Row(
+          modifier = Modifier
+            .weight(1f)
+            .height(36.dp)
+            .waterDropletContainer(
+              state = nextDroplet,
+              cornerRadius = 18.dp,
+              baseFill = if (hasNextBlunder) style.surfaceElevated else style.surfaceRecessed.copy(alpha = 0.6f),
+              accentTint = if (hasNextBlunder) style.accentPrimaryLight else style.outline,
+              alpha = if (hasNextBlunder) 1f else 0.55f,
+              refractStrengthDp = 4.0f,
+              fresnelStrength = 0.65f,
+              restInsetDp = 1.1f,
+              deformAmplitude = 0.78f,
+              castShadowAlpha = if (hasNextBlunder) 0.55f else 0f,
+              touchEnabled = hasNextBlunder,
+            )
+            .clickable(enabled = hasNextBlunder, onClick = onNextBlunder)
+            .padding(horizontal = 10.dp)
+            .testTag("next_blunder_button"),
+          horizontalArrangement = Arrangement.Center,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "Next Blunder",
+            style = MaterialTheme.typography.labelMedium,
+            color = if (hasNextBlunder) style.textPrimary else style.textMuted.copy(alpha = 0.55f),
+            maxLines = 1,
+            softWrap = false,
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Icon(
+            Icons.Outlined.FastForward,
+            contentDescription = null,
+            tint = if (hasNextBlunder) style.textPrimary else style.textMuted.copy(alpha = 0.55f),
+            modifier = Modifier.size(16.dp),
+          )
+        }
       } else {
         OutlinedButton(
           onClick = onPrevBlunder,
@@ -810,6 +923,8 @@ private fun AnalysisLowerCards(
   onExitExploration: () -> Unit,
   onRetryAnalysis: () -> Unit,
   onDrillGameMistakes: () -> Unit,
+  onToggleMistakeReview: (Boolean) -> Unit,
+  onSelectReviewSides: (ReviewSide) -> Unit,
 ) {
   val style = KnightLabTheme.style
   Column(
@@ -887,73 +1002,134 @@ private fun AnalysisLowerCards(
       }
     }
 
-    if (!state.isAnalyzing && !state.isExploring && mistakeCount > 0) {
-      if (state.dueDrillMistakeCount > 0) {
-        ThemedPanel(
+    if (!state.isAnalyzing && !state.isExploring) {
+      val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+      ThemedPanel(
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("analysis_mistake_review_panel"),
+      ) {
+        Column(
           modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onDrillGameMistakes)
-            .testTag("analysis_drill_mistakes_button"),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             Icon(
               imageVector = Icons.Outlined.School,
               contentDescription = null,
-              tint = style.accentPrimary,
+              tint = if (state.mistakeReviewEnabled) style.accentPrimary else style.textMuted,
               modifier = Modifier.size(19.dp),
             )
             Text(
-              text = "Replay ${state.dueDrillMistakeCount} ${if (state.dueDrillMistakeCount == 1) "mistake" else "mistakes"}",
+              text = "Mistake review",
               style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
               color = style.textPrimary,
               modifier = Modifier.weight(1f),
             )
-            Icon(
-              imageVector = Icons.Outlined.PlayArrow,
-              contentDescription = null,
-              tint = style.accentPrimary,
-              modifier = Modifier.size(18.dp),
+            Switch(
+              checked = state.mistakeReviewEnabled,
+              onCheckedChange = onToggleMistakeReview,
+              colors = SwitchDefaults.colors(
+                checkedThumbColor = style.onAccentPrimary,
+                checkedTrackColor = style.accentPrimary,
+                uncheckedThumbColor = style.textSecondary,
+                uncheckedTrackColor = style.surfaceRecessed,
+                uncheckedBorderColor = style.outline,
+              ),
+              modifier = Modifier.testTag("analysis_mistake_review_switch"),
             )
           }
-        }
-      } else {
-        val waitText = state.nextDrillDueAtMillis?.let {
-          BlunderDrillManager.formatRemainingTime(it, System.currentTimeMillis())
-        }
-        ThemedPanel(
-          modifier = Modifier
-            .fillMaxWidth()
-            .testTag("analysis_drill_cleared_card"),
-        ) {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            Icon(
-              imageVector = Icons.Outlined.School,
-              contentDescription = null,
-              tint = style.evalBest,
-              modifier = Modifier.size(19.dp),
-            )
-            Text(
-              text = if (waitText != null) {
-                "Next review in $waitText"
-              } else {
-                "All caught up"
-              },
-              style = MaterialTheme.typography.labelLarge,
-              color = style.textSecondary,
-              modifier = Modifier.weight(1f),
-            )
+
+          if (state.mode == GameMode.IMPORTED_PGN) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Text(
+                text = "Played as",
+                style = MaterialTheme.typography.labelMedium,
+                color = style.textSecondary,
+              )
+              Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                ReviewSide.entries.forEach { side ->
+                  val selected = state.reviewSides == side
+                  ThemedChoiceTile(
+                    selected = selected,
+                    onClick = { onSelectReviewSides(side) },
+                    height = 34.dp,
+                    modifier = Modifier
+                      .weight(1f)
+                      .testTag("analysis_review_side_${side.name.lowercase()}"),
+                  ) {
+                    Text(
+                      text = side.label,
+                      style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                      ),
+                      color = when {
+                        isM3 && selected -> style.lcdText
+                        selected -> style.textPrimary
+                        else -> style.textSecondary
+                      },
+                      maxLines = 1,
+                    )
+                  }
+                }
+              }
+            }
+          }
+
+          if (state.mistakeReviewEnabled && mistakeCount > 0) {
+            HorizontalDivider(thickness = 1.dp, color = style.hairline)
+            if (state.dueDrillMistakeCount > 0) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(themedControlShape(style, isM3))
+                  .clickable(onClick = onDrillGameMistakes)
+                  .padding(vertical = 4.dp)
+                  .testTag("analysis_drill_mistakes_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Text(
+                  text = "Replay ${state.dueDrillMistakeCount} ${if (state.dueDrillMistakeCount == 1) "mistake" else "mistakes"}",
+                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                  color = style.accentPrimary,
+                  modifier = Modifier.weight(1f),
+                )
+                Icon(
+                  imageVector = Icons.Outlined.PlayArrow,
+                  contentDescription = null,
+                  tint = style.accentPrimary,
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+            } else {
+              val waitText = state.nextDrillDueAtMillis?.let {
+                BlunderDrillManager.formatRemainingTime(it, System.currentTimeMillis())
+              }
+              Text(
+                text = if (waitText != null) {
+                  "Next review in $waitText"
+                } else {
+                  "All caught up"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = style.textSecondary,
+                modifier = Modifier.testTag("analysis_drill_cleared_card"),
+              )
+            }
           }
         }
       }
@@ -1024,11 +1200,30 @@ private fun ExplorationScenarioCard(
         }
 
         val exitShape = themedControlShape(style)
+        val isWaterExit = style.language == DesignLanguage.WATERMORPHISM
+        val exitDroplet = if (isWaterExit) rememberWaterDropletState(gridCols = 24, gridRows = 12) else null
         Row(
           modifier = Modifier
-            .clip(exitShape)
-            .background(style.surfaceElevated)
-            .border(1.dp, style.outline, exitShape)
+            .then(
+              if (exitDroplet != null) {
+                Modifier.waterDropletContainer(
+                  state = exitDroplet,
+                  cornerRadius = 20.dp,
+                  baseFill = style.surfaceElevated,
+                  accentTint = style.accentPrimaryLight,
+                  refractStrengthDp = 4.0f,
+                  fresnelStrength = 0.65f,
+                  restInsetDp = 1.1f,
+                  deformAmplitude = 0.78f,
+                  castShadowAlpha = 0.45f,
+                )
+              } else {
+                Modifier
+                  .clip(exitShape)
+                  .background(style.surfaceElevated)
+                  .border(1.dp, style.outline, exitShape)
+              },
+            )
             .clickable(onClick = onExitExploration)
             .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag("exit_exploration_button"),

@@ -44,8 +44,7 @@ class AppPreferences(context: Context) {
       return DesignLanguage.MATERIAL_EXPRESSIVE
     }
     val raw = prefs.getString(KEY_DESIGN_LANGUAGE, DesignLanguage.MATERIAL_EXPRESSIVE.name)
-    return runCatching { DesignLanguage.valueOf(raw ?: DesignLanguage.MATERIAL_EXPRESSIVE.name) }
-      .getOrDefault(DesignLanguage.MATERIAL_EXPRESSIVE)
+    return DesignLanguage.fromStoredName(raw)
   }
 
   fun setDesignLanguage(language: DesignLanguage) {

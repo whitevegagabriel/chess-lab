@@ -41,6 +41,7 @@ fun ChessPieceIcon(
   modifier: Modifier = Modifier,
   alpha: Float = 1f,
   wizardMode: Boolean = KnightLabTheme.style.language == DesignLanguage.WIZARD_CHESS,
+  waterMode: Boolean = KnightLabTheme.style.language == DesignLanguage.WATERMORPHISM,
 ) {
   Canvas(modifier = modifier) {
     drawChessPiece(
@@ -50,6 +51,7 @@ fun ChessPieceIcon(
       squareSize = size.minDimension,
       alpha = alpha,
       wizardMode = wizardMode,
+      waterMode = waterMode,
     )
   }
 }
@@ -61,6 +63,12 @@ fun DrawScope.drawChessPiece(
   squareSize: Float,
   alpha: Float = 1f,
   wizardMode: Boolean = false,
+  waterMode: Boolean = false,
+  waterPhase: Float = 0f,
+  waterWobble: Float = 0f,
+  waterSloshX: Float = 0f,
+  waterWaveEnergy: Float = 0f,
+  isInCheck: Boolean = false,
   strikeGlow: Float = 0f,
   drawGroundShadow: Boolean = true,
   fractureGlow: Float = 0f,
@@ -83,6 +91,24 @@ fun DrawScope.drawChessPiece(
       swingDir = swingDir,
       bodyTiltDeg = bodyTiltDeg,
       isDefeatedKing = isDefeatedKing,
+    )
+    return
+  }
+
+  if (waterMode) {
+    drawWaterChessPiece(
+      type = type,
+      color = color,
+      topLeft = topLeft,
+      squareSize = squareSize,
+      alpha = alpha,
+      waterPhase = waterPhase,
+      wobbleSquash = waterWobble,
+      waterSloshX = waterSloshX,
+      waterWaveEnergy = waterWaveEnergy,
+      strikeGlow = strikeGlow,
+      drawGroundShadow = drawGroundShadow,
+      isInCheck = isInCheck,
     )
     return
   }

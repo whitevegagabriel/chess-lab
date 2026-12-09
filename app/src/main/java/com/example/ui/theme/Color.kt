@@ -61,6 +61,31 @@ object WizardPieceTokens {
   val deepShadow = Color(0x5A060404)
 }
 
+@Immutable
+object WaterPieceTokens {
+  val whiteTop = Color(0xFFF6FDFF)
+  val whiteMid = Color(0xFFC7EEFF)
+  val whiteDeep = Color(0xFF72C9EC)
+  val whiteStroke = Color(0xFF0A3252)
+  val whiteDetail = Color(0xFF12466B)
+  val whiteSpecular = Color(0xFFFFFFFF)
+  val whiteCaustic = Color(0xFFBDF5FF)
+
+  val blackTop = Color(0xFF1F4E73)
+  val blackMid = Color(0xFF0D2842)
+  val blackDeep = Color(0xFF051324)
+  val blackStroke = Color(0xFF030B14)
+  val blackRim = Color(0xFFA8ECFF)
+  val blackDetail = Color(0xFF8BE2FF)
+  val blackSpecular = Color(0xFFD6F7FF)
+  val blackCaustic = Color(0xFF3CCBFF)
+
+  val groundShadow = Color(0x3D010812)
+  val causticPuddle = Color(0xFF8BE7FF)
+  val splashFoam = Color(0xFFC2F5FF)
+  val rippleCyan = Color(0xFF47CFFF)
+}
+
 internal fun linearChannel(c: Float): Double {
   val d = c.toDouble().coerceIn(0.0, 1.0)
   return if (d <= 0.03928) d / 12.92 else ((d + 0.055) / 1.055).pow(2.4)

@@ -28,6 +28,7 @@ import com.example.chess.model.MaterialPalette
 import com.example.chess.model.MoveQuality
 import com.example.chess.model.MoveRecord
 import com.example.chess.model.RatingScale
+import com.example.chess.model.ReviewSide
 import com.example.chess.model.RoyalPrototype
 import com.example.chess.model.SavedGame
 import com.example.chess.model.SideChoice
@@ -238,6 +239,19 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     _homeState.update { it.copy(savedGames = games) }
     _hasSampleData.value = TestDataHooks.isAvailable &&
       games.any { it.id.startsWith(TestDataHooks.SAMPLE_GAME_ID_PREFIX) }
+    val activeId = _analysisState.value.gameId
+    if (activeId.isNotEmpty()) {
+      games.firstOrNull { it.id == activeId }?.let { latest ->
+        activeAnalysisSavedGame = latest
+        _analysisState.update { cur ->
+          cur.copy(
+            playerSide = latest.playerSide,
+            reviewSides = latest.resolvedReviewSides,
+            mistakeReviewEnabled = latest.isMistakeReviewEnabled,
+          )
+        }
+      }
+    }
     refreshDrillSummary(games)
   }
 
@@ -365,8 +379,16 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun importPgn(rawPgn: String): PgnParseResult {
-    val result = PgnParser.parse(rawPgn)
+  fun importPgn(
+    rawPgn: String,
+    reviewSide: ReviewSide = ReviewSide.BOTH,
+    mistakeReviewEnabled: Boolean = true,
+  ): PgnParseResult {
+    val result = PgnParser.parse(
+      rawInput = rawPgn,
+      reviewSide = reviewSide,
+      mistakeReviewEnabled = mistakeReviewEnabled,
+    )
     if (result is PgnParseResult.Success) {
       viewModelScope.launch {
         repository.saveGame(result.game)
@@ -375,6 +397,88 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       openAnalysisForSavedGame(result.game)
     }
     return result
+  }
+
+  fun toggleSavedGameMistakeReview(gameId: String) {
+    val current = _homeState.value.savedGames.firstOrNull { it.id == gameId } ?: return
+    setSavedGameMistakeReview(gameId, !current.isMistakeReviewEnabled)
+  }
+
+  fun setSavedGameMistakeReview(gameId: String, enabled: Boolean) {
+    emitHaptic(ChessHaptic.STEP)
+    if (_analysisState.value.gameId == gameId) {
+      _analysisState.update { it.copy(mistakeReviewEnabled = enabled) }
+    }
+    viewModelScope.launch {
+      pendingSaveJob?.join()
+      var updated = repository.updateReviewSettings(gameId = gameId, mistakeReviewEnabled = enabled)
+      if (updated == null && activeAnalysisSavedGame?.id == gameId) {
+        val fallback = activeAnalysisSavedGame!!.copy(mistakeReviewEnabled = enabled)
+        repository.saveGame(fallback)
+        updated = fallback
+      }
+      if (updated != null) {
+        val currentList = _homeState.value.savedGames
+        val updatedList = if (currentList.any { it.id == gameId }) {
+          currentList.map { if (it.id == gameId) updated else it }
+        } else {
+          listOf(updated) + currentList
+        }
+        applyLoadedGames(updatedList)
+      } else {
+        refreshSavedGames()
+      }
+    }
+  }
+
+  fun setAnalysisMistakeReviewEnabled(enabled: Boolean) {
+    val gameId = _analysisState.value.gameId
+    if (gameId.isEmpty()) return
+    setSavedGameMistakeReview(gameId, enabled)
+  }
+
+  fun setAnalysisReviewSides(reviewSide: ReviewSide) {
+    val gameId = _analysisState.value.gameId
+    if (gameId.isEmpty()) return
+    setSavedGameReviewSides(gameId, reviewSide)
+  }
+
+  fun setSavedGameReviewSides(gameId: String, reviewSide: ReviewSide) {
+    emitHaptic(ChessHaptic.STEP)
+    val resolvedPlayerSide = if (reviewSide == ReviewSide.BLACK) PieceColor.BLACK else PieceColor.WHITE
+    if (_analysisState.value.gameId == gameId) {
+      _analysisState.update { cur ->
+        cur.copy(
+          reviewSides = reviewSide,
+          playerSide = resolvedPlayerSide,
+          flipped = cur.mode == GameMode.IMPORTED_PGN && reviewSide == ReviewSide.BLACK,
+        )
+      }
+      recomputeAnalysisBoard()
+    }
+    viewModelScope.launch {
+      pendingSaveJob?.join()
+      var updated = repository.updateReviewSettings(gameId = gameId, reviewSides = reviewSide)
+      if (updated == null && activeAnalysisSavedGame?.id == gameId) {
+        val fallback = activeAnalysisSavedGame!!.copy(
+          reviewSides = reviewSide,
+          playerSideName = resolvedPlayerSide.name,
+        )
+        repository.saveGame(fallback)
+        updated = fallback
+      }
+      if (updated != null) {
+        val currentList = _homeState.value.savedGames
+        val updatedList = if (currentList.any { it.id == gameId }) {
+          currentList.map { if (it.id == gameId) updated else it }
+        } else {
+          listOf(updated) + currentList
+        }
+        applyLoadedGames(updatedList)
+      } else {
+        refreshSavedGames()
+      }
+    }
   }
 
   fun startNewGame() {
@@ -951,6 +1055,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       gameId = game.id,
       mode = game.mode,
       playerSide = game.playerSide,
+      reviewSides = game.resolvedReviewSides,
+      mistakeReviewEnabled = game.isMistakeReviewEnabled,
       botBaseElo = baseElo,
       title = title,
       resultSummary = "${game.result} • ${game.resultReason}",
@@ -962,7 +1068,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       progressTotal = (game.moves.size + 1).coerceAtLeast(1),
       selectedPly = initialPly,
       refutationStep = 0,
-      flipped = game.mode == GameMode.VS_BOT && game.playerSide == PieceColor.BLACK,
+      flipped = (game.mode == GameMode.VS_BOT && game.playerSide == PieceColor.BLACK) ||
+        (game.mode == GameMode.IMPORTED_PGN && game.resolvedReviewSides == ReviewSide.BLACK),
     )
     recomputeAnalysisBoard()
     refreshDrillSummary(_homeState.value.savedGames)

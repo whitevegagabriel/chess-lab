@@ -51,7 +51,6 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.SwapVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -62,7 +61,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -104,12 +102,16 @@ import com.example.chess.ui.components.ChessPieceIcon
 import com.example.chess.ui.components.KnightLabBackdrop
 import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
+import com.example.chess.ui.components.ThemedDialog
+import com.example.chess.ui.components.ThemedDialogActionPill
 import com.example.chess.ui.components.ThemedPanel
 import com.example.chess.ui.components.ThemedPrimaryButton
 import com.example.chess.ui.components.UiPiece
+import com.example.chess.ui.components.rememberWaterDropletState
 import com.example.chess.ui.components.themedChipShape
 import com.example.chess.ui.components.themedControlShape
 import com.example.chess.ui.components.themedPanelShape
+import com.example.chess.ui.components.waterDropletContainer
 import com.example.ui.theme.KnightLabTheme
 import com.example.ui.theme.contrastInkOn
 import kotlinx.coroutines.launch
@@ -466,10 +468,8 @@ fun BlunderDrillScreen(
   val promo = state.pendingPromotion
   if (promo != null) {
     val tileShape = themedControlShape(style, isM3)
-    AlertDialog(
+    ThemedDialog(
       onDismissRequest = onCancelPromotion,
-      containerColor = style.dialogSurface,
-      shape = themedPanelShape(style),
       title = {
         Text(
           text = "Promote Pawn",
@@ -482,13 +482,32 @@ fun BlunderDrillScreen(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
+          val isWaterPromo = style.language == DesignLanguage.WATERMORPHISM
           listOf(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT).forEach { type ->
+            val promoDroplet = if (isWaterPromo) rememberWaterDropletState(gridCols = 20, gridRows = 20) else null
             Box(
               modifier = Modifier
                 .size(60.dp)
-                .clip(tileShape)
-                .background(style.surfaceElevated)
-                .border(1.dp, style.outline, tileShape)
+                .then(
+                  if (promoDroplet != null) {
+                    Modifier.waterDropletContainer(
+                      state = promoDroplet,
+                      cornerRadius = style.controlRadius,
+                      baseFill = style.surfaceElevated,
+                      accentTint = style.accentPrimaryLight,
+                      refractStrengthDp = 5.0f,
+                      fresnelStrength = 0.72f,
+                      restInsetDp = 1.4f,
+                      deformAmplitude = 0.9f,
+                      castShadowAlpha = 0.75f,
+                    )
+                  } else {
+                    Modifier
+                      .clip(tileShape)
+                      .background(style.surfaceElevated)
+                      .border(1.dp, style.outline, tileShape)
+                  },
+                )
                 .clickable { onChoosePromotion(type) }
                 .testTag("drill_promote_${type.name.lowercase()}"),
               contentAlignment = Alignment.Center,
@@ -501,10 +520,9 @@ fun BlunderDrillScreen(
           }
         }
       },
-      confirmButton = {},
       dismissButton = {
-        TextButton(onClick = onCancelPromotion) {
-          Text("Cancel", color = style.textSecondary)
+        ThemedDialogActionPill(onClick = onCancelPromotion, prominent = false, height = 40.dp) {
+          Text("Cancel", style = MaterialTheme.typography.labelLarge)
         }
       },
     )
@@ -1067,31 +1085,72 @@ private fun PlayOutMiniChip(
   modifier: Modifier = Modifier,
 ) {
   val style = KnightLabTheme.style
-  Surface(
-    color = style.surfaceRecessed,
-    shape = chipShape,
-    modifier = modifier
-      .clip(chipShape)
-      .border(0.75.dp, if (enabled) style.outline else style.hairline, chipShape)
-      .clickable(enabled = enabled, onClick = onClick),
-  ) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(4.dp),
-      modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+  val isWater = style.language == DesignLanguage.WATERMORPHISM
+  if (isWater) {
+    val chipDroplet = rememberWaterDropletState(gridCols = 20, gridRows = 12)
+    Box(
+      modifier = modifier
+        .waterDropletContainer(
+          state = chipDroplet,
+          cornerRadius = style.chipRadius,
+          baseFill = style.surfaceRecessed,
+          accentTint = if (enabled) style.accentPrimaryLight else style.outline,
+          alpha = if (enabled) 1f else 0.52f,
+          refractStrengthDp = 3.5f,
+          fresnelStrength = 0.62f,
+          restInsetDp = 0.9f,
+          deformAmplitude = 0.72f,
+          castShadowAlpha = 0f,
+          touchEnabled = enabled,
+        )
+        .clickable(enabled = enabled, onClick = onClick),
     ) {
-      Icon(
-        imageVector = icon,
-        contentDescription = null,
-        tint = if (enabled) style.textPrimary else style.textMuted.copy(alpha = 0.5f),
-        modifier = Modifier.size(14.dp),
-      )
-      Text(
-        text = label,
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-        color = if (enabled) style.textPrimary else style.textMuted.copy(alpha = 0.5f),
-        maxLines = 1,
-      )
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+      ) {
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = if (enabled) style.textPrimary else style.textMuted.copy(alpha = 0.5f),
+          modifier = Modifier.size(14.dp),
+        )
+        Text(
+          text = label,
+          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+          color = if (enabled) style.textPrimary else style.textMuted.copy(alpha = 0.5f),
+          maxLines = 1,
+        )
+      }
+    }
+  } else {
+    Surface(
+      color = style.surfaceRecessed,
+      shape = chipShape,
+      modifier = modifier
+        .clip(chipShape)
+        .border(0.75.dp, if (enabled) style.outline else style.hairline, chipShape)
+        .clickable(enabled = enabled, onClick = onClick),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+      ) {
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = if (enabled) style.textPrimary else style.textMuted.copy(alpha = 0.5f),
+          modifier = Modifier.size(14.dp),
+        )
+        Text(
+          text = label,
+          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+          color = if (enabled) style.textPrimary else style.textMuted.copy(alpha = 0.5f),
+          maxLines = 1,
+        )
+      }
     }
   }
 }
@@ -1154,6 +1213,18 @@ private fun DrillActionFooter(
               overflow = TextOverflow.Ellipsis,
             )
           }
+        } else if (style.language == DesignLanguage.WATERMORPHISM) {
+          DrillWaterActionPill(
+            label = playOutLabel,
+            icon = Icons.Outlined.SmartToy,
+            contentColor = style.accentPrimary,
+            accentTint = style.accentPrimaryLight,
+            enabled = true,
+            onClick = onStartOpponentPlayOut,
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("drill_play_out_button"),
+          )
         } else {
           OutlinedButton(
             onClick = onStartOpponentPlayOut,
@@ -1210,6 +1281,18 @@ private fun DrillActionFooter(
               Spacer(modifier = Modifier.width(6.dp))
               Text("Retry", style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
+          } else if (style.language == DesignLanguage.WATERMORPHISM) {
+            DrillWaterActionPill(
+              label = "Retry",
+              icon = Icons.Outlined.Replay,
+              contentColor = style.textPrimary,
+              accentTint = style.accentPrimaryLight,
+              enabled = true,
+              onClick = onRetryCard,
+              modifier = Modifier
+                .weight(1f)
+                .testTag("drill_retry_button"),
+            )
           } else {
             OutlinedButton(
               onClick = onRetryCard,
@@ -1322,6 +1405,35 @@ private fun DrillActionFooter(
           Spacer(modifier = Modifier.width(6.dp))
           Text(hintLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
+      } else if (style.language == DesignLanguage.WATERMORPHISM) {
+        DrillWaterActionPill(
+          label = leftActionLabel,
+          icon = leftActionIcon,
+          contentColor = if (!isEvaluating) style.textPrimary else style.textMuted.copy(alpha = 0.5f),
+          accentTint = style.accentPrimaryLight,
+          enabled = !isEvaluating,
+          onClick = leftActionOnClick,
+          modifier = Modifier
+            .weight(1f)
+            .testTag(leftActionTag),
+        )
+
+        val hintLabel = when (state.hintTier) {
+          0 -> "Hint"
+          1 -> "Show Piece"
+          else -> "Hint Used"
+        }
+        DrillWaterActionPill(
+          label = hintLabel,
+          icon = Icons.Outlined.Lightbulb,
+          contentColor = if (!isEvaluating && state.canRevealHint) style.evalMistake else style.textMuted.copy(alpha = 0.5f),
+          accentTint = if (state.canRevealHint) style.evalMistake else style.outline,
+          enabled = !isEvaluating && state.canRevealHint,
+          onClick = onRevealHint,
+          modifier = Modifier
+            .weight(1f)
+            .testTag("drill_hint_button"),
+        )
       } else {
         OutlinedButton(
           onClick = leftActionOnClick,
@@ -1366,6 +1478,58 @@ private fun DrillActionFooter(
         }
       }
     }
+  }
+}
+
+@Composable
+private fun DrillWaterActionPill(
+  label: String,
+  icon: androidx.compose.ui.graphics.vector.ImageVector?,
+  contentColor: Color,
+  accentTint: Color,
+  enabled: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val style = KnightLabTheme.style
+  val droplet = rememberWaterDropletState(gridCols = 28, gridRows = 14)
+  Row(
+    modifier = modifier
+      .height(48.dp)
+      .waterDropletContainer(
+        state = droplet,
+        cornerRadius = 24.dp,
+        baseFill = if (enabled) style.surfaceElevated else style.surfaceRecessed.copy(alpha = 0.6f),
+        accentTint = if (enabled) accentTint else style.outline,
+        alpha = if (enabled) 1f else 0.55f,
+        refractStrengthDp = 4.8f,
+        fresnelStrength = 0.72f,
+        restInsetDp = 1.4f,
+        deformAmplitude = 0.9f,
+        castShadowAlpha = if (enabled) 0.72f else 0f,
+        touchEnabled = enabled,
+      )
+      .clickable(enabled = enabled, onClick = onClick)
+      .padding(horizontal = 14.dp),
+    horizontalArrangement = Arrangement.Center,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    if (icon != null) {
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = contentColor,
+        modifier = Modifier.size(18.dp),
+      )
+      Spacer(modifier = Modifier.width(6.dp))
+    }
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelLarge,
+      color = contentColor,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
   }
 }
 
@@ -1480,6 +1644,18 @@ private fun DrillSessionCompleteView(
           ) {
             Text("Back", style = MaterialTheme.typography.labelLarge)
           }
+        } else if (style.language == DesignLanguage.WATERMORPHISM) {
+          DrillWaterActionPill(
+            label = "Back",
+            icon = null,
+            contentColor = style.textPrimary,
+            accentTint = style.accentPrimaryLight,
+            enabled = true,
+            onClick = onNavigateBack,
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("drill_finish_back_button"),
+          )
         } else {
           OutlinedButton(
             onClick = onNavigateBack,

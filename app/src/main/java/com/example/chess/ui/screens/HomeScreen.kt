@@ -1,22 +1,34 @@
 package com.example.chess.ui.screens
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -25,25 +37,28 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -51,15 +66,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,8 +84,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -83,6 +93,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.chess.engine.BlunderDrillManager
 import com.example.chess.engine.PgnParseResult
+import com.example.chess.engine.PgnParser
 import com.example.chess.model.BlendColorScheme
 import com.example.chess.model.BlunderDrillSummary
 import com.example.chess.model.BotDifficulty
@@ -91,6 +102,7 @@ import com.example.chess.model.DesignLanguage
 import com.example.chess.model.GameMode
 import com.example.chess.model.MaterialPalette
 import com.example.chess.model.RatingScale
+import com.example.chess.model.ReviewSide
 import com.example.chess.model.RoyalPrototype
 import com.example.chess.model.SavedGame
 import com.example.chess.model.SideChoice
@@ -102,20 +114,33 @@ import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
 import com.example.chess.ui.components.SettingsDialog
 import com.example.chess.ui.components.ThemedChoiceTile
+import com.example.chess.ui.components.ThemedDialog
+import com.example.chess.ui.components.ThemedDialogActionPill
 import com.example.chess.ui.components.ThemedDivider
 import com.example.chess.ui.components.ThemedLcdWell
 import com.example.chess.ui.components.ThemedPanel
 import com.example.chess.ui.components.ThemedPrimaryButton
 import com.example.chess.ui.components.ThemedStrengthSlider
+import com.example.chess.ui.components.ThemedTagPill
 import com.example.chess.ui.components.UiPiece
+import com.example.chess.ui.components.drawWaterDropletSurface
+import com.example.chess.ui.components.rememberWaterDropletState
 import com.example.chess.ui.components.themedChipShape
 import com.example.chess.ui.components.themedControlShape
 import com.example.chess.ui.components.themedPanelShape
+import com.example.chess.ui.components.waterDropletContainer
 import com.example.chess.ui.components.wizardDiamondShape
 import com.example.ui.theme.KnightLabTheme
+import com.example.ui.theme.contrastInkOn
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private enum class HomePopover {
+  VS_BOT_SETUP,
+  PASS_AND_PLAY_SETUP,
+  RECENT_GAMES,
+}
 
 @Composable
 fun HomeScreen(
@@ -141,7 +166,9 @@ fun HomeScreen(
   onOpenBlunderDrill: () -> Unit = {},
   onOpenSavedGame: (SavedGame) -> Unit,
   onDeleteSavedGame: (String) -> Unit,
-  onImportPgn: (String) -> PgnParseResult,
+  onToggleSavedGameMistakeReview: (String) -> Unit = {},
+  onSetSavedGameReviewSides: (String, ReviewSide) -> Unit = { _, _ -> },
+  onImportPgn: (String, ReviewSide, Boolean) -> PgnParseResult,
   onToggleHaptics: (Boolean) -> Unit = {},
   onSelectRatingScale: (RatingScale) -> Unit = {},
   onSelectDesignLanguage: (DesignLanguage) -> Unit = {},
@@ -155,10 +182,17 @@ fun HomeScreen(
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  var activePopover by remember { mutableStateOf<HomePopover?>(null) }
   var showImportDialog by remember { mutableStateOf(false) }
   var showSettingsDialog by remember { mutableStateOf(false) }
   var pgnDraft by remember { mutableStateOf("") }
+  var importReviewSide by remember { mutableStateOf(ReviewSide.BOTH) }
+  var importMistakeReviewEnabled by remember { mutableStateOf(true) }
   var importError by remember { mutableStateOf<String?>(null) }
+
+  BackHandler(enabled = activePopover != null) {
+    activePopover = null
+  }
 
   val context = LocalContext.current
   val clipboardManager = LocalClipboardManager.current
@@ -172,512 +206,214 @@ fun HomeScreen(
       if (fileText.isNullOrBlank()) {
         importError = "Could not read selected file."
       } else {
-        when (val res = onImportPgn(fileText)) {
-          is PgnParseResult.Success -> {
-            pgnDraft = ""
-            importError = null
-            showImportDialog = false
-          }
-          is PgnParseResult.Error -> {
-            pgnDraft = fileText
-            importError = res.message
-          }
-        }
+        pgnDraft = fileText
+        importError = null
       }
     }
   }
 
   KnightLabBackdrop(
-    modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+    modifier = modifier,
   ) {
-    LazyColumn(
+    Column(
       modifier = Modifier
         .widthIn(max = 600.dp)
         .fillMaxSize()
-        .align(Alignment.TopCenter),
-      contentPadding = PaddingValues(bottom = 24.dp),
+        .align(Alignment.TopCenter)
+        .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
       // Top Bar
-      item {
-        Column(modifier = Modifier.fillMaxWidth()) {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 16.dp, vertical = if (isM3) 12.dp else 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            ChessPieceIcon(
-              piece = UiPiece(PieceType.KNIGHT, PieceColor.WHITE),
-              modifier = Modifier.size(if (isM3) 32.dp else 28.dp),
-            )
-            Text(
-              text = "KnightLab",
-              style = if (isM3) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
-              color = style.textPrimary,
-              modifier = Modifier.weight(1f),
-            )
-            if (isM3) {
-              FilledTonalButton(
-                onClick = {
-                  importError = null
-                  showImportDialog = true
-                },
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                modifier = Modifier.testTag("import_pgn_button"),
-              ) {
-                Icon(
-                  imageVector = Icons.Outlined.UploadFile,
-                  contentDescription = null,
-                  modifier = Modifier.size(17.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                  text = "Import PGN",
-                  style = MaterialTheme.typography.labelLarge,
-                  maxLines = 1,
-                )
-              }
-              FilledTonalIconButton(
-                onClick = { showSettingsDialog = true },
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                  containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                  contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-                modifier = Modifier.testTag("home_settings_button"),
-              ) {
-                Icon(
-                  imageVector = Icons.Outlined.Settings,
-                  contentDescription = "Settings",
-                )
-              }
-            } else {
-              val isWizard = style.language == DesignLanguage.WIZARD_CHESS
-              val importShape = themedControlShape(style, isM3 = false)
-              Row(
-                modifier = Modifier
-                  .clip(importShape)
-                  .background(style.surface)
-                  .border(1.dp, if (isWizard) style.accentPrimary.copy(alpha = 0.78f) else style.outline, importShape)
-                  .drawBehind {
-                    if (isWizard) {
-                      drawRect(
-                        brush = Brush.verticalGradient(
-                          colors = listOf(style.accentPrimary.copy(alpha = 0.14f), Color.Transparent),
-                        ),
-                      )
-                      val r = 1.4.dp.toPx()
-                      drawCircle(style.accentPrimaryLight.copy(alpha = 0.7f), r, Offset(5.dp.toPx(), 5.dp.toPx()))
-                      drawCircle(style.accentPrimaryLight.copy(alpha = 0.7f), r, Offset(size.width - 5.dp.toPx(), size.height - 5.dp.toPx()))
-                    }
-                  }
-                  .clickable {
-                    importError = null
-                    showImportDialog = true
-                  }
-                  .padding(horizontal = 12.dp, vertical = 9.dp)
-                  .testTag("import_pgn_button"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.Outlined.UploadFile,
-                  contentDescription = null,
-                  tint = style.accentPrimary,
-                  modifier = Modifier.size(16.dp),
-                )
-                Text(
-                  text = "Import PGN",
-                  style = MaterialTheme.typography.labelLarge,
-                  color = style.textPrimary,
-                )
-              }
-              if (isWizard) {
-                Box(
-                  modifier = Modifier
-                    .size(40.dp)
-                    .clip(importShape)
-                    .background(style.surface)
-                    .border(1.dp, style.outline, importShape)
-                    .clickable { showSettingsDialog = true }
-                    .testTag("home_settings_button"),
-                  contentAlignment = Alignment.Center,
-                ) {
-                  Icon(
-                    imageVector = Icons.Outlined.Settings,
-                    contentDescription = "Settings",
-                    tint = style.accentPrimary,
-                    modifier = Modifier.size(20.dp),
-                  )
-                }
-              } else {
-                IconButton(
-                  onClick = { showSettingsDialog = true },
-                  modifier = Modifier.testTag("home_settings_button"),
-                ) {
-                  Icon(
-                    imageVector = Icons.Outlined.Settings,
-                    contentDescription = "Settings",
-                    tint = style.textSecondary,
-                  )
-                }
-              }
-            }
-          }
-          if (!isM3) {
-            ThemedDivider()
-          }
-        }
-      }
+      HomeTopBar(
+        onImportClick = {
+          importError = null
+          showImportDialog = true
+        },
+        onSettingsClick = { showSettingsDialog = true },
+      )
 
-      // Game Setup Panel
-      item {
-        ThemedPanel(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        ) {
-          if (isM3) {
-            SingleChoiceSegmentedButtonRow(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 14.dp, end = 14.dp, top = 14.dp),
-            ) {
-              val modes = listOf(
-                Triple(GameMode.VS_BOT, "vs Computer", "mode_vs_bot") to Icons.Outlined.SmartToy,
-                Triple(GameMode.LOCAL_PASS_AND_PLAY, "Pass & Play", "mode_pass_and_play") to Icons.Outlined.Group,
-              )
-              modes.forEachIndexed { index, (meta, iconVector) ->
-                val (mode, label, tag) = meta
-                val isSelected = selectedMode == mode
-                SegmentedButton(
-                  selected = isSelected,
-                  onClick = { onSelectMode(mode) },
-                  shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
-                  icon = {
-                    SegmentedButtonDefaults.Icon(active = isSelected) {
-                      Icon(
-                        imageVector = iconVector,
-                        contentDescription = null,
-                        modifier = Modifier.size(SegmentedButtonDefaults.IconSize),
-                      )
-                    }
-                  },
-                  colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                  ),
-                  modifier = Modifier.testTag(tag),
-                ) {
-                  Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                }
-              }
-            }
-          } else {
-            // Mode Tabs
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .background(style.surfaceRecessed),
-            ) {
-              ModeTab(
-                selected = selectedMode == GameMode.VS_BOT,
-                label = "vs Computer",
-                icon = Icons.Outlined.SmartToy,
-                onClick = { onSelectMode(GameMode.VS_BOT) },
-                modifier = Modifier
-                  .weight(1f)
-                  .testTag("mode_vs_bot"),
-              )
-              ModeTab(
-                selected = selectedMode == GameMode.LOCAL_PASS_AND_PLAY,
-                label = "Pass & Play",
-                icon = Icons.Outlined.Group,
-                onClick = { onSelectMode(GameMode.LOCAL_PASS_AND_PLAY) },
-                modifier = Modifier
-                  .weight(1f)
-                  .testTag("mode_pass_and_play"),
-              )
-            }
-
-            ThemedDivider()
-          }
-
-          Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-          ) {
-            AnimatedVisibility(visible = selectedMode == GameMode.VS_BOT) {
-              Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                // Granular Strength Slider + Recessed LCD / Readout
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                  ) {
-                    Text(
-                      text = "Strength",
-                      style = MaterialTheme.typography.labelLarge,
-                      color = style.textSecondary,
-                    )
-                    ThemedLcdWell(
-                      contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
-                    ) {
-                      Text(
-                        text = ratingScale.formatRating(selectedBotLevel.baseRating),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                          fontWeight = FontWeight.Bold,
-                          fontFeatureSettings = "tnum",
-                        ),
-                        color = style.lcdText,
-                        modifier = Modifier.testTag("selected_strength_label"),
-                      )
-                    }
-                  }
-
-                  val levels = BotDifficultyCatalog.levels
-                  ThemedStrengthSlider(
-                    valueIndex = selectedBotLevel.index,
-                    maxIndex = levels.lastIndex,
-                    onValueIndexChange = { idx ->
-                      onSelectBotLevel(levels[idx.coerceIn(0, levels.lastIndex)].baseRating)
-                    },
-                    modifier = Modifier
-                      .fillMaxWidth()
-                      .testTag("strength_slider"),
-                  )
-                }
-
-                // Side Selection
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                  Text(
-                    text = "Play as",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = style.textSecondary,
-                  )
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                  ) {
-                    SideChoice.entries.forEach { side ->
-                      val isSelected = selectedSide == side
-                      ThemedChoiceTile(
-                        selected = isSelected,
-                        onClick = { onSelectSide(side) },
-                        selectedBorderColor = style.accentPrimary,
-                        modifier = Modifier
-                          .weight(1f)
-                          .testTag("side_choice_${side.name.lowercase()}"),
-                      ) {
-                        when (side) {
-                          SideChoice.WHITE -> ChessPieceIcon(
-                            piece = UiPiece(PieceType.KING, PieceColor.WHITE),
-                            modifier = Modifier.size(22.dp),
-                          )
-                          SideChoice.BLACK -> ChessPieceIcon(
-                            piece = UiPiece(PieceType.KING, PieceColor.BLACK),
-                            modifier = Modifier.size(22.dp),
-                          )
-                          SideChoice.RANDOM -> {
-                            val randomShape = if (style.language == DesignLanguage.WIZARD_CHESS) wizardDiamondShape() else CircleShape
-                            Box(
-                              modifier = Modifier
-                                .size(18.dp)
-                                .clip(randomShape)
-                                .background(
-                                  Brush.horizontalGradient(
-                                    listOf(
-                                      com.example.ui.theme.ChessPieceTokens.whiteFill,
-                                      com.example.ui.theme.ChessPieceTokens.blackFill,
-                                    ),
-                                  ),
-                                )
-                                .border(1.dp, style.outline, randomShape),
-                            )
-                          }
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                          text = side.label,
-                          style = MaterialTheme.typography.labelLarge,
-                          color = when {
-                            isM3 && isSelected -> style.lcdText
-                            isSelected -> style.textPrimary
-                            else -> style.textSecondary
-                          },
-                          maxLines = 1,
-                        )
-                      }
-                    }
-                  }
-                }
-              }
-            }
-
-            // Time Control
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-              Text(
-                text = "Time control",
-                style = MaterialTheme.typography.labelLarge,
-                color = style.textSecondary,
-              )
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-              ) {
-                TimeControl.entries.forEach { tc ->
-                  val isSelected = selectedTimeControl == tc
-                  ThemedChoiceTile(
-                    selected = isSelected,
-                    onClick = { onSelectTimeControl(tc) },
-                    selectedBorderColor = style.accentPrimary,
-                    modifier = Modifier
-                      .weight(1f)
-                      .testTag("time_control_${tc.name.lowercase()}"),
-                  ) {
-                    Icon(
-                      imageVector = Icons.Outlined.Schedule,
-                      contentDescription = null,
-                      tint = when {
-                        isM3 && isSelected -> style.lcdText
-                        isSelected -> style.accentPrimary
-                        else -> style.textMuted
-                      },
-                      modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                      text = tc.label,
-                      style = MaterialTheme.typography.labelLarge,
-                      color = when {
-                        isM3 && isSelected -> style.lcdText
-                        isSelected -> style.textPrimary
-                        else -> style.textSecondary
-                      },
-                      maxLines = 1,
-                    )
-                  }
-                }
-              }
-            }
-
-            // Signature Design-Language Primary Button
-            ThemedPrimaryButton(
-              onClick = onStartGame,
-              modifier = Modifier
-                .fillMaxWidth()
-                .testTag("start_game_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.PlayArrow,
-                contentDescription = null,
-                tint = style.onAccentPrimary,
-                modifier = Modifier.size(22.dp),
-              )
-              Text(
-                text = "Play",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = style.onAccentPrimary,
-              )
-            }
-          }
-        }
-      }
-
-      // Blunder Drill Flashcard Stack Entry Card (always shown, with empty state when 0 cards)
-      item {
-        BlunderDrillEntryCard(
-          summary = drillSummary,
-          onClick = onOpenBlunderDrill,
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        )
-      }
-
-      // Saved Games Header
-      item {
+      // 2x2 Big-Button Grid top-aligned cleanly beneath header
+      Column(
+        modifier = Modifier
+          .weight(1f)
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        // Row 1: Play Modes
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
+            .height(IntrinsicSize.Max),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          Text(
-            text = "Recent Games",
-            style = MaterialTheme.typography.titleMedium,
-            color = style.textPrimary,
+          HomeGridTile(
+            title = "vs Computer",
+            icon = Icons.Outlined.SmartToy,
+            accentTint = style.accentPrimary,
+            enabled = true,
+            onClick = {
+              onSelectMode(GameMode.VS_BOT)
+              activePopover = HomePopover.VS_BOT_SETUP
+            },
+            modifier = Modifier
+              .weight(1f)
+              .fillMaxHeight()
+              .testTag("mode_vs_bot"),
           )
-          if (savedGames.isNotEmpty()) {
-            Text(
-              text = "${savedGames.size}",
-              style = MaterialTheme.typography.labelMedium,
-              color = style.textMuted,
-            )
+
+          HomeGridTile(
+            title = "Pass & Play",
+            icon = Icons.Outlined.Group,
+            accentTint = style.evalBest,
+            enabled = true,
+            onClick = {
+              onSelectMode(GameMode.LOCAL_PASS_AND_PLAY)
+              activePopover = HomePopover.PASS_AND_PLAY_SETUP
+            },
+            modifier = Modifier
+              .weight(1f)
+              .fillMaxHeight()
+              .testTag("mode_pass_and_play"),
+          )
+        }
+
+        // Row 2: Mistake Review + Recent Games
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Max),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          val hasDue = drillSummary.dueCards > 0
+          val hasCards = drillSummary.totalCards > 0
+          val nextReviewWait = if (hasCards && !hasDue) {
+            drillSummary.nextDueAtMillis?.let {
+              BlunderDrillManager.formatRemainingTime(it, System.currentTimeMillis())
+            }
+          } else null
+
+          val mistakeStatusLine = when {
+            hasDue -> null
+            nextReviewWait != null -> "Next in $nextReviewWait"
+            hasCards -> "All caught up"
+            drillSummary.unanalyzedGamesCount > 0 ->
+              "Analyze ${drillSummary.unanalyzedGamesCount} ${if (drillSummary.unanalyzedGamesCount == 1) "game" else "games"}"
+            else -> "No mistakes to review"
           }
+
+          HomeGridTile(
+            title = "Replay Mistakes",
+            icon = Icons.Outlined.School,
+            accentTint = if (hasDue) style.evalBlunder else style.textMuted,
+            enabled = hasDue,
+            badgeText = if (hasDue) "${drillSummary.dueCards}" else null,
+            badgeTag = if (hasDue) "home_replay_due_count" else null,
+            statusLine = mistakeStatusLine,
+            stackedPeek = hasDue,
+            onClick = onOpenBlunderDrill,
+            modifier = Modifier
+              .weight(1f)
+              .fillMaxHeight()
+              .testTag("home_blunder_drill_card"),
+          )
+
+          HomeGridTile(
+            title = "Recent Games",
+            icon = Icons.Outlined.Analytics,
+            accentTint = style.accentPrimary,
+            enabled = true,
+            badgeText = if (savedGames.isNotEmpty()) "${savedGames.size}" else null,
+            statusLine = if (savedGames.isEmpty()) "No games yet" else null,
+            onClick = { activePopover = HomePopover.RECENT_GAMES },
+            modifier = Modifier
+              .weight(1f)
+              .fillMaxHeight()
+              .testTag("home_recent_games_button"),
+          )
         }
       }
+    }
 
-      if (savedGames.isEmpty()) {
-        item {
+    // Floating Themed Popovers (in-window overlay preserves real glass blur & all 7 theme styles)
+    AnimatedVisibility(
+      visible = activePopover != null,
+      enter = fadeIn() + scaleIn(initialScale = 0.94f),
+      exit = fadeOut() + scaleOut(targetScale = 0.96f),
+      modifier = Modifier.fillMaxSize(),
+    ) {
+      val currentPopover = activePopover
+      val scrimAlpha = if (style.isDark) 0.58f else 0.34f
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .background(Color.Black.copy(alpha = scrimAlpha))
+          .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = { activePopover = null },
+          )
+          .windowInsetsPadding(WindowInsets.safeDrawing)
+          .padding(horizontal = 16.dp, vertical = 20.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        if (currentPopover != null) {
           ThemedPanel(
+            elevated = true,
             modifier = Modifier
+              .widthIn(max = 520.dp)
               .fillMaxWidth()
-              .padding(horizontal = 12.dp),
+              .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+              ),
           ) {
-            Column(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 22.dp, horizontal = 18.dp),
-              horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-              Icon(
-                imageVector = Icons.Outlined.Analytics,
-                contentDescription = null,
-                tint = style.textMuted,
-                modifier = Modifier.size(28.dp),
-              )
-              Text(
-                text = "No games yet",
-                style = MaterialTheme.typography.titleMedium,
-                color = style.textPrimary,
-              )
-            }
-          }
-        }
-      } else {
-        itemsIndexed(savedGames, key = { _, g -> g.id }) { index, game ->
-          Column(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 12.dp),
-          ) {
-            SavedGameRow(
-              game = game,
-              ratingScale = ratingScale,
-              isFirst = index == 0,
-              isLast = index == savedGames.lastIndex,
-              onClick = { onOpenSavedGame(game) },
-              onDelete = { onDeleteSavedGame(game.id) },
-            )
-            if (index < savedGames.lastIndex) {
-              if (isM3) {
-                Spacer(modifier = Modifier.height(3.dp))
-              } else {
-                HorizontalDivider(thickness = 1.dp, color = style.hairline)
+            when (currentPopover) {
+              HomePopover.VS_BOT_SETUP -> {
+                VsComputerPopoverContent(
+                  selectedBotLevel = selectedBotLevel,
+                  selectedSide = selectedSide,
+                  selectedTimeControl = selectedTimeControl,
+                  ratingScale = ratingScale,
+                  onSelectBotLevel = onSelectBotLevel,
+                  onSelectSide = onSelectSide,
+                  onSelectTimeControl = onSelectTimeControl,
+                  onPlay = {
+                    onSelectMode(GameMode.VS_BOT)
+                    activePopover = null
+                    onStartGame()
+                  },
+                  onDismiss = { activePopover = null },
+                )
+              }
+
+              HomePopover.PASS_AND_PLAY_SETUP -> {
+                PassAndPlayPopoverContent(
+                  selectedTimeControl = selectedTimeControl,
+                  onSelectTimeControl = onSelectTimeControl,
+                  onPlay = {
+                    onSelectMode(GameMode.LOCAL_PASS_AND_PLAY)
+                    activePopover = null
+                    onStartGame()
+                  },
+                  onDismiss = { activePopover = null },
+                )
+              }
+
+              HomePopover.RECENT_GAMES -> {
+                RecentGamesPopoverContent(
+                  savedGames = savedGames,
+                  ratingScale = ratingScale,
+                  onOpenSavedGame = { game ->
+                    activePopover = null
+                    onOpenSavedGame(game)
+                  },
+                  onToggleMistakeReview = onToggleSavedGameMistakeReview,
+                  onSetReviewSides = onSetSavedGameReviewSides,
+                  onDeleteSavedGame = onDeleteSavedGame,
+                  onDismiss = { activePopover = null },
+                )
               }
             }
           }
@@ -687,107 +423,227 @@ fun HomeScreen(
   }
 
   if (showImportDialog) {
-    AlertDialog(
+    val isWaterDialog = style.language == DesignLanguage.WATERMORPHISM
+    ThemedDialog(
       onDismissRequest = { showImportDialog = false },
-      containerColor = style.dialogSurface,
-      shape = themedPanelShape(style),
+      scrollBody = true,
       title = {
-        Text(
-          text = "Import PGN",
-          style = MaterialTheme.typography.titleLarge,
-          color = style.textPrimary,
-        )
-      },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          val dialogBtnShape = themedControlShape(style, isM3 = isM3)
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            OutlinedButton(
-              onClick = {
-                val clip = clipboardManager.getText()?.text
-                if (!clip.isNullOrBlank()) {
-                  pgnDraft = clip
-                  importError = null
-                } else {
-                  importError = "Clipboard is empty."
-                }
-              },
-              shape = dialogBtnShape,
-              colors = ButtonDefaults.outlinedButtonColors(contentColor = style.textPrimary),
-              border = androidx.compose.foundation.BorderStroke(1.dp, style.outline),
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-              modifier = Modifier
-                .weight(1f)
-                .testTag("pgn_paste_button"),
-            ) {
-              Icon(Icons.Outlined.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Paste", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
-            }
-            OutlinedButton(
-              onClick = { pgnFileLauncher.launch(arrayOf("*/*")) },
-              shape = dialogBtnShape,
-              colors = ButtonDefaults.outlinedButtonColors(contentColor = style.textPrimary),
-              border = androidx.compose.foundation.BorderStroke(1.dp, style.outline),
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-              modifier = Modifier
-                .weight(1f)
-                .testTag("pgn_file_picker_button"),
-            ) {
-              Icon(Icons.Outlined.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Open File", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
-            }
-          }
-
-          OutlinedTextField(
-            value = pgnDraft,
-            onValueChange = {
-              pgnDraft = it
-              importError = null
-            },
-            label = { Text("PGN") },
-            placeholder = {
-              Text(
-                text = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ...",
-                color = style.textMuted,
-              )
-            },
-            minLines = 5,
-            maxLines = 8,
-            textStyle = MaterialTheme.typography.labelMedium.copy(
-              fontFamily = style.monoFontFamily,
-              color = style.textPrimary,
-            ),
-            colors = OutlinedTextFieldDefaults.colors(
-              focusedBorderColor = style.accentPrimary,
-              unfocusedBorderColor = style.outline,
-              focusedContainerColor = style.surfaceRecessed,
-              unfocusedContainerColor = style.surfaceRecessed,
-            ),
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          val badgeDroplet = if (isWaterDialog) rememberWaterDropletState(gridCols = 18, gridRows = 18) else null
+          Box(
             modifier = Modifier
-              .fillMaxWidth()
-              .testTag("pgn_input_field"),
-          )
-
-          if (importError != null) {
-            Text(
-              text = importError!!,
-              style = MaterialTheme.typography.bodyMedium,
-              color = style.evalBlunder,
+              .size(34.dp)
+              .then(
+                if (badgeDroplet != null) {
+                  Modifier.waterDropletContainer(
+                    state = badgeDroplet,
+                    cornerRadius = 17.dp,
+                    baseFill = style.accentPrimary.copy(alpha = 0.24f),
+                    accentTint = style.accentPrimaryLight,
+                    refractStrengthDp = 4.0f,
+                    fresnelStrength = 0.70f,
+                    restInsetDp = 1.0f,
+                    deformAmplitude = 0.80f,
+                    castShadowAlpha = 0f,
+                  )
+                } else {
+                  Modifier
+                    .clip(themedControlShape(style, isM3 = isM3))
+                    .background(style.accentPrimary.copy(alpha = 0.14f))
+                },
+              ),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.UploadFile,
+              contentDescription = null,
+              tint = style.accentPrimary,
+              modifier = Modifier.size(18.dp),
             )
           }
+          Text(
+            text = "Import PGN",
+            style = MaterialTheme.typography.titleLarge,
+            color = style.textPrimary,
+          )
+        }
+      },
+      text = {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          ThemedDialogActionPill(
+            onClick = {
+              val clip = clipboardManager.getText()?.text
+              if (!clip.isNullOrBlank()) {
+                pgnDraft = clip
+                importError = null
+              } else {
+                importError = "Clipboard is empty."
+              }
+            },
+            height = 40.dp,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("pgn_paste_button"),
+          ) {
+            Icon(Icons.Outlined.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+            Text("Paste", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+          }
+          ThemedDialogActionPill(
+            onClick = { pgnFileLauncher.launch(arrayOf("*/*")) },
+            height = 40.dp,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("pgn_file_picker_button"),
+          ) {
+            Icon(Icons.Outlined.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+            Text("Open File", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+          }
+        }
+
+        val inputShape = if (isWaterDialog) RoundedCornerShape(style.controlRadius) else RoundedCornerShape(style.chipRadius)
+        OutlinedTextField(
+          value = pgnDraft,
+          onValueChange = {
+            pgnDraft = it
+            importError = null
+          },
+          shape = inputShape,
+          label = { Text("PGN") },
+          placeholder = {
+            Text(
+              text = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ...",
+              color = style.textMuted,
+            )
+          },
+          minLines = 5,
+          maxLines = 8,
+          textStyle = MaterialTheme.typography.labelMedium.copy(
+            fontFamily = style.monoFontFamily,
+            color = style.textPrimary,
+          ),
+          colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = if (isWaterDialog) style.accentPrimaryLight.copy(alpha = 0.78f) else style.accentPrimary,
+            unfocusedBorderColor = if (isWaterDialog) style.accentPrimaryLight.copy(alpha = 0.28f) else style.outline,
+            focusedContainerColor = if (isWaterDialog) Color(0xFF041220).copy(alpha = 0.76f) else style.surfaceRecessed,
+            unfocusedContainerColor = if (isWaterDialog) Color(0xFF041220).copy(alpha = 0.64f) else style.surfaceRecessed,
+            focusedLabelColor = style.accentPrimaryLight,
+            unfocusedLabelColor = style.textSecondary,
+          ),
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("pgn_input_field"),
+        )
+
+        // Two-step progressive reveal: attribution & mistake review appear once PGN text is present
+        AnimatedVisibility(visible = pgnDraft.isNotBlank()) {
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val (parsedWhite, parsedBlack) = remember(pgnDraft) {
+              PgnParser.extractPlayerNames(pgnDraft)
+            }
+            if (parsedWhite != null || parsedBlack != null) {
+              Text(
+                text = "${parsedWhite ?: "White"} vs ${parsedBlack ?: "Black"}",
+                style = MaterialTheme.typography.labelMedium,
+                color = style.accentPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Text(
+                text = "Played as",
+                style = MaterialTheme.typography.labelMedium,
+                color = style.textSecondary,
+              )
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                ReviewSide.entries.forEach { side ->
+                  val selected = importReviewSide == side
+                  ThemedChoiceTile(
+                    selected = selected,
+                    onClick = { importReviewSide = side },
+                    height = 38.dp,
+                    modifier = Modifier
+                      .weight(1f)
+                      .testTag("pgn_side_${side.name.lowercase()}"),
+                  ) {
+                    Text(
+                      text = side.label,
+                      style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                      ),
+                      color = when {
+                        isM3 && selected -> style.lcdText
+                        selected -> style.textPrimary
+                        else -> style.textSecondary
+                      },
+                      maxLines = 1,
+                    )
+                  }
+                }
+              }
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(
+                text = "Mistake review",
+                style = MaterialTheme.typography.labelLarge,
+                color = style.textPrimary,
+              )
+              Switch(
+                checked = importMistakeReviewEnabled,
+                onCheckedChange = { importMistakeReviewEnabled = it },
+                colors = SwitchDefaults.colors(
+                  checkedThumbColor = style.onAccentPrimary,
+                  checkedTrackColor = style.accentPrimary,
+                  uncheckedThumbColor = style.textSecondary,
+                  uncheckedTrackColor = style.surfaceRecessed,
+                  uncheckedBorderColor = style.outline,
+                ),
+                modifier = Modifier.testTag("pgn_mistake_review_switch"),
+              )
+            }
+          }
+        }
+
+        if (importError != null) {
+          Text(
+            text = importError!!,
+            style = MaterialTheme.typography.bodyMedium,
+            color = style.evalBlunder,
+          )
+        }
+      },
+      dismissButton = {
+        ThemedDialogActionPill(
+          onClick = { showImportDialog = false },
+          prominent = false,
+          height = 42.dp,
+        ) {
+          Text("Cancel", style = MaterialTheme.typography.labelLarge)
         }
       },
       confirmButton = {
-        Button(
+        ThemedDialogActionPill(
           onClick = {
-            when (val res = onImportPgn(pgnDraft)) {
+            when (val res = onImportPgn(pgnDraft, importReviewSide, importMistakeReviewEnabled)) {
               is PgnParseResult.Success -> {
                 pgnDraft = ""
+                importReviewSide = ReviewSide.BOTH
+                importMistakeReviewEnabled = true
                 importError = null
                 showImportDialog = false
               }
@@ -796,19 +652,11 @@ fun HomeScreen(
               }
             }
           },
-          shape = themedControlShape(style, isM3 = isM3),
-          colors = ButtonDefaults.buttonColors(
-            containerColor = style.accentPrimary,
-            contentColor = style.onAccentPrimary,
-          ),
+          prominent = true,
+          height = 42.dp,
           modifier = Modifier.testTag("pgn_submit_button"),
         ) {
-          Text("Import")
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = { showImportDialog = false }) {
-          Text("Cancel", color = style.textSecondary)
+          Text("Import", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
         }
       },
     )
@@ -839,70 +687,767 @@ fun HomeScreen(
 }
 
 @Composable
-private fun ModeTab(
-  selected: Boolean,
-  label: String,
-  icon: ImageVector,
-  onClick: () -> Unit,
-  modifier: Modifier = Modifier,
+private fun HomeTopBar(
+  onImportClick: () -> Unit,
+  onSettingsClick: () -> Unit,
 ) {
   val style = KnightLabTheme.style
+  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val isWizard = style.language == DesignLanguage.WIZARD_CHESS
-  Box(
-    modifier = modifier
-      .height(48.dp)
-      .background(if (selected) style.surface else style.surfaceRecessed)
-      .drawBehind {
-        if (selected) {
-          drawRect(
-            color = style.accentPrimary,
-            topLeft = Offset(0f, size.height - 2.5.dp.toPx()),
-            size = androidx.compose.ui.geometry.Size(size.width, 2.5.dp.toPx()),
+  val isWater = style.language == DesignLanguage.WATERMORPHISM
+  Column(modifier = Modifier.fillMaxWidth()) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 16.dp, vertical = if (isM3) 12.dp else 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      ChessPieceIcon(
+        piece = UiPiece(PieceType.KNIGHT, PieceColor.WHITE),
+        modifier = Modifier.size(if (isM3) 32.dp else 28.dp),
+      )
+      Text(
+        text = "KnightLab",
+        style = if (isM3) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
+        color = style.textPrimary,
+        modifier = Modifier.weight(1f),
+      )
+      if (isM3) {
+        FilledTonalButton(
+          onClick = onImportClick,
+          shape = CircleShape,
+          contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+          modifier = Modifier.testTag("import_pgn_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.UploadFile,
+            contentDescription = null,
+            modifier = Modifier.size(17.dp),
           )
-          if (isWizard) {
-            drawRect(
-              brush = Brush.verticalGradient(
-                colors = listOf(style.accentPrimary.copy(alpha = 0.14f), Color.Transparent),
-              ),
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = "Import PGN",
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+          )
+        }
+        FilledTonalIconButton(
+          onClick = onSettingsClick,
+          colors = IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+          ),
+          modifier = Modifier.testTag("home_settings_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Settings,
+            contentDescription = "Settings",
+          )
+        }
+      } else {
+        val importShape = if (isWater) CircleShape else themedControlShape(style, isM3 = false)
+        val importDroplet = if (isWater) rememberWaterDropletState(gridCols = 28, gridRows = 16) else null
+        Row(
+          modifier = Modifier
+            .then(
+              if (importDroplet != null) {
+                Modifier
+                  .height(40.dp)
+                  .waterDropletContainer(
+                    state = importDroplet,
+                    cornerRadius = 20.dp,
+                    baseFill = style.surface,
+                    accentTint = style.accentPrimaryLight,
+                    refractStrengthDp = 4.8f,
+                    fresnelStrength = 0.72f,
+                    restInsetDp = 1.4f,
+                    deformAmplitude = 0.85f,
+                    castShadowAlpha = 0.85f,
+                  )
+              } else {
+                Modifier
+                  .clip(importShape)
+                  .background(style.surface)
+                  .drawBehind {
+                    if (isWizard) {
+                      drawRect(
+                        brush = Brush.verticalGradient(
+                          colors = listOf(style.accentPrimary.copy(alpha = 0.14f), Color.Transparent),
+                        ),
+                      )
+                      val r = 1.4.dp.toPx()
+                      drawCircle(style.accentPrimaryLight.copy(alpha = 0.7f), r, Offset(5.dp.toPx(), 5.dp.toPx()))
+                      drawCircle(style.accentPrimaryLight.copy(alpha = 0.7f), r, Offset(size.width - 5.dp.toPx(), size.height - 5.dp.toPx()))
+                    }
+                  }
+                  .border(1.dp, if (isWizard) style.accentPrimary.copy(alpha = 0.78f) else style.outline, importShape)
+              },
             )
-            val cx = size.width * 0.5f
-            val cy = size.height - 2.5.dp.toPx()
-            val dr = 3.2.dp.toPx()
-            val jewel = Path().apply {
-              moveTo(cx, cy - dr)
-              lineTo(cx + dr, cy)
-              lineTo(cx, cy + dr)
-              lineTo(cx - dr, cy)
-              close()
-            }
-            drawPath(jewel, color = style.accentPrimaryLight)
-            drawPath(jewel, color = Color(0xFF171104), style = Stroke(width = 0.8.dp.toPx()))
+            .clickable(onClick = onImportClick)
+            .padding(horizontal = 14.dp, vertical = if (importDroplet != null) 0.dp else 9.dp)
+            .testTag("import_pgn_button"),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.UploadFile,
+            contentDescription = null,
+            tint = style.accentPrimary,
+            modifier = Modifier.size(16.dp),
+          )
+          Text(
+            text = "Import PGN",
+            style = MaterialTheme.typography.labelLarge,
+            color = style.textPrimary,
+          )
+        }
+        if (isWater) {
+          val settingsDroplet = rememberWaterDropletState(gridCols = 22, gridRows = 22)
+          Box(
+            modifier = Modifier
+              .size(44.dp)
+              .waterDropletContainer(
+                state = settingsDroplet,
+                cornerRadius = 22.dp,
+                baseFill = style.surface,
+                accentTint = style.accentPrimaryLight,
+                refractStrengthDp = 5.4f,
+                fresnelStrength = 0.76f,
+                restInsetDp = 1.5f,
+                deformAmplitude = 1.0f,
+                castShadowAlpha = 0.85f,
+              )
+              .clickable(onClick = onSettingsClick)
+              .testTag("home_settings_button"),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Settings,
+              contentDescription = "Settings",
+              tint = style.accentPrimary,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+        } else if (isWizard) {
+          Box(
+            modifier = Modifier
+              .size(40.dp)
+              .clip(importShape)
+              .background(style.surface)
+              .border(1.dp, style.outline, importShape)
+              .clickable(onClick = onSettingsClick)
+              .testTag("home_settings_button"),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Settings,
+              contentDescription = "Settings",
+              tint = style.accentPrimary,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+        } else {
+          IconButton(
+            onClick = onSettingsClick,
+            modifier = Modifier.testTag("home_settings_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Settings,
+              contentDescription = "Settings",
+              tint = style.textSecondary,
+            )
           }
         }
       }
-      .clickable(onClick = onClick),
-    contentAlignment = Alignment.Center,
+    }
+    if (!isM3) {
+      ThemedDivider()
+    }
+  }
+}
+
+@Composable
+private fun HomeGridTile(
+  title: String,
+  icon: ImageVector,
+  accentTint: Color,
+  enabled: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  badgeText: String? = null,
+  badgeTag: String? = null,
+  statusLine: String? = null,
+  stackedPeek: Boolean = false,
+) {
+  val style = KnightLabTheme.style
+  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  val isWizard = style.language == DesignLanguage.WIZARD_CHESS
+  val isWater = style.language == DesignLanguage.WATERMORPHISM
+  val iconShape = if (isWater) CircleShape else themedControlShape(style, isM3)
+  val chipShape = themedChipShape(style, isM3)
+  val peekShape = themedPanelShape(style)
+  val tileDroplet = if (isWater && enabled) rememberWaterDropletState() else null
+
+  Box(modifier = modifier.heightIn(min = 152.dp)) {
+    if (stackedPeek && enabled) {
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 12.dp)
+          .height(18.dp)
+          .align(Alignment.BottomCenter)
+          .clip(peekShape)
+          .background(style.surfaceRecessed)
+          .border(0.75.dp, if (isWizard) style.accentPrimary.copy(alpha = 0.4f) else style.hairline, peekShape),
+      )
+    }
+
+    ThemedPanel(
+      recessed = !enabled,
+      dropletState = tileDroplet,
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(bottom = if (stackedPeek && enabled) 5.dp else 0.dp)
+        .then(
+          if (enabled) Modifier.clickable(onClick = onClick) else Modifier,
+        ),
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.Top,
+        ) {
+          val iconDroplet = if (isWater) rememberWaterDropletState(gridCols = 20, gridRows = 20) else null
+          Box(
+            modifier = Modifier
+              .size(44.dp)
+              .then(
+                if (iconDroplet != null) {
+                  Modifier.waterDropletContainer(
+                    state = iconDroplet,
+                    cornerRadius = 22.dp,
+                    baseFill = if (enabled) accentTint.copy(alpha = 0.24f) else style.surfaceHighlight.copy(alpha = 0.45f),
+                    accentTint = if (enabled) accentTint else style.outline,
+                    alpha = if (enabled) 1f else 0.6f,
+                    refractStrengthDp = 4.8f,
+                    fresnelStrength = 0.72f,
+                    restInsetDp = 1.0f,
+                    deformAmplitude = 0.85f,
+                    castShadowAlpha = 0f,
+                    touchEnabled = enabled,
+                  )
+                } else {
+                  Modifier
+                    .clip(iconShape)
+                    .background(
+                      if (enabled) accentTint.copy(alpha = 0.14f) else style.surfaceHighlight.copy(alpha = 0.45f),
+                    )
+                    .then(
+                      if (isWizard) {
+                        Modifier.border(
+                          1.dp,
+                          if (enabled) accentTint.copy(alpha = 0.55f) else style.hairline.copy(alpha = 0.45f),
+                          iconShape,
+                        )
+                      } else {
+                        Modifier
+                      },
+                    )
+                },
+              ),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = icon,
+              contentDescription = null,
+              tint = if (enabled) accentTint else style.textMuted,
+              modifier = Modifier.size(23.dp),
+            )
+          }
+
+          if (badgeText != null) {
+            if (isWater) {
+              ThemedTagPill(
+                text = badgeText,
+                accentColor = accentTint,
+                modifier = if (badgeTag != null) Modifier.testTag(badgeTag) else Modifier,
+              )
+            } else {
+              Surface(
+                color = accentTint.copy(alpha = if (style.isDark) 0.16f else 0.11f),
+                shape = chipShape,
+                modifier = if (badgeTag != null) Modifier.testTag(badgeTag) else Modifier,
+              ) {
+                Text(
+                  text = badgeText,
+                  style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                  ),
+                  color = accentTint,
+                  modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                )
+              }
+            }
+          }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+          Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = if (enabled) style.textPrimary else style.textMuted,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
+          if (statusLine != null) {
+            Text(
+              text = statusLine,
+              style = MaterialTheme.typography.labelMedium,
+              color = if (enabled) style.textSecondary else style.textMuted,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun VsComputerPopoverContent(
+  selectedBotLevel: BotDifficulty,
+  selectedSide: SideChoice,
+  selectedTimeControl: TimeControl,
+  ratingScale: RatingScale,
+  onSelectBotLevel: (Int) -> Unit,
+  onSelectSide: (SideChoice) -> Unit,
+  onSelectTimeControl: (TimeControl) -> Unit,
+  onPlay: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val style = KnightLabTheme.style
+  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .verticalScroll(rememberScrollState())
+      .padding(16.dp)
+      .testTag("popover_vs_bot"),
+    verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    Row(
-      horizontalArrangement = Arrangement.Center,
-      verticalAlignment = Alignment.CenterVertically,
+    PopoverHeader(
+      title = "vs Computer",
+      icon = Icons.Outlined.SmartToy,
+      accentTint = style.accentPrimary,
+      onDismiss = onDismiss,
+    )
+
+    // Strength Slider + LCD Readout
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "Strength",
+          style = MaterialTheme.typography.labelLarge,
+          color = style.textSecondary,
+        )
+        ThemedLcdWell(
+          contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+        ) {
+          Text(
+            text = ratingScale.formatRating(selectedBotLevel.baseRating),
+            style = MaterialTheme.typography.labelMedium.copy(
+              fontWeight = FontWeight.Bold,
+              fontFeatureSettings = "tnum",
+            ),
+            color = style.lcdText,
+            modifier = Modifier.testTag("selected_strength_label"),
+          )
+        }
+      }
+
+      val levels = BotDifficultyCatalog.levels
+      ThemedStrengthSlider(
+        valueIndex = selectedBotLevel.index,
+        maxIndex = levels.lastIndex,
+        onValueIndexChange = { idx ->
+          onSelectBotLevel(levels[idx.coerceIn(0, levels.lastIndex)].baseRating)
+        },
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("strength_slider"),
+      )
+    }
+
+    // Play as
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Text(
+        text = "Play as",
+        style = MaterialTheme.typography.labelLarge,
+        color = style.textSecondary,
+      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        SideChoice.entries.forEach { side ->
+          val isSelected = selectedSide == side
+          ThemedChoiceTile(
+            selected = isSelected,
+            onClick = { onSelectSide(side) },
+            selectedBorderColor = style.accentPrimary,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("side_choice_${side.name.lowercase()}"),
+          ) {
+            when (side) {
+              SideChoice.WHITE -> ChessPieceIcon(
+                piece = UiPiece(PieceType.KING, PieceColor.WHITE),
+                modifier = Modifier.size(22.dp),
+              )
+              SideChoice.BLACK -> ChessPieceIcon(
+                piece = UiPiece(PieceType.KING, PieceColor.BLACK),
+                modifier = Modifier.size(22.dp),
+              )
+              SideChoice.RANDOM -> {
+                val randomShape = if (style.language == DesignLanguage.WIZARD_CHESS) wizardDiamondShape() else CircleShape
+                Box(
+                  modifier = Modifier
+                    .size(18.dp)
+                    .clip(randomShape)
+                    .background(
+                      Brush.horizontalGradient(
+                        listOf(
+                          com.example.ui.theme.ChessPieceTokens.whiteFill,
+                          com.example.ui.theme.ChessPieceTokens.blackFill,
+                        ),
+                      ),
+                    )
+                    .border(1.dp, style.outline, randomShape),
+                )
+              }
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = side.label,
+              style = MaterialTheme.typography.labelLarge,
+              color = when {
+                isM3 && isSelected -> style.lcdText
+                isSelected -> style.textPrimary
+                else -> style.textSecondary
+              },
+              maxLines = 1,
+            )
+          }
+        }
+      }
+    }
+
+    // Time Control
+    TimeControlSelectorRow(
+      selectedTimeControl = selectedTimeControl,
+      onSelectTimeControl = onSelectTimeControl,
+    )
+
+    ThemedPrimaryButton(
+      onClick = onPlay,
+      modifier = Modifier
+        .fillMaxWidth()
+        .testTag("start_game_button"),
     ) {
       Icon(
-        imageVector = icon,
+        imageVector = Icons.Rounded.PlayArrow,
         contentDescription = null,
-        tint = if (selected) style.accentPrimary else style.textMuted,
-        modifier = Modifier.size(18.dp),
+        tint = style.onAccentPrimary,
+        modifier = Modifier.size(22.dp),
       )
-      Spacer(modifier = Modifier.width(6.dp))
       Text(
-        text = label,
-        style = MaterialTheme.typography.labelLarge,
-        color = if (selected) style.textPrimary else style.textSecondary,
+        text = "Play",
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+        color = style.onAccentPrimary,
       )
     }
   }
 }
 
+@Composable
+private fun PassAndPlayPopoverContent(
+  selectedTimeControl: TimeControl,
+  onSelectTimeControl: (TimeControl) -> Unit,
+  onPlay: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val style = KnightLabTheme.style
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .verticalScroll(rememberScrollState())
+      .padding(16.dp)
+      .testTag("popover_pass_and_play"),
+    verticalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
+    PopoverHeader(
+      title = "Pass & Play",
+      icon = Icons.Outlined.Group,
+      accentTint = style.evalBest,
+      onDismiss = onDismiss,
+    )
+
+    TimeControlSelectorRow(
+      selectedTimeControl = selectedTimeControl,
+      onSelectTimeControl = onSelectTimeControl,
+    )
+
+    val passAndPlayButtonInk = contrastInkOn(style.accentSecondary)
+    ThemedPrimaryButton(
+      onClick = onPlay,
+      accentColor = style.accentSecondary,
+      modifier = Modifier
+        .fillMaxWidth()
+        .testTag("pass_and_play_start_button"),
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.PlayArrow,
+        contentDescription = null,
+        tint = passAndPlayButtonInk,
+        modifier = Modifier.size(22.dp),
+      )
+      Text(
+        text = "Play",
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+        color = passAndPlayButtonInk,
+      )
+    }
+  }
+}
+
+@Composable
+private fun TimeControlSelectorRow(
+  selectedTimeControl: TimeControl,
+  onSelectTimeControl: (TimeControl) -> Unit,
+) {
+  val style = KnightLabTheme.style
+  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(
+      text = "Time control",
+      style = MaterialTheme.typography.labelLarge,
+      color = style.textSecondary,
+    )
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      TimeControl.entries.forEach { tc ->
+        val isSelected = selectedTimeControl == tc
+        ThemedChoiceTile(
+          selected = isSelected,
+          onClick = { onSelectTimeControl(tc) },
+          selectedBorderColor = style.accentPrimary,
+          modifier = Modifier
+            .weight(1f)
+            .testTag("time_control_${tc.name.lowercase()}"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Schedule,
+            contentDescription = null,
+            tint = when {
+              isM3 && isSelected -> style.lcdText
+              isSelected -> style.accentPrimary
+              else -> style.textMuted
+            },
+            modifier = Modifier.size(16.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = tc.label,
+            style = MaterialTheme.typography.labelLarge,
+            color = when {
+              isM3 && isSelected -> style.lcdText
+              isSelected -> style.textPrimary
+              else -> style.textSecondary
+            },
+            maxLines = 1,
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun RecentGamesPopoverContent(
+  savedGames: List<SavedGame>,
+  ratingScale: RatingScale,
+  onOpenSavedGame: (SavedGame) -> Unit,
+  onToggleMistakeReview: (String) -> Unit,
+  onSetReviewSides: (String, ReviewSide) -> Unit,
+  onDeleteSavedGame: (String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val style = KnightLabTheme.style
+  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(16.dp)
+      .testTag("popover_recent_games"),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    PopoverHeader(
+      title = "Recent Games",
+      icon = Icons.Outlined.Analytics,
+      accentTint = style.accentPrimary,
+      badgeText = if (savedGames.isNotEmpty()) "${savedGames.size}" else null,
+      onDismiss = onDismiss,
+    )
+
+    if (savedGames.isEmpty()) {
+      ThemedPanel(
+        recessed = true,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 26.dp, horizontal = 18.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Analytics,
+            contentDescription = null,
+            tint = style.textMuted,
+            modifier = Modifier.size(28.dp),
+          )
+          Text(
+            text = "No games yet",
+            style = MaterialTheme.typography.titleMedium,
+            color = style.textPrimary,
+          )
+          Text(
+            text = "Play a game or import a PGN to analyze.",
+            style = MaterialTheme.typography.labelMedium,
+            color = style.textSecondary,
+          )
+        }
+      }
+    } else {
+      LazyColumn(
+        modifier = Modifier
+          .fillMaxWidth()
+          .heightIn(max = 420.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isM3) 4.dp else 0.dp),
+      ) {
+        itemsIndexed(savedGames, key = { _, g -> g.id }) { index, game ->
+          Column(modifier = Modifier.fillMaxWidth()) {
+            SavedGameRow(
+              game = game,
+              ratingScale = ratingScale,
+              isFirst = index == 0,
+              isLast = index == savedGames.lastIndex,
+              onClick = { onOpenSavedGame(game) },
+              onToggleMistakeReview = { onToggleMistakeReview(game.id) },
+              onSetReviewSides = { side -> onSetReviewSides(game.id, side) },
+              onDelete = { onDeleteSavedGame(game.id) },
+            )
+            if (!isM3 && index < savedGames.lastIndex) {
+              HorizontalDivider(thickness = 1.dp, color = style.hairline)
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun PopoverHeader(
+  title: String,
+  icon: ImageVector,
+  accentTint: Color,
+  onDismiss: () -> Unit,
+  badgeText: String? = null,
+) {
+  val style = KnightLabTheme.style
+  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  val iconShape = themedControlShape(style, isM3)
+  val chipShape = themedChipShape(style, isM3)
+  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Box(
+        modifier = Modifier
+          .size(34.dp)
+          .clip(iconShape)
+          .background(accentTint.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = accentTint,
+          modifier = Modifier.size(19.dp),
+        )
+      }
+      Text(
+        text = title,
+        style = MaterialTheme.typography.titleLarge,
+        color = style.textPrimary,
+        modifier = Modifier.weight(1f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      if (badgeText != null) {
+        Surface(
+          color = style.surfaceRecessed,
+          shape = chipShape,
+        ) {
+          Text(
+            text = badgeText,
+            style = MaterialTheme.typography.labelMedium.copy(
+              fontWeight = FontWeight.Bold,
+              fontFeatureSettings = "tnum",
+            ),
+            color = style.textSecondary,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+          )
+        }
+      }
+      IconButton(
+        onClick = onDismiss,
+        modifier = Modifier.testTag("close_popover_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.Close,
+          contentDescription = "Close",
+          tint = style.textSecondary,
+        )
+      }
+    }
+    if (!isM3) {
+      ThemedDivider()
+    }
+  }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SavedGameRow(
   game: SavedGame,
@@ -910,10 +1455,14 @@ private fun SavedGameRow(
   isFirst: Boolean,
   isLast: Boolean,
   onClick: () -> Unit,
+  onToggleMistakeReview: () -> Unit,
+  onSetReviewSides: (ReviewSide) -> Unit,
   onDelete: () -> Unit,
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  var menuExpanded by remember { mutableStateOf(false) }
+
   val dateStr = SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(game.createdAtMillis))
   val opponentTitle = when (game.mode) {
     GameMode.LOCAL_PASS_AND_PLAY -> "Pass & Play"
@@ -941,8 +1490,8 @@ private fun SavedGameRow(
   }
 
   val isWizard = style.language == DesignLanguage.WIZARD_CHESS
-  val outerR = if (isM3) 20.dp else style.panelRadius
-  val innerR = if (isM3) 6.dp else 0.dp
+  val outerR = if (isM3) 18.dp else style.panelRadius
+  val innerR = if (isM3) 8.dp else 0.dp
   val shape = when {
     isWizard && isFirst && isLast -> themedPanelShape(style, outerR)
     isWizard && isFirst -> CutCornerShape(topStart = outerR.coerceAtLeast(8.dp), topEnd = outerR.coerceAtLeast(8.dp))
@@ -957,11 +1506,14 @@ private fun SavedGameRow(
     modifier = Modifier
       .fillMaxWidth()
       .clip(shape)
-      .background(style.surface)
+      .background(if (isM3) style.surfaceRecessed.copy(alpha = 0.7f) else style.surface)
       .then(
         if (isM3) Modifier else Modifier.border(0.75.dp, style.hairline, shape),
       )
-      .clickable(onClick = onClick)
+      .combinedClickable(
+        onClick = onClick,
+        onLongClick = { menuExpanded = true },
+      )
       .testTag("saved_game_${game.id}"),
     verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -969,7 +1521,7 @@ private fun SavedGameRow(
       Spacer(modifier = Modifier.width(12.dp))
       Box(
         modifier = Modifier
-          .size(width = 46.dp, height = 34.dp)
+          .size(width = 44.dp, height = 32.dp)
           .clip(CircleShape)
           .background(stripeColor.copy(alpha = 0.16f)),
         contentAlignment = Alignment.Center,
@@ -985,12 +1537,10 @@ private fun SavedGameRow(
       Box(
         modifier = Modifier
           .width(4.dp)
-          .height(60.dp)
+          .height(58.dp)
           .background(stripeColor),
       )
-
       Spacer(modifier = Modifier.width(10.dp))
-
       ThemedLcdWell(
         contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp),
       ) {
@@ -1000,7 +1550,6 @@ private fun SavedGameRow(
           color = style.lcdText,
         )
       }
-
       Spacer(modifier = Modifier.width(10.dp))
     }
 
@@ -1010,235 +1559,137 @@ private fun SavedGameRow(
         .padding(vertical = 10.dp),
       verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        Text(
-          text = opponentTitle,
-          style = MaterialTheme.typography.titleMedium,
-          color = style.textPrimary,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f, fill = false),
-        )
-        if (game.mode == GameMode.IMPORTED_PGN) {
-          val badgeShape = themedChipShape(style, isM3)
-          Surface(
-            color = style.accentPrimary.copy(alpha = 0.16f),
-            shape = badgeShape,
-          ) {
-            Text(
-              text = "PGN",
-              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-              color = style.accentPrimary,
-              modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-            )
-          }
-        }
-      }
+      Text(
+        text = opponentTitle,
+        style = MaterialTheme.typography.titleMedium,
+        color = style.textPrimary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
       Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          text = "${game.resultReason} • ${(game.moves.size + 1) / 2} moves • $dateStr",
+          text = "${(game.moves.size + 1) / 2} moves • $dateStr",
           style = MaterialTheme.typography.labelSmall,
           color = style.textSecondary,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
-        if (game.analysis != null) {
-          if (game.blunderCount > 0) {
-            Text(
-              text = "${game.blunderCount}??",
-              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-              color = style.evalBlunder,
-            )
-          }
-          if (game.mistakeCount > 0) {
-            Text(
-              text = "${game.mistakeCount}?",
-              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-              color = style.evalMistake,
-            )
-          }
-          if (game.blunderCount == 0 && game.mistakeCount == 0) {
-            Text(
-              text = "Clean",
-              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-              color = style.evalBest,
-            )
-          }
+        if (game.analysis != null && game.blunderCount > 0) {
+          Text(
+            text = "${game.blunderCount}??",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = style.evalBlunder,
+          )
         }
       }
     }
 
-    IconButton(
-      onClick = onDelete,
-      modifier = Modifier.testTag("delete_game_${game.id}"),
-    ) {
-      Icon(
-        imageVector = Icons.Outlined.Delete,
-        contentDescription = "Delete saved game",
-        tint = style.textMuted,
-        modifier = Modifier.size(20.dp),
-      )
-    }
-  }
-}
-
-@Composable
-private fun BlunderDrillEntryCard(
-  summary: BlunderDrillSummary,
-  onClick: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val style = KnightLabTheme.style
-  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
-  val isWizard = style.language == DesignLanguage.WIZARD_CHESS
-  val chipShape = themedChipShape(style, isM3)
-  val peekShape = themedPanelShape(style)
-  val hasDue = summary.dueCards > 0
-  val hasCards = summary.totalCards > 0
-  val nextReviewWait = if (hasCards && !hasDue) {
-    summary.nextDueAtMillis?.let {
-      BlunderDrillManager.formatRemainingTime(it, System.currentTimeMillis())
-    }
-  } else null
-
-  val accentTint = when {
-    hasDue -> style.evalBlunder
-    hasCards -> style.evalBest
-    else -> style.accentPrimary
-  }
-
-  val subtitleText = when {
-    hasDue -> null
-    nextReviewWait != null -> "Next in $nextReviewWait"
-    hasCards -> "All caught up"
-    summary.unanalyzedGamesCount > 0 ->
-      "Analyze ${summary.unanalyzedGamesCount} recent ${if (summary.unanalyzedGamesCount == 1) "game" else "games"} to add mistakes"
-    else -> "Analyze a finished or imported game to add mistakes"
-  }
-
-  Box(modifier = modifier) {
-    // Back card edge peeking below only when mistakes are queued right now
-    if (hasDue) {
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 14.dp)
-          .height(18.dp)
-          .align(Alignment.BottomCenter)
-          .clip(peekShape)
-          .background(style.surfaceRecessed)
-          .border(0.75.dp, if (isWizard) style.accentPrimary.copy(alpha = 0.4f) else style.hairline, peekShape),
-      )
-    }
-
-    ThemedPanel(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(bottom = if (hasDue) 5.dp else 0.dp)
-        .clickable(onClick = onClick)
-        .testTag("home_blunder_drill_card"),
-    ) {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    Box {
+      IconButton(
+        onClick = { menuExpanded = true },
+        modifier = Modifier.testTag("game_menu_${game.id}"),
       ) {
-        val iconShape = themedControlShape(style, isM3)
-        Box(
-          modifier = Modifier
-            .size(40.dp)
-            .clip(iconShape)
-            .background(accentTint.copy(alpha = if (hasDue || hasCards) 0.16f else 0.10f))
-            .then(
-              if (isWizard) Modifier.border(1.dp, accentTint.copy(alpha = 0.55f), iconShape) else Modifier,
-            ),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            imageVector = Icons.Outlined.School,
-            contentDescription = null,
-            tint = if (hasDue || hasCards) accentTint else style.textSecondary,
-            modifier = Modifier.size(21.dp),
-          )
-        }
+        Icon(
+          imageVector = Icons.Outlined.MoreVert,
+          contentDescription = "More options",
+          tint = style.textSecondary,
+          modifier = Modifier.size(20.dp),
+        )
+      }
 
-        Column(
-          modifier = Modifier.weight(1f),
-          verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
+      val reviewOn = game.isMistakeReviewEnabled
+      DropdownMenu(
+        expanded = menuExpanded,
+        onDismissRequest = { menuExpanded = false },
+        containerColor = style.dialogSurface,
+        shape = themedPanelShape(style),
+        border = if (isM3) null else BorderStroke(1.dp, style.outline),
+      ) {
+        DropdownMenuItem(
+          text = {
             Text(
-              text = "Replay Mistakes",
-              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+              text = if (reviewOn) "Mistake review: On" else "Mistake review: Off",
               color = style.textPrimary,
             )
-            if (hasDue) {
-              Surface(
-                color = accentTint.copy(alpha = 0.16f),
-                shape = chipShape,
-                modifier = Modifier.testTag("home_replay_due_count"),
-              ) {
-                Text(
-                  text = "${summary.dueCards}",
-                  style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontFeatureSettings = "tnum",
-                  ),
-                  color = accentTint,
-                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                )
-              }
+          },
+          leadingIcon = {
+            Icon(
+              imageVector = Icons.Outlined.School,
+              contentDescription = null,
+              tint = if (reviewOn) style.accentPrimary else style.textMuted,
+            )
+          },
+          trailingIcon = if (reviewOn) {
+            {
+              Icon(
+                imageVector = Icons.Outlined.Check,
+                contentDescription = null,
+                tint = style.accentPrimary,
+                modifier = Modifier.size(18.dp),
+              )
             }
-          }
-          if (subtitleText != null) {
-            Text(
-              text = subtitleText,
-              style = MaterialTheme.typography.labelMedium,
-              color = style.textSecondary,
-              maxLines = 2,
-              overflow = TextOverflow.Ellipsis,
+          } else null,
+          onClick = {
+            menuExpanded = false
+            onToggleMistakeReview()
+          },
+          modifier = Modifier.testTag("toggle_review_${game.id}"),
+        )
+
+        if (game.mode == GameMode.IMPORTED_PGN) {
+          HorizontalDivider(thickness = 1.dp, color = style.hairline)
+          ReviewSide.entries.forEach { side ->
+            val selected = game.resolvedReviewSides == side
+            DropdownMenuItem(
+              text = {
+                Text(
+                  text = "Played as ${side.label}",
+                  color = style.textPrimary,
+                )
+              },
+              trailingIcon = if (selected) {
+                {
+                  Icon(
+                    imageVector = Icons.Outlined.Check,
+                    contentDescription = null,
+                    tint = style.accentPrimary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+              } else null,
+              onClick = {
+                menuExpanded = false
+                onSetReviewSides(side)
+              },
+              modifier = Modifier.testTag("game_side_${game.id}_${side.name.lowercase()}"),
             )
           }
         }
 
-        if (hasDue) {
-          val playShape = if (isM3) CircleShape else chipShape
-          val playInk = com.example.ui.theme.contrastInkOn(accentTint)
-          Box(
-            modifier = Modifier
-              .size(40.dp)
-              .clip(playShape)
-              .background(accentTint)
-              .clickable(onClick = onClick)
-              .testTag("home_replay_play_button"),
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.PlayArrow,
-              contentDescription = "Replay mistakes",
-              tint = playInk,
-              modifier = Modifier.size(22.dp),
+        HorizontalDivider(thickness = 1.dp, color = style.hairline)
+        DropdownMenuItem(
+          text = {
+            Text(
+              text = "Delete",
+              color = style.evalBlunder,
             )
-          }
-        } else if (hasCards && nextReviewWait == null) {
-          Icon(
-            imageVector = Icons.Outlined.Check,
-            contentDescription = "All caught up",
-            tint = accentTint,
-            modifier = Modifier.size(20.dp),
-          )
-        }
+          },
+          leadingIcon = {
+            Icon(
+              imageVector = Icons.Outlined.Delete,
+              contentDescription = null,
+              tint = style.evalBlunder,
+            )
+          },
+          onClick = {
+            menuExpanded = false
+            onDelete()
+          },
+          modifier = Modifier.testTag("delete_game_${game.id}"),
+        )
       }
     }
   }

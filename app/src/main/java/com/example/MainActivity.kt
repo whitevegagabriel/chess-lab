@@ -156,8 +156,14 @@ class MainActivity : ComponentActivity() {
                 navController.navigate(AnalysisRoute)
               },
               onDeleteSavedGame = chessViewModel::deleteSavedGame,
-              onImportPgn = { rawPgn ->
-                val result = chessViewModel.importPgn(rawPgn)
+              onToggleSavedGameMistakeReview = chessViewModel::toggleSavedGameMistakeReview,
+              onSetSavedGameReviewSides = chessViewModel::setSavedGameReviewSides,
+              onImportPgn = { rawPgn, reviewSide, mistakeReviewEnabled ->
+                val result = chessViewModel.importPgn(
+                  rawPgn = rawPgn,
+                  reviewSide = reviewSide,
+                  mistakeReviewEnabled = mistakeReviewEnabled,
+                )
                 if (result is com.example.chess.engine.PgnParseResult.Success) {
                   navController.navigate(AnalysisRoute)
                 }
@@ -251,6 +257,8 @@ class MainActivity : ComponentActivity() {
                 chessViewModel.openBlunderDrill(gameId = analysisState.gameId)
                 navController.navigate(BlunderDrillRoute)
               },
+              onToggleMistakeReview = chessViewModel::setAnalysisMistakeReviewEnabled,
+              onSelectReviewSides = chessViewModel::setAnalysisReviewSides,
             )
           }
 

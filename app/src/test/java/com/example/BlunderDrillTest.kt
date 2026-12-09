@@ -6,6 +6,8 @@ import com.example.chess.engine.BlunderDrillManager
 import com.example.chess.engine.ChessHelpers
 import com.example.chess.engine.DrillOutcome
 import com.example.chess.engine.DrillQueueAction
+import com.example.chess.engine.PgnParseResult
+import com.example.chess.engine.PgnParser
 import com.example.chess.engine.PureKotlinChessEngine
 import com.example.chess.model.BlunderCategory
 import com.example.chess.model.BotDifficultyCatalog
@@ -14,6 +16,7 @@ import com.example.chess.model.GameMode
 import com.example.chess.model.MoveQuality
 import com.example.chess.model.MoveRecord
 import com.example.chess.model.RatingScale
+import com.example.chess.model.ReviewSide
 import com.example.chess.model.SavedGame
 import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Side
@@ -81,6 +84,20 @@ class BlunderDrillTest {
     val gameAsWhite = gameAsBlack.copy(id = "sample_game_w", playerSideName = "WHITE")
     val cardsAsWhite = BlunderDrillManager.extractCards(listOf(gameAsWhite), RatingScale.CHESS_COM)
     assertTrue(cardsAsWhite.none { it.ply == 4 })
+
+    // Pass & Play games are excluded from mistake review both when analyzed and unanalyzed
+    val passAndPlayAnalyzed = gameAsBlack.copy(id = "pnp_analyzed", mode = GameMode.LOCAL_PASS_AND_PLAY)
+    val passAndPlayUnanalyzed = gameAsBlack.copy(id = "pnp_unanalyzed", mode = GameMode.LOCAL_PASS_AND_PLAY, analysis = null)
+    assertTrue(BlunderDrillManager.extractCards(listOf(passAndPlayAnalyzed), RatingScale.CHESS_COM).isEmpty())
+    val pnpSummary = BlunderDrillManager.summarizeDeck(
+      savedGames = listOf(passAndPlayAnalyzed, passAndPlayUnanalyzed),
+      progressByCardId = emptyMap(),
+      ratingScale = RatingScale.CHESS_COM,
+      nowMillis = 2_000_000L,
+    )
+    assertEquals(0, pnpSummary.totalCards)
+    assertEquals(0, pnpSummary.dueCards)
+    assertEquals(0, pnpSummary.unanalyzedGamesCount)
   }
 
   @Test
@@ -474,5 +491,64 @@ class BlunderDrillTest {
     assertEquals("12h", BlunderDrillManager.formatRemainingTime(now + 12L * 3_600_000L, now))
     assertEquals("1d", BlunderDrillManager.formatRemainingTime(now + BlunderDrillManager.ONE_DAY_MS, now))
     assertEquals("3d", BlunderDrillManager.formatRemainingTime(now + BlunderDrillManager.THREE_DAYS_MS, now))
+  }
+
+  @Test
+  fun mistakeReviewToggleAndPgnSideAttributionControlExtraction() = runTest {
+    val botGame = buildAnalyzedSampleGame()
+    assertTrue(botGame.isMistakeReviewEnabled)
+    assertEquals(1, BlunderDrillManager.extractCards(listOf(botGame), RatingScale.CHESS_COM).size)
+
+    // Toggling Mistake review OFF on a VS_BOT game excludes its cards
+    val botDisabled = botGame.copy(mistakeReviewEnabled = false)
+    assertFalse(botDisabled.isMistakeReviewEnabled)
+    assertTrue(BlunderDrillManager.extractCards(listOf(botDisabled), RatingScale.CHESS_COM).isEmpty())
+
+    // Pass & Play is excluded by default, but toggling Mistake review ON includes it
+    val pnpDefault = botGame.copy(id = "pnp_default", mode = GameMode.LOCAL_PASS_AND_PLAY, reviewSides = ReviewSide.BOTH)
+    assertFalse(pnpDefault.isMistakeReviewEnabled)
+    assertTrue(BlunderDrillManager.extractCards(listOf(pnpDefault), RatingScale.CHESS_COM).isEmpty())
+    val pnpEnabled = pnpDefault.copy(mistakeReviewEnabled = true)
+    assertTrue(pnpEnabled.isMistakeReviewEnabled)
+    assertEquals(1, BlunderDrillManager.extractCards(listOf(pnpEnabled), RatingScale.CHESS_COM).size)
+
+    // PGN import records side attribution and mistake review setting
+    val samplePgn = """
+      [White "Alice"]
+      [Black "Bob"]
+
+      1. e4 e5 2. Nf3 Qh4
+    """.trimIndent()
+    val parsedBlack = (PgnParser.parse(samplePgn, reviewSide = ReviewSide.BLACK, mistakeReviewEnabled = true) as PgnParseResult.Success).game
+    val analyzer = BlunderAnalyzer(PureKotlinChessEngine())
+    val analyzedPgn = parsedBlack.copy(analysis = analyzer.analyzeGame(parsedBlack.moves))
+
+    assertEquals(1, BlunderDrillManager.extractCards(listOf(analyzedPgn), RatingScale.CHESS_COM).size)
+    // Changing attribution to White ignores Black's Qh4 blunder
+    val whiteAttributed = analyzedPgn.copy(reviewSides = ReviewSide.WHITE)
+    assertTrue(BlunderDrillManager.extractCards(listOf(whiteAttributed), RatingScale.CHESS_COM).none { it.ply == 4 })
+    // Both includes Black's blunder
+    val bothAttributed = analyzedPgn.copy(reviewSides = ReviewSide.BOTH)
+    assertEquals(1, BlunderDrillManager.extractCards(listOf(bothAttributed), RatingScale.CHESS_COM).size)
+
+    // Importing with mistakeReviewEnabled = false disables review out of the gate
+    val parsedDisabled = (PgnParser.parse(samplePgn, reviewSide = ReviewSide.BLACK, mistakeReviewEnabled = false) as PgnParseResult.Success).game
+    assertFalse(parsedDisabled.isMistakeReviewEnabled)
+    val analyzedDisabled = parsedDisabled.copy(analysis = analyzedPgn.analysis)
+    assertTrue(BlunderDrillManager.extractCards(listOf(analyzedDisabled), RatingScale.CHESS_COM).isEmpty())
+  }
+
+  @Test
+  fun debugSamplePgnForClipboardParsesCleanly() {
+    val names = PgnParser.extractPlayerNames(TestDataHooks.samplePgnForClipboard)
+    assertEquals("Paul Morphy", names.first)
+    assertEquals("Duke Karl / Count Isouard", names.second)
+
+    val result = PgnParser.parse(TestDataHooks.samplePgnForClipboard, reviewSide = ReviewSide.BLACK)
+    assertTrue(result is PgnParseResult.Success)
+    val game = (result as PgnParseResult.Success).game
+    assertEquals(33, game.moves.size)
+    assertEquals("1-0", game.result)
+    assertEquals("Checkmate", game.resultReason)
   }
 }

@@ -1,6 +1,8 @@
 package com.example.chess.ui.components
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -28,29 +30,45 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,11 +98,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.chess.model.DesignLanguage
 import com.example.chess.model.RoyalPrototype
 import com.example.ui.theme.KnightLabStyle
 import com.example.ui.theme.KnightLabTheme
+import com.example.ui.theme.contrastInkOn
+import kotlinx.coroutines.channels.Channel
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -216,11 +239,9 @@ fun KnightLabBackdrop(
   var backdropSize by remember { mutableStateOf(IntSize.Zero) }
 
   val usesBlur = (style.language == DesignLanguage.HARDWARE_GLASS &&
-    (style.royalPrototype == RoyalPrototype.GLASS || style.royalPrototype == RoyalPrototype.HYBRID)) ||
-    style.language == DesignLanguage.GLASSMORPHISM
+    (style.royalPrototype == RoyalPrototype.GLASS || style.royalPrototype == RoyalPrototype.HYBRID))
 
   val intensity = when {
-    style.language == DesignLanguage.GLASSMORPHISM -> 0.85f
     style.royalPrototype == RoyalPrototype.GLASS -> 1f
     else -> 0.72f
   }
@@ -440,8 +461,8 @@ private fun DrawScope.drawBackdropForStyle(
       }
     }
 
-    DesignLanguage.GLASSMORPHISM -> {
-      drawOpticalGlassScene(style = style, intensity = 0.85f)
+    DesignLanguage.WATERMORPHISM -> {
+      drawSubtleWaterBackdrop(style = style)
     }
 
     DesignLanguage.WIZARD_CHESS -> {
@@ -555,11 +576,12 @@ private fun DrawScope.drawOpticalGlassScene(
   val r1 = (w * 0.72f).coerceAtLeast(1f)
   val r2 = (w * 0.70f).coerceAtLeast(1f)
   val r3 = (w * 0.64f).coerceAtLeast(1f)
+  val waveTone = if (style.isDark) style.accentPrimary else style.accentPrimaryLight
 
   drawCircle(
     brush = Brush.radialGradient(
       colors = listOf(
-        style.ambientGlowA.copy(alpha = (if (style.isDark) 0.62f else 0.34f) * intensity),
+        style.ambientGlowA.copy(alpha = (if (style.isDark) 0.50f else 0.28f) * intensity),
         Color.Transparent,
       ),
       center = Offset(w * 0.18f, h * 0.20f),
@@ -571,7 +593,7 @@ private fun DrawScope.drawOpticalGlassScene(
   drawCircle(
     brush = Brush.radialGradient(
       colors = listOf(
-        style.ambientGlowB.copy(alpha = (if (style.isDark) 0.52f else 0.28f) * intensity),
+        style.ambientGlowB.copy(alpha = (if (style.isDark) 0.42f else 0.24f) * intensity),
         Color.Transparent,
       ),
       center = Offset(w * 0.86f, h * 0.48f),
@@ -583,7 +605,7 @@ private fun DrawScope.drawOpticalGlassScene(
   drawCircle(
     brush = Brush.radialGradient(
       colors = listOf(
-        style.accentPrimary.copy(alpha = (if (style.isDark) 0.40f else 0.22f) * intensity),
+        waveTone.copy(alpha = (if (style.isDark) 0.34f else 0.22f) * intensity),
         Color.Transparent,
       ),
       center = Offset(w * 0.28f, h * 0.80f),
@@ -601,16 +623,16 @@ private fun DrawScope.drawOpticalGlassScene(
     path = ribbon,
     brush = Brush.horizontalGradient(
       colors = listOf(
-        style.accentPrimary.copy(alpha = 0.18f * intensity),
-        style.accentPrimaryLight.copy(alpha = 0.56f * intensity),
-        style.accentPrimary.copy(alpha = 0.20f * intensity),
+        waveTone.copy(alpha = 0.16f * intensity),
+        style.accentPrimaryLight.copy(alpha = 0.38f * intensity),
+        waveTone.copy(alpha = 0.18f * intensity),
       ),
     ),
     style = Stroke(width = 18.dp.toPx(), cap = StrokeCap.Round),
   )
   drawPath(
     path = ribbon,
-    color = Color.White.copy(alpha = (if (style.isDark) 0.22f else 0.35f) * intensity),
+    color = Color.White.copy(alpha = (if (style.isDark) 0.16f else 0.28f) * intensity),
     style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
   )
 
@@ -622,9 +644,9 @@ private fun DrawScope.drawOpticalGlassScene(
     path = lowerArc,
     brush = Brush.horizontalGradient(
       colors = listOf(
-        style.ambientGlowB.copy(alpha = 0.24f * intensity),
-        style.accentPrimary.copy(alpha = 0.46f * intensity),
-        style.accentPrimaryLight.copy(alpha = 0.22f * intensity),
+        style.ambientGlowB.copy(alpha = 0.20f * intensity),
+        waveTone.copy(alpha = 0.34f * intensity),
+        style.accentPrimaryLight.copy(alpha = 0.18f * intensity),
       ),
     ),
     style = Stroke(width = 14.dp.toPx(), cap = StrokeCap.Round),
@@ -632,13 +654,13 @@ private fun DrawScope.drawOpticalGlassScene(
 
   val ringCenter = Offset(w * 0.78f, h * 0.30f)
   drawCircle(
-    color = style.accentPrimaryLight.copy(alpha = (if (style.isDark) 0.30f else 0.24f) * intensity),
+    color = style.accentPrimaryLight.copy(alpha = (if (style.isDark) 0.26f else 0.22f) * intensity),
     radius = (w * 0.24f).coerceAtLeast(1f),
     center = ringCenter,
     style = Stroke(width = 2.dp.toPx()),
   )
   drawCircle(
-    color = Color.White.copy(alpha = (if (style.isDark) 0.16f else 0.22f) * intensity),
+    color = Color.White.copy(alpha = (if (style.isDark) 0.14f else 0.20f) * intensity),
     radius = (w * 0.14f).coerceAtLeast(1f),
     center = ringCenter,
     style = Stroke(width = 1.2.dp.toPx()),
@@ -652,6 +674,7 @@ fun ThemedPanel(
   recessed: Boolean = false,
   radius: Dp? = null,
   borderColor: Color? = null,
+  dropletState: WaterDropletState? = null,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val style = KnightLabTheme.style
@@ -664,10 +687,9 @@ fun ThemedPanel(
   val isGlassProto = isHardwareGlass && style.royalPrototype == RoyalPrototype.GLASS
   val isHybridProto = isHardwareGlass && style.royalPrototype == RoyalPrototype.HYBRID
 
+  val isWater = style.language == DesignLanguage.WATERMORPHISM
   val blurContext = LocalBackdropBlurContext.current
-  val useRealGlassBlur = blurContext != null &&
-    ((isGlassProto || isHybridProto) || style.language == DesignLanguage.GLASSMORPHISM) &&
-    !recessed
+  val useRealGlassBlur = blurContext != null && (isGlassProto || isHybridProto)
   val panelOffsetState = remember { mutableStateOf(Offset.Zero) }
 
   val bgColor = when {
@@ -700,17 +722,32 @@ fun ThemedPanel(
         listOf(style.bevelHighlight, style.outline, style.bevelShadow)
       },
     )
-    style.language == DesignLanguage.GLASSMORPHISM -> Brush.linearGradient(
-      colors = listOf(style.bevelHighlight, style.hairline, style.outline.copy(alpha = 0.18f)),
+    isWater -> waterDropletBorderBrush(
+      accentTint = style.accentPrimaryLight,
+      alpha = if (recessed) 0.55f else 0.92f,
+      selected = elevated,
     )
     style.language == DesignLanguage.FRUTIGER_AERO -> Brush.verticalGradient(
       colors = listOf(Color.White.copy(alpha = 0.92f), style.outline.copy(alpha = 0.7f)),
     )
     style.language == DesignLanguage.WIZARD_CHESS -> Brush.linearGradient(
-      colors = listOf(style.accentPrimary.copy(alpha = 0.78f), style.outline, style.bevelShadow),
+      colors = if (recessed) {
+        listOf(style.hairline, style.hairline)
+      } else {
+        listOf(style.accentPrimary.copy(alpha = 0.78f), style.outline, style.bevelShadow)
+      },
     )
     else -> Brush.linearGradient(listOf(style.hairline, style.outline))
   }
+
+  val isInteractiveWater = isWater && !recessed
+  val activeDroplet = if (isInteractiveWater) {
+    dropletState ?: rememberWaterDropletState(gridCols = 40, gridRows = 32, waveSpeed = 20f)
+  } else {
+    null
+  }
+  val waterPressed = activeDroplet?.isPressed == true
+  val waterAccentTint = borderColor ?: style.accentPrimaryLight
 
   Column(
     modifier = modifier
@@ -732,22 +769,49 @@ fun ThemedPanel(
               cornerRadius = CornerRadius(rPx, rPx),
             )
           }
-        } else if (isGlassProto && !recessed) {
+        } else if ((isGlassProto || isWater) && !recessed) {
           Modifier.drawBehind {
             if (size.width <= 0f || size.height <= 0f) return@drawBehind
             val rPx = cornerRadius.toPx()
-            drawRoundRect(
-              color = Color(0xFF020714).copy(alpha = if (style.isDark) 0.34f else 0.12f),
-              topLeft = Offset(0f, 5.dp.toPx()),
-              size = size,
-              cornerRadius = CornerRadius(rPx, rPx),
-            )
+            if (isWater) {
+              drawWaterDropletCastShadow(
+                cornerRadiusPx = rPx,
+                accentTint = borderColor ?: style.accentPrimary,
+                alphaScale = if (elevated) 1.15f else 0.85f,
+                pressed = waterPressed,
+                dropletState = activeDroplet,
+              )
+            } else {
+              drawRoundRect(
+                color = Color(0xFF020714).copy(alpha = if (style.isDark) 0.34f else 0.12f),
+                topLeft = Offset(0f, 5.dp.toPx()),
+                size = size,
+                cornerRadius = CornerRadius(rPx, rPx),
+              )
+            }
           }
         } else {
           Modifier
         },
       )
-      .clip(shape)
+      .then(
+        if (activeDroplet != null) {
+          Modifier
+            .waterDropletOpticsLayer(
+              state = activeDroplet,
+              cornerRadius = cornerRadius,
+              accentTint = waterAccentTint,
+              refractStrengthDp = 4.2f,
+              fresnelStrength = 0.68f,
+              restInsetDp = 1.4f,
+              deformAmplitude = 0.55f,
+              enabled = true,
+            )
+            .waterDropletTouch(state = activeDroplet, enabled = true)
+        } else {
+          Modifier.clip(shape)
+        },
+      )
       .then(
         if (useRealGlassBlur) {
           Modifier.onGloballyPositioned { coords ->
@@ -916,7 +980,26 @@ fun ThemedPanel(
             )
           }
 
-          DesignLanguage.GLASSMORPHISM -> Unit
+          DesignLanguage.WATERMORPHISM -> {
+            drawWaterDropletSurface(
+              baseFill = bgColor,
+              accentTint = waterAccentTint,
+              cornerRadiusPx = cornerRadius.toPx(),
+              isAccentButton = false,
+              alpha = if (recessed) 0.85f else 1f,
+              isPressed = waterPressed,
+              rippleState = activeDroplet,
+              selectedBorder = elevated || borderColor != null,
+              drawDeformedMeniscusStroke = activeDroplet != null,
+            )
+            if (activeDroplet == null) {
+              drawRoundRect(
+                brush = waterDropletBorderBrush(waterAccentTint, alpha = 0.55f),
+                cornerRadius = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx()),
+                style = Stroke(width = 1.dp.toPx()),
+              )
+            }
+          }
 
           DesignLanguage.WIZARD_CHESS -> {
             drawRect(
@@ -988,10 +1071,14 @@ fun ThemedPanel(
       }
       .then(
         when {
+          activeDroplet != null -> Modifier
+          isWater -> Modifier
           borderBrush != null && (style.language != DesignLanguage.MID_2000S_UTILITARIAN || borderColor != null) ->
             Modifier.border(BorderStroke(1.dp, borderBrush), shape)
           isM3 && recessed ->
-            Modifier.border(1.dp, style.hairline, shape)
+            Modifier.border(1.dp, style.hairline.copy(alpha = if (style.isDark) 0.28f else 0.38f), shape)
+          isM3 ->
+            Modifier.border(1.dp, style.hairline.copy(alpha = if (style.isDark) 0.55f else 0.72f), shape)
           else -> Modifier
         },
       ),
@@ -1043,7 +1130,9 @@ fun ThemedLcdWell(
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  val isWater = style.language == DesignLanguage.WATERMORPHISM
   val isWizard = style.language == DesignLanguage.WIZARD_CHESS
+  val wellDroplet = if (isWater) rememberWaterDropletState(gridCols = 24, gridRows = 16, waveSpeed = 22f) else null
   val shape = when {
     isM3 -> CircleShape
     isWizard -> wizardCrestBannerShape(maxPointDepthDp = 8.dp)
@@ -1061,8 +1150,25 @@ fun ThemedLcdWell(
   }
   Box(
     modifier = modifier
-      .clip(shape)
-      .background(style.lcdBg)
+      .then(
+        if (wellDroplet != null) {
+          Modifier
+            .waterDropletOpticsLayer(
+              state = wellDroplet,
+              cornerRadius = style.chipRadius,
+              accentTint = style.accentPrimaryLight,
+              refractStrengthDp = 4.0f,
+              fresnelStrength = 0.64f,
+              restInsetDp = 1.0f,
+              deformAmplitude = 0.72f,
+            )
+            .waterDropletTouch(wellDroplet, enabled = true)
+        } else {
+          Modifier
+            .clip(shape)
+            .background(style.lcdBg)
+        },
+      )
       .drawBehind {
         if (size.width <= 0f || size.height <= 0f) return@drawBehind
         when (style.language) {
@@ -1131,11 +1237,15 @@ fun ThemedLcdWell(
               ),
             )
           }
-          DesignLanguage.GLASSMORPHISM -> {
-            drawRoundRect(
-              color = style.bevelHighlight.copy(alpha = 0.22f),
-              cornerRadius = CornerRadius(style.chipRadius.toPx(), style.chipRadius.toPx()),
-              style = Stroke(width = 1.dp.toPx()),
+          DesignLanguage.WATERMORPHISM -> {
+            drawWaterDropletSurface(
+              baseFill = style.lcdBg,
+              accentTint = style.accentPrimaryLight,
+              cornerRadiusPx = style.chipRadius.toPx(),
+              isAccentButton = false,
+              isPressed = wellDroplet?.isPressed == true,
+              rippleState = wellDroplet,
+              drawDeformedMeniscusStroke = true,
             )
           }
           DesignLanguage.WIZARD_CHESS -> {
@@ -1175,10 +1285,12 @@ fun ThemedPrimaryButton(
   val isPressed by interactionSource.collectIsPressedAsState()
 
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  val isWater = style.language == DesignLanguage.WATERMORPHISM
   val isHardwareGlass = style.language == DesignLanguage.HARDWARE_GLASS
   val isTactileProto = isHardwareGlass && style.royalPrototype == RoyalPrototype.TACTILE
   val isGlassProto = isHardwareGlass && style.royalPrototype == RoyalPrototype.GLASS
   val isHybridProto = isHardwareGlass && style.royalPrototype == RoyalPrototype.HYBRID
+  val waterState = if (isWater) rememberWaterDropletState() else null
 
   LaunchedEffect(isPressed) {
     if (isPressed && enabled && hapticsEnabled && !isGlassProto) {
@@ -1188,7 +1300,7 @@ fun ThemedPrimaryButton(
 
   val pressOffset by animateDpAsState(
     targetValue = when {
-      isM3 || !enabled || !isPressed -> 0.dp
+      isM3 || isWater || !enabled || !isPressed -> 0.dp
       isTactileProto -> 2.5.dp
       isGlassProto -> 0.dp
       else -> 2.dp
@@ -1239,6 +1351,7 @@ fun ThemedPrimaryButton(
   val shape = when {
     isM3 -> RoundedCornerShape(m3CornerRadius)
     isWizard -> wizardCrestBannerShape(maxPointDepthDp = 15.dp)
+    isWater -> CircleShape
     else -> RoundedCornerShape(style.controlRadius)
   }
   val alpha = if (enabled) 1f else 0.45f
@@ -1262,6 +1375,16 @@ fun ThemedPrimaryButton(
               drawRecessedCavityLighting(isDark = style.isDark)
             }
             .padding(wellPadding)
+          isWater -> Modifier.drawBehind {
+            if (size.width <= 0f || size.height <= 0f) return@drawBehind
+            drawWaterDropletCastShadow(
+              cornerRadiusPx = size.height / 2f,
+              accentTint = baseColor,
+              alphaScale = alpha,
+              pressed = waterState?.isPressed == true,
+              dropletState = waterState,
+            )
+          }
           isGlassProto -> Modifier.drawBehind {
             if (size.width <= 0f || size.height <= 0f) return@drawBehind
             val rPx = style.controlRadius.toPx()
@@ -1296,12 +1419,30 @@ fun ThemedPrimaryButton(
     Box(
       modifier = Modifier
         .fillMaxSize()
-        .graphicsLayer {
-          scaleX = glassScale
-          scaleY = glassScale
-        }
-        .offset(y = pressOffset)
-        .clip(shape)
+        .then(
+          if (waterState != null) {
+            Modifier
+              .waterDropletOpticsLayer(
+                state = waterState,
+                cornerRadius = height / 2f,
+                accentTint = lightTopColor,
+                refractStrengthDp = 6.2f,
+                fresnelStrength = 0.78f,
+                restInsetDp = 1.6f,
+                deformAmplitude = 1.0f,
+                enabled = enabled,
+              )
+              .waterDropletTouch(waterState, enabled = enabled)
+          } else {
+            Modifier
+              .graphicsLayer {
+                scaleX = glassScale
+                scaleY = glassScale
+              }
+              .offset(y = pressOffset)
+              .clip(shape)
+          },
+        )
         .drawBehind {
           if (size.width <= 0f || size.height <= 0f) return@drawBehind
           when (style.language) {
@@ -1439,20 +1580,17 @@ fun ThemedPrimaryButton(
               )
             }
 
-            DesignLanguage.GLASSMORPHISM -> {
-              drawRect(
-                brush = Brush.horizontalGradient(
-                  colors = listOf(
-                    baseColor.copy(alpha = 0.86f * alpha),
-                    lightTopColor.copy(alpha = 0.78f * alpha),
-                  ),
-                ),
-              )
-              drawLine(
-                color = Color.White.copy(alpha = 0.62f * alpha),
-                start = Offset(0f, 1f),
-                end = Offset(size.width, 1f),
-                strokeWidth = 1.4.dp.toPx(),
+            DesignLanguage.WATERMORPHISM -> {
+              drawWaterDropletSurface(
+                baseFill = baseColor,
+                accentTint = lightTopColor,
+                cornerRadiusPx = size.height / 2f,
+                isAccentButton = true,
+                alpha = alpha,
+                isPressed = waterState?.isPressed == true,
+                rippleState = waterState,
+                selectedBorder = true,
+                drawDeformedMeniscusStroke = true,
               )
             }
 
@@ -1519,8 +1657,9 @@ fun ThemedPrimaryButton(
           }
         }
         .then(
-          if (isGlassProto || style.language == DesignLanguage.GLASSMORPHISM || style.language == DesignLanguage.FRUTIGER_AERO) {
-            Modifier.border(
+          when {
+            isWater -> Modifier
+            isGlassProto || style.language == DesignLanguage.FRUTIGER_AERO -> Modifier.border(
               width = 1.dp,
               brush = Brush.linearGradient(
                 colors = listOf(
@@ -1530,8 +1669,7 @@ fun ThemedPrimaryButton(
               ),
               shape = shape,
             )
-          } else {
-            Modifier
+            else -> Modifier
           },
         )
         .then(clickableMod),
@@ -1561,10 +1699,18 @@ fun ThemedChoiceTile(
   val hapticsEnabled = KnightLabTheme.hapticsEnabled
   val view = LocalView.current
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  val isWater = style.language == DesignLanguage.WATERMORPHISM
   val isHardwareGlass = style.language == DesignLanguage.HARDWARE_GLASS
   val isTactileProto = isHardwareGlass && style.royalPrototype == RoyalPrototype.TACTILE
   val isGlassProto = isHardwareGlass && style.royalPrototype == RoyalPrototype.GLASS
   val isHybridProto = isHardwareGlass && style.royalPrototype == RoyalPrototype.HYBRID
+  val waterState = if (isWater) rememberWaterDropletState(gridCols = 30, gridRows = 20) else null
+
+  LaunchedEffect(selected, isWater) {
+    if (isWater && selected) {
+      waterState?.triggerSelectionRipple(0.68f)
+    }
+  }
 
   val m3Radius by animateDpAsState(
     targetValue = if (selected) 24.dp else 14.dp,
@@ -1576,6 +1722,7 @@ fun ThemedChoiceTile(
   val shape = when {
     isM3 -> RoundedCornerShape(m3Radius)
     isWizard -> CutCornerShape(7.dp)
+    isWater -> RoundedCornerShape(style.controlRadius)
     else -> RoundedCornerShape(style.chipRadius)
   }
   val activeAccent = selectedBorderColor ?: style.accentPrimary
@@ -1590,6 +1737,8 @@ fun ThemedChoiceTile(
     isM3 && selected -> style.lcdBg
     isM3 && !selected -> style.surfaceRecessed
     selected && style.language == DesignLanguage.FRUTIGER_AERO -> Color.White
+    isWater && selected -> style.surfaceElevated
+    isWater -> style.surfaceRecessed
     isGlassProto && selected -> activeAccent.copy(alpha = if (style.isDark) 0.24f else 0.16f)
     isGlassProto && !selected -> Color.Transparent
     selected -> style.surfaceElevated
@@ -1602,6 +1751,11 @@ fun ThemedChoiceTile(
     )
     isM3 -> Brush.linearGradient(
       listOf(style.outline.copy(alpha = 0.55f), style.outline.copy(alpha = 0.55f)),
+    )
+    isWater -> waterDropletBorderBrush(
+      accentTint = activeAccent,
+      alpha = if (selected) 1f else 0.68f,
+      selected = selected,
     )
     isGlassProto && selected -> Brush.linearGradient(
       colors = listOf(
@@ -1623,9 +1777,36 @@ fun ThemedChoiceTile(
   Box(
     modifier = modifier
       .height(height)
-      .offset(y = latchOffset)
-      .clip(shape)
-      .background(bg)
+      .then(
+        if (waterState != null) {
+          Modifier
+            .drawBehind {
+              if (size.width <= 0f || size.height <= 0f) return@drawBehind
+              drawWaterDropletCastShadow(
+                cornerRadiusPx = style.controlRadius.toPx(),
+                accentTint = activeAccent,
+                alphaScale = if (selected) 0.90f else 0.45f,
+                pressed = waterState.isPressed,
+                dropletState = waterState,
+              )
+            }
+            .waterDropletOpticsLayer(
+              state = waterState,
+              cornerRadius = style.controlRadius,
+              accentTint = activeAccent,
+              refractStrengthDp = 5.0f,
+              fresnelStrength = 0.72f,
+              restInsetDp = 1.4f,
+              deformAmplitude = 0.90f,
+            )
+            .waterDropletTouch(waterState, enabled = true)
+        } else {
+          Modifier
+            .offset(y = latchOffset)
+            .clip(shape)
+            .background(bg)
+        },
+      )
       .drawBehind {
         if (size.width <= 0f || size.height <= 0f) return@drawBehind
         when (style.language) {
@@ -1772,14 +1953,18 @@ fun ThemedChoiceTile(
             }
           }
 
-          DesignLanguage.GLASSMORPHISM -> {
-            if (selected) {
-              drawRect(
-                brush = Brush.verticalGradient(
-                  colors = listOf(activeAccent.copy(alpha = 0.24f), activeAccent.copy(alpha = 0.08f)),
-                ),
-              )
-            }
+          DesignLanguage.WATERMORPHISM -> {
+            drawWaterDropletSurface(
+              baseFill = if (selected) activeAccent.copy(alpha = 0.26f) else style.surfaceRecessed,
+              accentTint = activeAccent,
+              cornerRadiusPx = style.controlRadius.toPx(),
+              isAccentButton = false,
+              alpha = if (selected) 1f else 0.88f,
+              isPressed = waterState?.isPressed == true,
+              rippleState = waterState,
+              selectedBorder = selected,
+              drawDeformedMeniscusStroke = waterState != null,
+            )
           }
 
           DesignLanguage.WIZARD_CHESS -> {
@@ -1824,10 +2009,16 @@ fun ThemedChoiceTile(
           }
         }
       }
-      .border(
-        width = if (selected) 1.5.dp else 1.dp,
-        brush = borderBrush,
-        shape = shape,
+      .then(
+        if (isWater) {
+          Modifier
+        } else {
+          Modifier.border(
+            width = if (selected) 1.5.dp else 1.dp,
+            brush = borderBrush,
+            shape = shape,
+          )
+        },
       )
       .clickable {
         if (hapticsEnabled && !isGlassProto) {
@@ -1874,6 +2065,15 @@ fun ThemedStrengthSlider(
 
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val isGlassProto = style.language == DesignLanguage.HARDWARE_GLASS && style.royalPrototype == RoyalPrototype.GLASS
+  val isWater = style.language == DesignLanguage.WATERMORPHISM
+
+  val waterChannel = remember(isWater) {
+    if (isWater) WaterChannelPhysics(samples = 48) else null
+  }
+  val channelWake = remember(waterChannel) {
+    if (waterChannel != null) Channel<Unit>(Channel.CONFLATED) else null
+  }
+  var channelTick by remember(waterChannel) { mutableLongStateOf(0L) }
 
   val handleWidthDp by animateDpAsState(
     targetValue = if (isDragging) 6.dp else 4.dp,
@@ -1883,12 +2083,49 @@ fun ThemedStrengthSlider(
 
   val clampedIndex = valueIndex.coerceIn(0, maxIndex.coerceAtLeast(1))
   val fraction = clampedIndex.toFloat() / maxIndex.coerceAtLeast(1).toFloat()
+  var prevFraction by remember(waterChannel) { mutableStateOf(fraction) }
+
+  LaunchedEffect(fraction, isDragging, waterChannel) {
+    if (waterChannel != null) {
+      val delta = fraction - prevFraction
+      if (abs(delta) > 0.001f) {
+        waterChannel.exciteBead(fraction = fraction, deltaFraction = delta, isDragging = isDragging)
+        channelWake?.trySend(Unit)
+        prevFraction = fraction
+      }
+    } else {
+      prevFraction = fraction
+    }
+  }
+
+  LaunchedEffect(waterChannel, channelWake) {
+    val ch = waterChannel ?: return@LaunchedEffect
+    val wake = channelWake ?: return@LaunchedEffect
+    while (true) {
+      wake.receive()
+      var lastNs = 0L
+      while (true) {
+        val active = withFrameNanos { nowNs ->
+          val dt = if (lastNs == 0L) 0.016f else ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.032f)
+          lastNs = nowNs
+          ch.step(dt)
+          channelTick++
+          isDragging || ch.energy() > 0.0005f
+        }
+        if (!active) {
+          ch.height.fill(0f)
+          channelTick++
+          break
+        }
+      }
+    }
+  }
 
   Canvas(
     modifier = modifier
       .fillMaxWidth()
       .height(48.dp)
-      .pointerInput(maxIndex) {
+      .pointerInput(maxIndex, waterChannel) {
         fun xToIndex(x: Float): Int {
           val pad = 14.dp.toPx()
           val usable = (size.width - pad * 2f).coerceAtLeast(1f)
@@ -1896,7 +2133,17 @@ fun ThemedStrengthSlider(
           return (f * currentMax).roundToInt().coerceIn(0, currentMax)
         }
 
+        fun xToFraction(x: Float): Float {
+          val pad = 14.dp.toPx()
+          val usable = (size.width - pad * 2f).coerceAtLeast(1f)
+          return ((x - pad) / usable).coerceIn(0f, 1f)
+        }
+
         detectTapGestures { offset ->
+          waterChannel?.let { ch ->
+            ch.injectTapWave(fraction = xToFraction(offset.x), strength = 0.65f)
+            channelWake?.trySend(Unit)
+          }
           val next = xToIndex(offset.x)
           if (next != lastNotch.value && hapticsEnabled && !isGlassProto) {
             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -1905,7 +2152,7 @@ fun ThemedStrengthSlider(
           currentCallback(next)
         }
       }
-      .pointerInput(maxIndex) {
+      .pointerInput(maxIndex, waterChannel) {
         fun xToIndex(x: Float): Int {
           val pad = 14.dp.toPx()
           val usable = (size.width - pad * 2f).coerceAtLeast(1f)
@@ -1913,12 +2160,43 @@ fun ThemedStrengthSlider(
           return (f * currentMax).roundToInt().coerceIn(0, currentMax)
         }
 
+        fun xToFraction(x: Float): Float {
+          val pad = 14.dp.toPx()
+          val usable = (size.width - pad * 2f).coerceAtLeast(1f)
+          return ((x - pad) / usable).coerceIn(0f, 1f)
+        }
+
+        var lastDragFrac = -1f
         detectHorizontalDragGestures(
-          onDragStart = { isDragging = true },
-          onDragEnd = { isDragging = false },
-          onDragCancel = { isDragging = false },
+          onDragStart = { startOffset ->
+            isDragging = true
+            lastDragFrac = xToFraction(startOffset.x)
+            waterChannel?.let { ch ->
+              ch.injectTapWave(fraction = lastDragFrac, strength = 0.42f)
+              channelWake?.trySend(Unit)
+            }
+          },
+          onDragEnd = {
+            isDragging = false
+            lastDragFrac = -1f
+            channelWake?.trySend(Unit)
+          },
+          onDragCancel = {
+            isDragging = false
+            lastDragFrac = -1f
+            channelWake?.trySend(Unit)
+          },
         ) { change, _ ->
           change.consume()
+          val curFrac = xToFraction(change.position.x)
+          waterChannel?.let { ch ->
+            val df = if (lastDragFrac >= 0f) curFrac - lastDragFrac else 0f
+            lastDragFrac = curFrac
+            if (abs(df) > 0.0005f) {
+              ch.exciteBead(fraction = curFrac, deltaFraction = df, isDragging = true)
+              channelWake?.trySend(Unit)
+            }
+          }
           val next = xToIndex(change.position.x)
           if (next != lastNotch.value && hapticsEnabled && !isGlassProto) {
             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -2021,6 +2299,119 @@ fun ThemedStrengthSlider(
       )
       drawPath(pommel, color = Color(0xFF171104), style = Stroke(width = 1.6.dp.toPx()))
       drawCircle(color = Color(0xFFFFF4C8), radius = 2.6.dp.toPx(), center = Offset(thumbX, midY))
+      return@Canvas
+    }
+
+    if (isWater) {
+      // 1D Shallow-water wave channel + sloshing, velocity-deformable water droplet bead
+      @Suppress("UNUSED_VARIABLE")
+      val tick = channelTick
+      val ch = waterChannel
+      val grooveH = 10.dp.toPx()
+      val grooveTop = midY - grooveH * 0.5f
+      val grooveBottom = midY + grooveH * 0.5f
+      val samples = ch?.samples ?: 48
+
+      val channelPath = Path().apply {
+        val h0 = (ch?.height?.get(0) ?: 0f) * grooveH * 0.45f
+        moveTo(pad, grooveTop - h0)
+        for (i in 1 until samples) {
+          val px = pad + trackW * (i.toFloat() / (samples - 1))
+          val hWave = (ch?.height?.get(i) ?: 0f) * grooveH * 0.45f
+          lineTo(px, grooveTop - hWave)
+        }
+        lineTo(pad + trackW, grooveBottom + (ch?.height?.get(samples - 1) ?: 0f) * grooveH * 0.35f)
+        for (i in samples - 1 downTo 0) {
+          val px = pad + trackW * (i.toFloat() / (samples - 1))
+          val hWave = (ch?.height?.get(i) ?: 0f) * grooveH * 0.35f
+          lineTo(px, grooveBottom + hWave)
+        }
+        close()
+      }
+
+      drawPath(channelPath, color = style.surfaceRecessed)
+      drawPath(channelPath, color = style.outline.copy(alpha = 0.48f), style = Stroke(width = 0.9.dp.toPx()))
+
+      // Filled liquid column from left channel edge to sliding droplet bead
+      val sloshX = (ch?.beadOffsetNorm ?: 0f) * grooveH * 1.4f
+      val beadCenterX = (thumbX + sloshX).coerceIn(pad, pad + trackW)
+      val fillW = (beadCenterX - pad).coerceAtLeast(0f)
+      if (fillW > 1f) {
+        val activeSteps = ((fillW / trackW) * (samples - 1)).toInt().coerceIn(1, samples - 1)
+        val fillPath = Path().apply {
+          moveTo(pad, grooveTop - (ch?.height?.get(0) ?: 0f) * grooveH * 0.45f)
+          for (i in 1..activeSteps) {
+            val px = pad + trackW * (i.toFloat() / (samples - 1))
+            val hWave = (ch?.height?.get(i) ?: 0f) * grooveH * 0.45f
+            lineTo(px, grooveTop - hWave)
+          }
+          lineTo(beadCenterX, grooveTop)
+          lineTo(beadCenterX, grooveBottom)
+          for (i in activeSteps downTo 0) {
+            val px = pad + trackW * (i.toFloat() / (samples - 1))
+            val hWave = (ch?.height?.get(i) ?: 0f) * grooveH * 0.35f
+            lineTo(px, grooveBottom + hWave)
+          }
+          close()
+        }
+        drawPath(
+          path = fillPath,
+          brush = Brush.horizontalGradient(
+            colors = listOf(style.accentPrimaryDark, style.accentPrimary, style.accentPrimaryLight),
+            startX = pad,
+            endX = beadCenterX.coerceAtLeast(pad + 1f),
+          ),
+        )
+      }
+
+      // Dynamic hydrostatically squashed / velocity-elongated droplet bead
+      val squash = (ch?.beadSquash ?: 0f).coerceIn(-0.28f, 0.32f)
+      val baseR = (if (isDragging) 14.dp else 12.5.dp).toPx().coerceAtLeast(1f)
+      val rx = baseR * (1f + squash * 0.85f)
+      val ry = baseR / (1f + squash * 0.70f).coerceAtLeast(0.7f)
+
+      // Focused aqua caustic beneath bead
+      drawOval(
+        brush = Brush.radialGradient(
+          colors = listOf(style.accentPrimary.copy(alpha = 0.44f), Color.Transparent),
+          center = Offset(beadCenterX, midY + 3.dp.toPx()),
+          radius = (rx * 1.9f).coerceAtLeast(1f),
+        ),
+        topLeft = Offset(beadCenterX - rx * 1.9f, midY + 3.dp.toPx() - ry * 1.3f),
+        size = Size(rx * 3.8f, ry * 2.6f),
+      )
+
+      // Translucent bead gradient shifted asymmetrically by internal slosh
+      drawOval(
+        brush = Brush.radialGradient(
+          colors = listOf(
+            Color(0xFF288CC4).copy(alpha = 0.85f),
+            style.accentPrimary.copy(alpha = 0.92f),
+            style.accentPrimaryLight.copy(alpha = 0.96f),
+          ),
+          center = Offset(beadCenterX + rx * 0.24f - sloshX * 0.4f, midY + ry * 0.26f),
+          radius = (max(rx, ry) * 1.4f).coerceAtLeast(1f),
+        ),
+        topLeft = Offset(beadCenterX - rx, midY - ry),
+        size = Size(rx * 2f, ry * 2f),
+      )
+
+      // Crisp upper-left catchlight meniscus
+      drawArc(
+        color = Color.White.copy(alpha = 0.88f),
+        startAngle = 195f,
+        sweepAngle = 72f,
+        useCenter = false,
+        topLeft = Offset(beadCenterX - rx * 0.72f, midY - ry * 0.72f),
+        size = Size(rx * 1.44f, ry * 1.44f),
+        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round),
+      )
+      drawOval(
+        brush = waterDropletBorderBrush(style.accentPrimaryLight, selected = true),
+        topLeft = Offset(beadCenterX - rx, midY - ry),
+        size = Size(rx * 2f, ry * 2f),
+        style = Stroke(width = 1.3.dp.toPx()),
+      )
       return@Canvas
     }
 
@@ -2251,11 +2642,152 @@ fun ThemedStatusDot(
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val isGlass = style.language == DesignLanguage.HARDWARE_GLASS && style.royalPrototype == RoyalPrototype.GLASS
+  val isWater = style.language == DesignLanguage.WATERMORPHISM
   val isWizard = style.language == DesignLanguage.WIZARD_CHESS
   val dotShape = when {
     isWizard -> wizardDiamondShape()
     style.language == DesignLanguage.MID_2000S_UTILITARIAN -> RoundedCornerShape(1.dp)
     else -> CircleShape
+  }
+  if (isWater) {
+    val dotDroplet = rememberWaterDropletState(
+      gridCols = 14,
+      gridRows = 14,
+      waveSpeed = 18f,
+      damping = 2.4f,
+    )
+    val rippleRing = remember { Animatable(1f) }
+    var lastActive by remember { mutableStateOf(active) }
+    LaunchedEffect(active) {
+      if (active != lastActive) {
+        lastActive = active
+        dotDroplet.triggerSelectionRipple(strength = if (active) 0.95f else 0.55f)
+        if (active) {
+          rippleRing.snapTo(0f)
+          rippleRing.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 680, easing = FastOutSlowInEasing),
+          )
+        }
+      }
+    }
+
+    Box(
+      modifier = modifier
+        .size(14.dp)
+        .waterDropletTouch(dotDroplet, enabled = true)
+        .drawBehind {
+          @Suppress("UNUSED_VARIABLE")
+          val tick = dotDroplet.frameTick
+          val center = Offset(size.width * 0.5f, size.height * 0.5f)
+          val beadRadius = (if (active) 5.5.dp else 4.2.dp).toPx().coerceAtMost(size.minDimension * 0.48f)
+          val beadSize = Size(beadRadius * 2f, beadRadius * 2f)
+          dotDroplet.updateBounds(beadSize.width, beadSize.height, beadRadius)
+
+          // Turn-switch / tap expanding water ripple ring
+          val waveAmp = dotDroplet.waveField.maxAmplitude()
+          val ringProgress = rippleRing.value
+          if (ringProgress < 0.98f) {
+            val ringR = beadRadius * (1.0f + ringProgress * 1.25f)
+            val ringAlpha = ((1f - ringProgress) * 0.65f).coerceIn(0f, 0.65f)
+            drawCircle(
+              color = style.accentPrimaryLight.copy(alpha = ringAlpha),
+              radius = ringR,
+              center = center,
+              style = Stroke(width = 1.1.dp.toPx()),
+            )
+          }
+
+          if (active) {
+            drawCircle(
+              brush = Brush.radialGradient(
+                colors = listOf(style.accentPrimaryLight.copy(alpha = 0.50f), Color.Transparent),
+                center = center,
+                radius = (beadRadius * 1.95f).coerceAtLeast(1f),
+              ),
+              radius = beadRadius * 1.95f,
+              center = center,
+            )
+          }
+
+          val dropletPath = dotDroplet.buildDeformedPerimeterPath(
+            size = beadSize,
+            cornerRadiusPx = beadRadius,
+            restInsetPx = 0f,
+            amplitudeScale = 1.35f,
+            outPath = Path(),
+          )
+
+          translate(left = center.x - beadRadius, top = center.y - beadRadius) {
+            val beadCenter = Offset(beadRadius, beadRadius)
+            val bodyBrush = if (active) {
+              Brush.radialGradient(
+                colors = listOf(
+                  Color(0xFF9DF0FF).copy(alpha = 0.84f),
+                  style.accentPrimary.copy(alpha = 0.88f),
+                  Color(0xFF0A4D7A).copy(alpha = 0.94f),
+                ),
+                center = Offset(beadRadius * 0.72f, beadRadius * 0.70f),
+                radius = (beadRadius * 1.45f).coerceAtLeast(1f),
+              )
+            } else {
+              Brush.radialGradient(
+                colors = listOf(
+                  Color(0xFF427394).copy(alpha = 0.52f),
+                  Color(0xFF1A3F5B).copy(alpha = 0.62f),
+                  Color(0xFF0A1F33).copy(alpha = 0.74f),
+                ),
+                center = Offset(beadRadius * 0.72f, beadRadius * 0.70f),
+                radius = (beadRadius * 1.45f).coerceAtLeast(1f),
+              )
+            }
+            drawPath(path = dropletPath, brush = bodyBrush, style = Fill)
+
+            // Focused lower-right caustic glow inside translucent bead
+            drawCircle(
+              brush = Brush.radialGradient(
+                colors = listOf(
+                  style.accentPrimaryLight.copy(alpha = if (active) 0.52f else 0.24f),
+                  Color.Transparent,
+                ),
+                center = Offset(beadRadius * 1.28f, beadRadius * 1.30f),
+                radius = (beadRadius * 0.78f).coerceAtLeast(1f),
+              ),
+              radius = beadRadius * 0.78f,
+              center = Offset(beadRadius * 1.28f, beadRadius * 1.30f),
+            )
+
+            // Crisp specular catchlight highlight
+            drawCircle(
+              color = Color.White.copy(alpha = if (active) 0.94f else 0.58f),
+              radius = (beadRadius * 0.28f).coerceAtLeast(0.8f),
+              center = Offset(beadRadius * 0.68f, beadRadius * 0.66f),
+            )
+
+            // Surface shimmer boost while droplet is actively waving
+            if (waveAmp > 0.01f) {
+              drawCircle(
+                color = Color.White.copy(alpha = (waveAmp * 0.45f).coerceIn(0f, 0.38f)),
+                radius = beadRadius * 0.72f,
+                center = beadCenter,
+                style = Stroke(width = 0.9.dp.toPx()),
+              )
+            }
+
+            // Wet Fresnel meniscus edge stroke
+            drawPath(
+              path = dropletPath,
+              brush = if (active) {
+                waterDropletBorderBrush(style.accentPrimaryLight, selected = true)
+              } else {
+                waterDropletBorderBrush(style.accentPrimaryLight, alpha = 0.55f, selected = false)
+              },
+              style = Stroke(width = if (active) 1.05.dp.toPx() else 0.85.dp.toPx()),
+            )
+          }
+        },
+    )
+    return
   }
   Box(
     modifier = modifier
@@ -2265,7 +2797,7 @@ fun ThemedStatusDot(
       .then(
         when {
           isM3 && active -> Modifier.border(2.dp, style.lcdBg, CircleShape)
-          isGlass && active -> Modifier.border(1.2.dp, Color.White.copy(alpha = 0.72f), CircleShape)
+          isGlass && active -> Modifier.border(1.2.dp, Color.White.copy(alpha = 0.78f), CircleShape)
           isWizard && active -> Modifier.border(1.dp, style.accentPrimaryLight, dotShape)
           else -> Modifier
         },
@@ -2281,12 +2813,43 @@ fun ThemedTagPill(
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  val isWater = style.language == DesignLanguage.WATERMORPHISM
   val shape = themedChipShape(style, isM3)
+  val pillDroplet = if (isWater) rememberWaterDropletState(gridCols = 18, gridRows = 12, waveSpeed = 20f) else null
   Box(
     modifier = modifier
-      .clip(shape)
-      .background(accentColor.copy(alpha = if (style.isDark) 0.18f else 0.13f))
-      .border(1.dp, accentColor.copy(alpha = 0.38f), shape)
+      .then(
+        if (pillDroplet != null) {
+          Modifier
+            .waterDropletOpticsLayer(
+              state = pillDroplet,
+              cornerRadius = 20.dp,
+              accentTint = accentColor,
+              refractStrengthDp = 3.2f,
+              fresnelStrength = 0.62f,
+              restInsetDp = 0.8f,
+              deformAmplitude = 0.65f,
+            )
+            .waterDropletTouch(pillDroplet, enabled = true)
+            .drawBehind {
+              drawWaterDropletSurface(
+                baseFill = accentColor.copy(alpha = 0.22f),
+                accentTint = accentColor,
+                cornerRadiusPx = size.height * 0.5f,
+                isAccentButton = false,
+                isPressed = pillDroplet.isPressed,
+                rippleState = pillDroplet,
+                selectedBorder = false,
+                drawDeformedMeniscusStroke = true,
+              )
+            }
+        } else {
+          Modifier
+            .clip(shape)
+            .background(accentColor.copy(alpha = if (style.isDark) 0.18f else 0.13f))
+            .border(1.dp, accentColor.copy(alpha = 0.38f), shape)
+        },
+      )
       .padding(horizontal = 8.dp, vertical = 3.dp),
     contentAlignment = Alignment.Center,
   ) {
@@ -2295,6 +2858,181 @@ fun ThemedTagPill(
       style = MaterialTheme.typography.labelSmall,
       color = accentColor,
       maxLines = 1,
+    )
+  }
+}
+
+@Composable
+fun ThemedDialog(
+  onDismissRequest: () -> Unit,
+  modifier: Modifier = Modifier,
+  maxWidth: Dp = 500.dp,
+  scrollBody: Boolean = false,
+  title: (@Composable () -> Unit)? = null,
+  text: (@Composable ColumnScope.() -> Unit)? = null,
+  dismissButton: (@Composable () -> Unit)? = null,
+  confirmButton: (@Composable () -> Unit)? = null,
+) {
+  val style = KnightLabTheme.style
+  val isWater = style.language == DesignLanguage.WATERMORPHISM
+  val scrimColor = if (isWater) {
+    Color(0xFF020B14).copy(alpha = 0.68f)
+  } else {
+    Color.Black.copy(alpha = if (style.isDark) 0.60f else 0.36f)
+  }
+
+  Dialog(
+    onDismissRequest = onDismissRequest,
+    properties = DialogProperties(usePlatformDefaultWidth = false),
+  ) {
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(scrimColor)
+        .clickable(
+          interactionSource = remember { MutableInteractionSource() },
+          indication = null,
+          onClick = onDismissRequest,
+        )
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .imePadding()
+        .padding(horizontal = 18.dp, vertical = 20.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      ThemedPanel(
+        elevated = true,
+        radius = style.panelRadius,
+        modifier = modifier
+          .widthIn(max = maxWidth)
+          .fillMaxWidth()
+          .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = {},
+          ),
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(20.dp),
+          verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+          if (title != null) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+              title()
+            }
+          }
+          if (text != null) {
+            val bodyModifier = if (scrollBody) {
+              Modifier
+                .fillMaxWidth()
+                .heightIn(max = 460.dp)
+                .verticalScroll(rememberScrollState())
+            } else {
+              Modifier.fillMaxWidth()
+            }
+            Column(
+              modifier = bodyModifier,
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+              content = text,
+            )
+          }
+          if (dismissButton != null || confirmButton != null) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              if (dismissButton != null) dismissButton()
+              if (confirmButton != null) confirmButton()
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun ThemedDialogActionPill(
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  enabled: Boolean = true,
+  prominent: Boolean = false,
+  accentColor: Color? = null,
+  height: Dp = 42.dp,
+  content: @Composable RowScope.() -> Unit,
+) {
+  val style = KnightLabTheme.style
+  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  val isWater = style.language == DesignLanguage.WATERMORPHISM
+  val resolvedAccent = accentColor ?: style.accentPrimary
+
+  if (isWater) {
+    val droplet = rememberWaterDropletState(gridCols = 24, gridRows = 14)
+    val ink = if (prominent) contrastInkOn(resolvedAccent) else style.textPrimary
+    val pillAlpha = if (enabled) 1f else 0.50f
+    Box(
+      modifier = modifier
+        .height(height)
+        .waterDropletContainer(
+          state = droplet,
+          cornerRadius = height / 2f,
+          baseFill = if (prominent) resolvedAccent else style.surfaceElevated,
+          accentTint = if (prominent) style.accentPrimaryLight else style.accentPrimaryLight,
+          selected = prominent,
+          isAccentButton = prominent,
+          alpha = pillAlpha,
+          refractStrengthDp = if (prominent) 5.2f else 4.2f,
+          fresnelStrength = if (prominent) 0.76f else 0.66f,
+          restInsetDp = 1.2f,
+          deformAmplitude = 0.85f,
+          castShadowAlpha = if (enabled) (if (prominent) 0.75f else 0.45f) else 0f,
+          touchEnabled = enabled,
+        )
+        .clickable(enabled = enabled, onClick = onClick)
+        .padding(horizontal = 16.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+      ) {
+        CompositionLocalProvider(LocalContentColor provides ink) {
+          content()
+        }
+      }
+    }
+    return
+  }
+
+  val btnShape = themedControlShape(style, isM3 = isM3)
+  if (prominent) {
+    Button(
+      onClick = onClick,
+      enabled = enabled,
+      shape = btnShape,
+      colors = ButtonDefaults.buttonColors(
+        containerColor = resolvedAccent,
+        contentColor = contrastInkOn(resolvedAccent),
+      ),
+      contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+      modifier = modifier.heightIn(min = height),
+      content = content,
+    )
+  } else {
+    OutlinedButton(
+      onClick = onClick,
+      enabled = enabled,
+      shape = btnShape,
+      colors = ButtonDefaults.outlinedButtonColors(
+        contentColor = style.textPrimary,
+        disabledContentColor = style.textMuted,
+      ),
+      border = BorderStroke(1.dp, if (enabled) style.outline else style.hairline),
+      contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+      modifier = modifier.heightIn(min = height),
+      content = content,
     )
   }
 }

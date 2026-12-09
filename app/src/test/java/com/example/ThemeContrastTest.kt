@@ -13,6 +13,7 @@ import com.example.chess.ui.components.BackdropBlurRenderer
 import com.example.ui.theme.BoardTokens
 import com.example.ui.theme.ChessPieceTokens
 import com.example.ui.theme.KnightLabStyle
+import com.example.ui.theme.WaterPieceTokens
 import com.example.ui.theme.WizardPieceTokens
 import com.example.ui.theme.blendStyleFor
 import com.example.ui.theme.contrastInkOn
@@ -91,12 +92,33 @@ class ThemeContrastTest {
     tag: String,
     board: BoardTokens,
     isWizard: Boolean = false,
+    isWater: Boolean = false,
   ) {
-    val whiteFill = if (isWizard) WizardPieceTokens.whiteStoneMid else ChessPieceTokens.whiteFill
-    val whiteStroke = if (isWizard) WizardPieceTokens.whiteStroke else ChessPieceTokens.whiteStroke
-    val blackFill = if (isWizard) WizardPieceTokens.blackStoneMid else ChessPieceTokens.blackFill
-    val blackStroke = if (isWizard) WizardPieceTokens.blackStroke else ChessPieceTokens.blackStroke
-    val blackRim = (if (isWizard) WizardPieceTokens.blackRim else ChessPieceTokens.blackRim).copy(alpha = 0.88f)
+    val whiteFill = when {
+      isWizard -> WizardPieceTokens.whiteStoneMid
+      isWater -> WaterPieceTokens.whiteMid
+      else -> ChessPieceTokens.whiteFill
+    }
+    val whiteStroke = when {
+      isWizard -> WizardPieceTokens.whiteStroke
+      isWater -> WaterPieceTokens.whiteStroke
+      else -> ChessPieceTokens.whiteStroke
+    }
+    val blackFill = when {
+      isWizard -> WizardPieceTokens.blackStoneMid
+      isWater -> WaterPieceTokens.blackMid
+      else -> ChessPieceTokens.blackFill
+    }
+    val blackStroke = when {
+      isWizard -> WizardPieceTokens.blackStroke
+      isWater -> WaterPieceTokens.blackStroke
+      else -> ChessPieceTokens.blackStroke
+    }
+    val blackRim = when {
+      isWizard -> WizardPieceTokens.blackRim.copy(alpha = 0.88f)
+      isWater -> WaterPieceTokens.blackRim.copy(alpha = 0.90f)
+      else -> ChessPieceTokens.blackRim.copy(alpha = 0.88f)
+    }
 
     // White piece must stand out sharply on light tiles (stroke outlines silhouette; fill reads on dark tiles)
     listOf("lightSquare" to board.lightSquare, "lastMoveLight" to board.lastMoveLight).forEach { (tileName, tile) ->
@@ -141,33 +163,70 @@ class ThemeContrastTest {
     assertEquals(BlendColorScheme.BRASS_OLIVE, BlendColorScheme.fromStoredName("RACING_BRASS"))
     assertEquals(BlendColorScheme.COBALT_ROYAL, BlendColorScheme.fromStoredName("COBALT_AMBER"))
     assertEquals(BlendColorScheme.COBALT_ICE, BlendColorScheme.fromStoredName("TITANIUM_AMBER"))
+    assertEquals(DesignLanguage.WATERMORPHISM, DesignLanguage.fromStoredName("GLASSMORPHISM"))
   }
 
   @Test
   fun allCobaltAndBrassSchemesMeetStrongTextAndBoardContrastAcrossAllPrototypes() {
+    val failures = mutableListOf<String>()
     BlendColorScheme.entries.forEach { scheme ->
       RoyalPrototype.entries.forEach { prototype ->
         val style = blendStyleFor(scheme, prototype)
         val backdropWithGlow = style.ambientGlowA.compositeOver(style.background)
+        val opticalRibbonPeak = if (prototype == RoyalPrototype.TACTILE) {
+          backdropWithGlow
+        } else {
+          val intensity = if (prototype == RoyalPrototype.GLASS) 1f else 0.72f
+          val waveColor = style.accentPrimaryLight.copy(alpha = 0.38f * intensity)
+          waveColor.compositeOver(backdropWithGlow)
+        }
         val surfaceBg = style.surface.compositeOver(backdropWithGlow)
+        val surfaceOverRibbon = style.surface.compositeOver(opticalRibbonPeak)
         val elevatedBg = style.surfaceElevated.compositeOver(backdropWithGlow)
         val recessedBg = style.surfaceRecessed.compositeOver(backdropWithGlow)
+        val recessedOverRibbon = style.surfaceRecessed.compositeOver(opticalRibbonPeak)
+        val dialogBg = style.dialogSurface.compositeOver(backdropWithGlow)
         val lcdResolved = style.lcdBg.compositeOver(backdropWithGlow)
         val tag = "${scheme.name}/${prototype.name}"
 
-        assertTrue("$tag textPrimary on surface", contrastRatio(style.textPrimary, surfaceBg) >= 9.0)
-        assertTrue("$tag textSecondary on surface", contrastRatio(style.textSecondary, surfaceBg) >= 5.5)
-        assertTrue("$tag textSecondary on elevated", contrastRatio(style.textSecondary, elevatedBg) >= 5.0)
-        assertTrue("$tag textMuted on recessed", contrastRatio(style.textMuted, recessedBg) >= 4.5)
-        assertTrue("$tag onAccentPrimary on accentPrimary", contrastRatio(style.onAccentPrimary, style.accentPrimary) >= 6.0)
-        assertTrue("$tag lcdText on lcdBg", contrastRatio(style.lcdText, lcdResolved) >= 8.0)
-        assertTrue("$tag accentPrimary on recessed", contrastRatio(style.accentPrimary, recessedBg) >= 4.5)
-        assertTrue("$tag accentSecondary button ink", contrastRatio(contrastInkOn(style.accentSecondary), style.accentSecondary) >= 4.5)
-        assertTrue("$tag accentBlue button ink", contrastRatio(contrastInkOn(style.accentBlue), style.accentBlue) >= 4.5)
+        fun check(label: String, fg: Color, bg: Color, min: Double) {
+          val ratio = contrastRatio(fg, bg)
+          if (ratio < min) failures.add("$tag $label: ${"%.2f".format(ratio)} < $min")
+        }
+
+        check("textPrimary on surface", style.textPrimary, surfaceBg, 9.0)
+        check("textPrimary on ribbon-glass surface", style.textPrimary, surfaceOverRibbon, 7.0)
+        check("textSecondary on surface", style.textSecondary, surfaceBg, 5.5)
+        check("textSecondary on ribbon-glass surface", style.textSecondary, surfaceOverRibbon, 4.8)
+        check("textSecondary on elevated", style.textSecondary, elevatedBg, 5.0)
+        check("textMuted on surface", style.textMuted, surfaceBg, 4.5)
+        check("textMuted on recessed", style.textMuted, recessedBg, 4.5)
+        check("textMuted on ribbon-glass recessed", style.textMuted, recessedOverRibbon, 4.5)
+        check("textPrimary on dialogSurface", style.textPrimary, dialogBg, 9.0)
+        check("textSecondary on dialogSurface", style.textSecondary, dialogBg, 5.5)
+        check("onAccentPrimary on accentPrimary", style.onAccentPrimary, style.accentPrimary, 6.0)
+        check("lcdText on lcdBg", style.lcdText, lcdResolved, 8.0)
+        check("accentPrimary on surface", style.accentPrimary, surfaceBg, 4.5)
+        check("accentPrimary on ribbon-glass surface", style.accentPrimary, surfaceOverRibbon, 4.0)
+        check("accentPrimary on recessed", style.accentPrimary, recessedBg, 4.5)
+        check("evalBest on surface", style.evalBest, surfaceBg, 4.5)
+        check("evalBlunder on surface", style.evalBlunder, surfaceBg, 4.5)
+        check("evalMistake on surface", style.evalMistake, surfaceBg, 4.5)
+        check("evalInaccuracy on surface", style.evalInaccuracy, surfaceBg, 4.5)
+        check("accentSecondary button ink", contrastInkOn(style.accentSecondary), style.accentSecondary, 4.5)
+        check("accentBlue button ink", contrastInkOn(style.accentBlue), style.accentBlue, 4.5)
+        val badgeAlpha = if (style.isDark) 0.16f else 0.11f
+        val primaryPillBg = style.accentPrimary.copy(alpha = badgeAlpha).compositeOver(surfaceOverRibbon)
+        val bestPillBg = style.evalBest.copy(alpha = badgeAlpha).compositeOver(surfaceOverRibbon)
+        check("accentPrimary badge pill", style.accentPrimary, primaryPillBg, 3.8)
+        check("evalBest badge pill", style.evalBest, bestPillBg, 4.0)
+        if (style.surface == style.background) failures.add("$tag surface == background")
+        if (style.surface == style.surfaceRecessed) failures.add("$tag surface == surfaceRecessed")
         assertBoardTokensContrast(tag, style.board)
         assertPieceOnBoardContrast(tag, style.board)
       }
     }
+    assertTrue("Blend contrast failures:\n${failures.joinToString("\n")}", failures.isEmpty())
   }
 
   @Test
@@ -177,24 +236,41 @@ class ThemeContrastTest {
       MaterialPalette.BOTANICAL_SAGE,
       MaterialPalette.WARM_TERRACOTTA,
     )
+    val failures = mutableListOf<String>()
     curated.forEach { palette ->
       listOf(false, true).forEach { isDark ->
         val style = materialExpressiveStyleFor(palette, isDark = isDark)
         val tag = "${palette.name}/${if (isDark) "DARK" else "LIGHT"}"
 
-        assertTrue("$tag textPrimary on surface", contrastRatio(style.textPrimary, style.surface) >= 9.0)
-        assertTrue("$tag textSecondary on surface", contrastRatio(style.textSecondary, style.surface) >= 5.0)
-        assertTrue("$tag textSecondary on elevated", contrastRatio(style.textSecondary, style.surfaceElevated) >= 5.0)
-        assertTrue("$tag textMuted on surface", contrastRatio(style.textMuted, style.surface) >= 4.5)
-        assertTrue("$tag onAccentPrimary on accentPrimary", contrastRatio(style.onAccentPrimary, style.accentPrimary) >= 4.5)
-        assertTrue("$tag lcdText on lcdBg", contrastRatio(style.lcdText, style.lcdBg) >= 6.0)
-        assertTrue("$tag evalBest on elevated", contrastRatio(style.evalBest, style.surfaceElevated) >= 4.5)
-        assertTrue("$tag evalBlunder on elevated", contrastRatio(style.evalBlunder, style.surfaceElevated) >= 4.5)
-        assertTrue("$tag evalMistake on elevated", contrastRatio(style.evalMistake, style.surfaceElevated) >= 4.5)
+        fun check(label: String, fg: Color, bg: Color, min: Double) {
+          val ratio = contrastRatio(fg, bg)
+          if (ratio < min) failures.add("$tag $label: ${"%.2f".format(ratio)} < $min")
+        }
+
+        check("textPrimary on surface", style.textPrimary, style.surface, 9.0)
+        check("textSecondary on surface", style.textSecondary, style.surface, 5.0)
+        check("textSecondary on elevated", style.textSecondary, style.surfaceElevated, 5.0)
+        check("textMuted on surface", style.textMuted, style.surface, 4.5)
+        check("textPrimary on dialogSurface", style.textPrimary, style.dialogSurface, 9.0)
+        check("textSecondary on dialogSurface", style.textSecondary, style.dialogSurface, 5.0)
+        check("onAccentPrimary on accentPrimary", style.onAccentPrimary, style.accentPrimary, 4.5)
+        check("lcdText on lcdBg", style.lcdText, style.lcdBg, 6.0)
+        check("accentPrimary on surface", style.accentPrimary, style.surface, 4.5)
+        check("evalBest on elevated", style.evalBest, style.surfaceElevated, 4.5)
+        check("evalBest on surface", style.evalBest, style.surface, 4.5)
+        check("evalBlunder on elevated", style.evalBlunder, style.surfaceElevated, 4.5)
+        check("evalBlunder on surface", style.evalBlunder, style.surface, 4.5)
+        check("evalMistake on elevated", style.evalMistake, style.surfaceElevated, 4.5)
+        check("evalMistake on surface", style.evalMistake, style.surface, 4.5)
+        check("evalInaccuracy on surface", style.evalInaccuracy, style.surface, 4.5)
+        if (style.surface == style.background) failures.add("$tag surface == background")
+        if (style.surface == style.backgroundGradientEnd) failures.add("$tag surface == backgroundGradientEnd")
+        if (style.surface == style.surfaceRecessed) failures.add("$tag surface == surfaceRecessed")
         assertBoardTokensContrast(tag, style.board)
         assertPieceOnBoardContrast(tag, style.board)
       }
     }
+    assertTrue("M3 Expressive contrast failures:\n${failures.joinToString("\n")}", failures.isEmpty())
   }
 
   @Test
@@ -247,20 +323,53 @@ class ThemeContrastTest {
       styleFor(DesignLanguage.TACTILE_HARDWARE),
       styleFor(DesignLanguage.FRUTIGER_AERO),
       styleFor(DesignLanguage.MID_2000S_UTILITARIAN),
-      styleFor(DesignLanguage.GLASSMORPHISM),
+      styleFor(DesignLanguage.WATERMORPHISM),
       styleFor(DesignLanguage.WIZARD_CHESS),
     )
+    val failures = mutableListOf<String>()
     standalone.forEach { style ->
       val tag = style.language.name
+      val backdropWithGlow = style.ambientGlowA.compositeOver(style.background)
+      val surfaceBg = style.surface.compositeOver(backdropWithGlow)
+      val elevatedBg = style.surfaceElevated.compositeOver(backdropWithGlow)
+      val recessedBg = style.surfaceRecessed.compositeOver(backdropWithGlow)
+      val dialogBg = style.dialogSurface.compositeOver(backdropWithGlow)
+      val lcdResolved = style.lcdBg.compositeOver(backdropWithGlow)
+
+      fun check(label: String, fg: Color, bg: Color, min: Double) {
+        val ratio = contrastRatio(fg, bg)
+        if (ratio < min) failures.add("$tag $label: ${"%.2f".format(ratio)} < $min")
+      }
+
+      check("textPrimary on surface", style.textPrimary, surfaceBg, 7.0)
+      check("textSecondary on surface", style.textSecondary, surfaceBg, 4.5)
+      check("textSecondary on elevated", style.textSecondary, elevatedBg, 4.5)
+      check("textMuted on surface", style.textMuted, surfaceBg, 4.5)
+      check("textMuted on recessed", style.textMuted, recessedBg, 4.5)
+      check("textPrimary on dialogSurface", style.textPrimary, dialogBg, 7.0)
+      check("textSecondary on dialogSurface", style.textSecondary, dialogBg, 4.5)
+      check("onAccentPrimary on accentPrimary", style.onAccentPrimary, style.accentPrimary, 4.5)
+      check("lcdText on lcdBg", style.lcdText, lcdResolved, 7.0)
+      check("accentPrimary on surface", style.accentPrimary, surfaceBg, 3.5)
+      check("evalBest on surface", style.evalBest, surfaceBg, 4.5)
+      check("evalBlunder on surface", style.evalBlunder, surfaceBg, 4.5)
+      check("evalMistake on surface", style.evalMistake, surfaceBg, 4.5)
+      check("evalInaccuracy on surface", style.evalInaccuracy, surfaceBg, 4.5)
+      check("accentSecondary button ink", contrastInkOn(style.accentSecondary), style.accentSecondary, 4.5)
+      check("accentBlue button ink", contrastInkOn(style.accentBlue), style.accentBlue, 4.5)
+      if (style.surface == style.background) failures.add("$tag surface == background")
+      if (style.surface == style.surfaceRecessed) failures.add("$tag surface == surfaceRecessed")
       assertBoardTokensContrast(tag, style.board)
       assertPieceOnBoardContrast(
         tag = tag,
         board = style.board,
         isWizard = style.language == DesignLanguage.WIZARD_CHESS,
+        isWater = style.language == DesignLanguage.WATERMORPHISM,
       )
       assertTrue("$tag evalBarWhite ink", contrastRatio(contrastInkOn(style.evalBarWhite), style.evalBarWhite) >= 7.0)
       assertTrue("$tag evalBarBlack ink", contrastRatio(contrastInkOn(style.evalBarBlack), style.evalBarBlack) >= 7.0)
     }
+    assertTrue("Standalone contrast failures:\n${failures.joinToString("\n")}", failures.isEmpty())
 
     val wizard = styleFor(DesignLanguage.WIZARD_CHESS)
     assertTrue("WIZARD textPrimary on surface", contrastRatio(wizard.textPrimary, wizard.surface) >= 9.0)

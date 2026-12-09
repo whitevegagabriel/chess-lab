@@ -194,6 +194,13 @@ data class AnalyzedMove(
 )
 
 @Serializable
+enum class ReviewSide(val label: String) {
+  WHITE("White"),
+  BLACK("Black"),
+  BOTH("Both"),
+}
+
+@Serializable
 data class SavedGame(
   val id: String,
   val createdAtMillis: Long,
@@ -209,6 +216,8 @@ data class SavedGame(
   val analysis: List<AnalyzedMove>? = null,
   val whiteName: String? = null,
   val blackName: String? = null,
+  val mistakeReviewEnabled: Boolean? = null,
+  val reviewSides: ReviewSide? = null,
 ) {
   val resolvedBotBaseElo: Int?
     get() = botElo ?: botStrength?.baseRating
@@ -216,9 +225,19 @@ data class SavedGame(
   val playerSide: PieceColor
     get() = runCatching { PieceColor.valueOf(playerSideName) }.getOrDefault(PieceColor.WHITE)
 
-  fun isHighlightedMove(move: AnalyzedMove): Boolean = when (mode) {
-    GameMode.VS_BOT -> move.isWhiteMove == (playerSide == PieceColor.WHITE)
-    GameMode.LOCAL_PASS_AND_PLAY, GameMode.IMPORTED_PGN -> true
+  val isMistakeReviewEnabled: Boolean
+    get() = mistakeReviewEnabled ?: (mode != GameMode.LOCAL_PASS_AND_PLAY)
+
+  val resolvedReviewSides: ReviewSide
+    get() = reviewSides ?: when (mode) {
+      GameMode.VS_BOT -> if (playerSide == PieceColor.BLACK) ReviewSide.BLACK else ReviewSide.WHITE
+      GameMode.LOCAL_PASS_AND_PLAY, GameMode.IMPORTED_PGN -> ReviewSide.BOTH
+    }
+
+  fun isHighlightedMove(move: AnalyzedMove): Boolean = when (resolvedReviewSides) {
+    ReviewSide.WHITE -> move.isWhiteMove
+    ReviewSide.BLACK -> !move.isWhiteMove
+    ReviewSide.BOTH -> true
   }
 
   val blunderCount: Int
@@ -259,16 +278,24 @@ enum class DesignLanguage(
     shortTitle = "2000s",
     subtitle = "Gunmetal 3D bevels, sharp corners & engine chrome",
   ),
-  GLASSMORPHISM(
-    title = "Glassmorphism",
-    shortTitle = "Glass",
-    subtitle = "Frosted layers, aurora backdrop & luminous rims",
+  WATERMORPHISM(
+    title = "Watermorphism",
+    shortTitle = "Water",
+    subtitle = "Deep ocean glass, liquid droplets & living ripple physics",
   ),
   WIZARD_CHESS(
     title = "Wizard Chess",
     shortTitle = "Wizard",
     subtitle = "Torchlit stone arena, carved statues & animated clashes",
-  ),
+  );
+
+  companion object {
+    fun fromStoredName(raw: String?): DesignLanguage = when (raw) {
+      "GLASSMORPHISM" -> WATERMORPHISM
+      null -> MATERIAL_EXPRESSIVE
+      else -> runCatching { valueOf(raw) }.getOrDefault(MATERIAL_EXPRESSIVE)
+    }
+  }
 }
 
 @Serializable

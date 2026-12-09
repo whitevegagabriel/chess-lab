@@ -185,7 +185,7 @@ fun typographyFor(language: DesignLanguage): Typography {
       bodyFamily = InterFamily
       monoFamily = IbmPlexMonoFamily
     }
-    DesignLanguage.GLASSMORPHISM -> {
+    DesignLanguage.WATERMORPHISM -> {
       displayFamily = OutfitFamily
       bodyFamily = PlusJakartaSansFamily
       monoFamily = JetBrainsMonoFamily
