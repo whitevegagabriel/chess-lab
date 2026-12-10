@@ -70,35 +70,36 @@ internal fun DrawScope.drawWaterChessPiece(
   fun x(v: Float) = sx(v, 50f)
   fun y(v: Float) = sy(v)
 
-  // Translucent liquid fills so the underlying board tint refracts softly through each piece
+  // High-clarity pearl ice White vs deep midnight Black liquids so piece color stays unmistakable across light & dark tiles
   val topCol = (if (isWhite) WaterPieceTokens.whiteTop else WaterPieceTokens.blackTop).copy(
-    alpha = (if (isWhite) 0.72f else 0.76f) * alpha,
+    alpha = (if (isWhite) 0.95f else 0.92f) * alpha,
   )
   val midCol = (if (isWhite) WaterPieceTokens.whiteMid else WaterPieceTokens.blackMid).copy(
-    alpha = (if (isWhite) 0.48f else 0.56f) * alpha,
+    alpha = (if (isWhite) 0.86f else 0.90f) * alpha,
   )
   val deepCol = (if (isWhite) WaterPieceTokens.whiteDeep else WaterPieceTokens.blackDeep).copy(
-    alpha = (if (isWhite) 0.76f else 0.80f) * alpha,
+    alpha = (if (isWhite) 0.92f else 0.95f) * alpha,
   )
   val strokeCol = (if (isWhite) WaterPieceTokens.whiteStroke else WaterPieceTokens.blackStroke).copy(
-    alpha = (if (isWhite) 0.62f else 0.74f) * alpha,
+    alpha = (if (isWhite) 0.78f else 0.90f) * alpha,
   )
   val detailCol = (if (isWhite) WaterPieceTokens.whiteDetail else WaterPieceTokens.blackDetail).copy(
-    alpha = (if (isWhite) 0.44f else 0.52f) * alpha,
+    alpha = (if (isWhite) 0.62f else 0.64f) * alpha,
   )
   val specCol = (if (isWhite) WaterPieceTokens.whiteSpecular else WaterPieceTokens.blackSpecular)
   val causticCol = (if (isWhite) WaterPieceTokens.whiteCaustic else WaterPieceTokens.blackCaustic)
 
-  val outlineWidth = (2.0f * s).coerceAtLeast(1.0f)
-  val detailWidth = (1.35f * s).coerceAtLeast(0.8f)
+  val outlineWidth = (2.1f * s).coerceAtLeast(1.05f)
+  val detailWidth = (1.4f * s).coerceAtLeast(0.85f)
   val outlineStroke = Stroke(width = outlineWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
   val detailStroke = Stroke(width = detailWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
   val isBlack = !isWhite
-  val rimColor = if (isBlack) WaterPieceTokens.blackRim.copy(alpha = 0.86f * alpha) else null
+  val rimExtra = (4.6f * s).coerceIn(2.2f, 5.2f)
+  val rimColor = if (isBlack) WaterPieceTokens.blackRim.copy(alpha = 0.94f * alpha) else null
   val rimStroke = if (rimColor != null) {
     Stroke(
-      width = outlineWidth + (2.4f * s).coerceIn(1.1f, 2.9f),
+      width = outlineWidth + rimExtra,
       cap = StrokeCap.Round,
       join = StrokeJoin.Round,
     )
@@ -186,7 +187,7 @@ internal fun DrawScope.drawWaterChessPiece(
       drawCircle(
         brush = Brush.radialGradient(
           colors = listOf(
-            causticCol.copy(alpha = (if (isWhite) 0.72f else 0.58f) * alpha),
+            causticCol.copy(alpha = (if (isWhite) 0.64f else 0.34f) * alpha),
             Color.Transparent,
           ),
           center = Offset(caustX, caustY),
@@ -218,7 +219,7 @@ internal fun DrawScope.drawWaterChessPiece(
       }
       drawPath(
         waveBand,
-        color = deepCol.copy(alpha = (if (isWhite) 0.28f else 0.36f) * alpha),
+        color = deepCol.copy(alpha = (if (isWhite) 0.24f else 0.44f) * alpha),
       )
       val meniscusCrest = Path().apply {
         moveTo(sx(18f, 56f), yLeft)
@@ -233,8 +234,8 @@ internal fun DrawScope.drawWaterChessPiece(
       }
       drawPath(
         path = meniscusCrest,
-        color = (if (isWhite) Color.White else WaterPieceTokens.blackRim)
-          .copy(alpha = (if (isWhite) 0.54f else 0.42f) * alpha),
+        color = (if (isWhite) Color.White else WaterPieceTokens.blackDetail)
+          .copy(alpha = (if (isWhite) 0.58f else 0.34f) * alpha),
         style = Stroke(width = (1.3f * s).coerceAtLeast(0.75f), cap = StrokeCap.Round),
       )
 
@@ -245,16 +246,16 @@ internal fun DrawScope.drawWaterChessPiece(
       }
       drawPath(
         path = specPath,
-        color = specCol.copy(alpha = (if (isWhite) 0.90f else 0.72f) * alpha),
+        color = specCol.copy(alpha = (if (isWhite) 0.92f else 0.54f) * alpha),
         style = Stroke(width = (2.4f * s).coerceAtLeast(1f), cap = StrokeCap.Round),
       )
 
-      // Bright internal Fresnel grazing rim along silhouette edge
+      // Internal Fresnel grazing rim along silhouette edge (kept restrained on Black so Black stays dark)
       drawPath(
         path = silhouette,
         color = (if (isWhite) Color.White else WaterPieceTokens.blackRim)
-          .copy(alpha = (if (isWhite) 0.64f else 0.44f) * alpha),
-        style = Stroke(width = (3.8f * s).coerceAtLeast(1.4f)),
+          .copy(alpha = (if (isWhite) 0.66f else 0.24f) * alpha),
+        style = Stroke(width = (3.4f * s).coerceAtLeast(1.3f)),
       )
     }
   }
@@ -298,7 +299,7 @@ internal fun DrawScope.drawWaterChessPiece(
         rotate(degrees = clampedSlosh * 18f, pivot = headCenter) {
           drawOval(
             brush = Brush.radialGradient(
-              colors = listOf(specCol.copy(alpha = 0.94f * alpha), topCol, deepCol),
+              colors = listOf(specCol.copy(alpha = (if (isWhite) 0.96f else 0.40f) * alpha), topCol, deepCol),
               center = Offset(headCenter.x - 4.5f * s, headCenter.y - 4.5f * s),
               radius = (headR * 1.55f).coerceAtLeast(1f),
             ),
@@ -306,7 +307,7 @@ internal fun DrawScope.drawWaterChessPiece(
             size = Size(headR * 2f * orbStretch, headR * 2f / orbStretch),
           )
           drawArc(
-            color = Color.White.copy(alpha = (if (isWhite) 0.90f else 0.68f) * alpha),
+            color = Color.White.copy(alpha = (if (isWhite) 0.92f else 0.58f) * alpha),
             startAngle = 195f,
             sweepAngle = 75f,
             useCenter = false,
@@ -448,7 +449,7 @@ internal fun DrawScope.drawWaterChessPiece(
 
         drawCircle(
           brush = Brush.radialGradient(
-            colors = listOf(specCol.copy(alpha = 0.92f * alpha), topCol, deepCol),
+            colors = listOf(specCol.copy(alpha = (if (isWhite) 0.94f else 0.40f) * alpha), topCol, deepCol),
             center = Offset(orbCenter.x - 1.8f * s, orbCenter.y - 1.8f * s),
             radius = (orbR * 1.5f).coerceAtLeast(1f),
           ),
@@ -510,7 +511,7 @@ internal fun DrawScope.drawWaterChessPiece(
         tips.forEach { tip ->
           drawCircle(
             brush = Brush.radialGradient(
-              colors = listOf(specCol.copy(alpha = 0.94f * alpha), topCol, deepCol),
+              colors = listOf(specCol.copy(alpha = (if (isWhite) 0.96f else 0.40f) * alpha), topCol, deepCol),
               center = Offset(tip.x - 1.2f * s, tip.y - 1.2f * s),
               radius = (5.4f * s).coerceAtLeast(1f),
             ),
@@ -541,14 +542,14 @@ internal fun DrawScope.drawWaterChessPiece(
             rimColor,
             Offset(sx(50f, 10f), sy(10f)),
             Offset(sx(50f, 28f), sy(28f)),
-            strokeWidth = outlineWidth * 1.15f + (2.5f * s).coerceIn(1.15f, 3.1f),
+            strokeWidth = outlineWidth * 1.15f + rimExtra,
             cap = StrokeCap.Round,
           )
           drawLine(
             rimColor,
             Offset(sx(41f, 17.5f), sy(17.5f)),
             Offset(sx(59f, 17.5f), sy(17.5f)),
-            strokeWidth = outlineWidth * 1.15f + (2.5f * s).coerceIn(1.15f, 3.1f),
+            strokeWidth = outlineWidth * 1.15f + rimExtra,
             cap = StrokeCap.Round,
           )
           drawPath(body, color = rimColor, style = rimStroke)

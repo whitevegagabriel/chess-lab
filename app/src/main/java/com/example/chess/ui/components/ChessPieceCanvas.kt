@@ -140,10 +140,11 @@ fun DrawScope.drawChessPiece(
   val detail = detailColor.copy(alpha = alpha)
 
   val isBlack = color == PieceColor.BLACK
-  val rimColor = if (isBlack) ChessPieceTokens.blackRim.copy(alpha = 0.88f * alpha) else null
+  val rimColor = if (isBlack) ChessPieceTokens.blackRim.copy(alpha = 0.94f * alpha) else null
+  val rimExtra = (4.2f * s).coerceIn(2.0f, 4.8f)
   val rimStroke = if (rimColor != null) {
     Stroke(
-      width = outlineWidth + (2.4f * s).coerceIn(1.1f, 3.0f),
+      width = outlineWidth + rimExtra,
       cap = StrokeCap.Round,
       join = StrokeJoin.Round,
     )
@@ -342,14 +343,14 @@ fun DrawScope.drawChessPiece(
           rimColor,
           Offset(x(50f), y(10f)),
           Offset(x(50f), y(28f)),
-          strokeWidth = outlineWidth * 1.15f + (2.4f * s).coerceIn(1.1f, 3.0f),
+          strokeWidth = outlineWidth * 1.15f + rimExtra,
           cap = StrokeCap.Round,
         )
         drawLine(
           rimColor,
           Offset(x(41f), y(17.5f)),
           Offset(x(59f), y(17.5f)),
-          strokeWidth = outlineWidth * 1.15f + (2.4f * s).coerceIn(1.1f, 3.0f),
+          strokeWidth = outlineWidth * 1.15f + rimExtra,
           cap = StrokeCap.Round,
         )
         drawPath(body, color = rimColor, style = rimStroke)

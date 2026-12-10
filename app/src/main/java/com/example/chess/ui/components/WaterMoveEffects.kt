@@ -510,39 +510,143 @@ internal class WaterBoardSimulation {
 }
 
 /**
- * Convex clear-water droplet target indicator for legal empty squares.
+ * Convex clear-water bead target indicator for legal empty squares:
+ * mostly transparent curved dome letting the underlying square show through, with a soft
+ * bottom-right contact shadow, focused lower-right internal caustic crescent, subtle directional
+ * meniscus hairline, and a small curved window catchlight top-left.
  */
 internal fun DrawScope.drawWaterLegalDrop(
   center: Offset,
   squareSize: Float,
+  @Suppress("UNUSED_PARAMETER")
   dotColor: Color,
+  @Suppress("UNUSED_PARAMETER")
   ringColor: Color,
   waveOffset: Float = 0f,
+  @Suppress("UNUSED_PARAMETER")
+  isLight: Boolean = true,
 ) {
-  val r = (squareSize * 0.165f * (1f + waveOffset * 0.14f)).coerceIn(2f, squareSize * 0.24f)
+  val r = (squareSize * 0.172f * (1f + waveOffset * 0.12f)).coerceIn(2.5f, squareSize * 0.23f)
+
+  // 1. Soft cool directional contact shadow beneath bottom-right edge (ambient occlusion on dark, clean cerulean cast on light)
+  val shadowCenter = Offset(center.x + r * 0.15f, center.y + r * 0.20f)
+  val shadowRadius = (r * 1.24f).coerceAtLeast(1f)
   drawCircle(
     brush = Brush.radialGradient(
       colors = listOf(
-        Color.White.copy(alpha = 0.88f),
-        dotColor,
-        ringColor,
+        Color(0xFF041D30).copy(alpha = 0.26f),
+        Color(0xFF083454).copy(alpha = 0.10f),
+        Color.Transparent,
       ),
-      center = Offset(center.x - r * 0.28f, center.y - r * 0.28f),
-      radius = (r * 1.45f).coerceAtLeast(1f),
+      center = shadowCenter,
+      radius = shadowRadius,
+    ),
+    radius = shadowRadius,
+    center = shadowCenter,
+  )
+
+  // 2. Soft transmitted external caustic glow emerging on lower-right shadow side
+  val transmittedCenter = Offset(center.x + r * 0.26f, center.y + r * 0.28f)
+  val transmittedR = (r * 0.64f).coerceAtLeast(1f)
+  drawCircle(
+    brush = Brush.radialGradient(
+      colors = listOf(
+        Color(0xFFE0FAFF).copy(alpha = 0.36f),
+        Color(0xFF7EE2FF).copy(alpha = 0.12f),
+        Color.Transparent,
+      ),
+      center = transmittedCenter,
+      radius = transmittedR,
+    ),
+    radius = transmittedR,
+    center = transmittedCenter,
+  )
+
+  // 3. Unified convex optical lens shading (upper-left cool Fresnel -> clear center -> bright lower-right caustic exit)
+  drawCircle(
+    brush = Brush.linearGradient(
+      colorStops = arrayOf(
+        0.0f to Color(0xFF093E63).copy(alpha = 0.28f),
+        0.44f to Color(0xFF2B91C4).copy(alpha = 0.08f),
+        0.84f to Color(0xFF9CEEFF).copy(alpha = 0.26f),
+        1.0f to Color(0xFFE3FBFF).copy(alpha = 0.42f),
+      ),
+      start = Offset(center.x - r, center.y - r),
+      end = Offset(center.x + r, center.y + r),
     ),
     radius = r,
     center = center,
   )
+
+  // Subtle balanced radial meniscus edge
   drawCircle(
-    color = ringColor,
+    brush = Brush.radialGradient(
+      colorStops = arrayOf(
+        0.0f to Color.Transparent,
+        0.72f to Color.Transparent,
+        0.92f to Color(0xFF1975A6).copy(alpha = 0.15f),
+        1.0f to Color(0xFF6CD6FA).copy(alpha = 0.26f),
+      ),
+      center = Offset(center.x - r * 0.10f, center.y - r * 0.10f),
+      radius = r.coerceAtLeast(1f),
+    ),
     radius = r,
     center = center,
-    style = Stroke(width = (squareSize * 0.024f).coerceAtLeast(1f)),
+  )
+
+  // 4. Focused lower-right internal refracted caustic pool naturally bounded inside the bead
+  val causticCenter = Offset(center.x + r * 0.22f, center.y + r * 0.24f)
+  val causticR = (r * 0.58f).coerceAtLeast(1f)
+  drawCircle(
+    brush = Brush.radialGradient(
+      colors = listOf(
+        Color.White.copy(alpha = 0.56f),
+        Color(0xFF8BE8FF).copy(alpha = 0.24f),
+        Color.Transparent,
+      ),
+      center = causticCenter,
+      radius = causticR,
+    ),
+    radius = causticR,
+    center = causticCenter,
+  )
+
+  // 5. Dual-contrast meniscus hairline (deep ocean contour + luminous top-left/bottom-right light catch)
+  val rimStrokeW = (squareSize * 0.015f).coerceIn(0.8f, 1.35f)
+  drawCircle(
+    color = Color(0xFF0A4369).copy(alpha = 0.42f),
+    radius = r,
+    center = center,
+    style = Stroke(width = rimStrokeW),
   )
   drawCircle(
-    color = Color.White.copy(alpha = 0.92f),
-    radius = (r * 0.28f).coerceAtLeast(0.9f),
-    center = Offset(center.x - r * 0.32f, center.y - r * 0.32f),
+    brush = Brush.linearGradient(
+      colors = listOf(
+        Color(0xFFD6F8FF).copy(alpha = 0.52f),
+        Color(0xFF39AEE0).copy(alpha = 0.24f),
+        Color(0xFFBDF5FF).copy(alpha = 0.62f),
+      ),
+      start = Offset(center.x - r, center.y - r),
+      end = Offset(center.x + r, center.y + r),
+    ),
+    radius = (r - rimStrokeW * 0.35f).coerceAtLeast(0.5f),
+    center = center,
+    style = Stroke(width = rimStrokeW * 0.85f),
+  )
+
+  // 6. Crisp tilted window catchlight top-left + pinpoint glint
+  val glintCenter = Offset(center.x - r * 0.36f, center.y - r * 0.36f)
+  rotate(degrees = -42f, pivot = glintCenter) {
+    drawOval(
+      color = Color.White.copy(alpha = 0.92f),
+      topLeft = Offset(glintCenter.x - r * 0.23f, glintCenter.y - r * 0.085f),
+      size = Size(r * 0.46f, r * 0.17f),
+    )
+  }
+  drawCircle(
+    color = Color.White.copy(alpha = 0.68f),
+    radius = (r * 0.07f).coerceAtLeast(0.6f),
+    center = Offset(center.x - r * 0.12f, center.y - r * 0.52f),
   )
 }
 

@@ -150,6 +150,22 @@ class ThemeContrastTest {
       "$tag blackRim vs blackStroke",
       contrastRatio(blackRim, blackStroke) >= 4.5,
     )
+
+    // Translucent liquids must keep White-on-Dark unmistakably lighter than Black-on-Light
+    if (isWater) {
+      val whiteOnDark = WaterPieceTokens.whiteMid.copy(alpha = 0.86f).compositeOver(board.darkSquare)
+      val blackOnLight = WaterPieceTokens.blackMid.copy(alpha = 0.90f).compositeOver(board.lightSquare)
+      val whiteOnLastDark = WaterPieceTokens.whiteMid.copy(alpha = 0.86f).compositeOver(board.lastMoveDark)
+      val blackOnLastLight = WaterPieceTokens.blackMid.copy(alpha = 0.90f).compositeOver(board.lastMoveLight)
+      assertTrue(
+        "$tag whiteOnDark vs blackOnLight separation",
+        contrastRatio(whiteOnDark, blackOnLight) >= 6.0,
+      )
+      assertTrue(
+        "$tag whiteOnLastDark vs blackOnLastLight separation",
+        contrastRatio(whiteOnLastDark, blackOnLastLight) >= 6.0,
+      )
+    }
   }
 
   @Test

@@ -4,9 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -43,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -58,9 +61,13 @@ import com.example.chess.model.RoyalPrototype
 import com.example.chess.model.ThemeBrightness
 import com.example.chess.ui.components.ThemedDialog
 import com.example.chess.ui.components.ThemedDialogActionPill
+import com.example.chess.ui.components.ThemedPanel
 import com.example.chess.ui.components.rememberWaterDropletState
 import com.example.chess.ui.components.waterDropletContainer
 import com.example.ui.theme.KnightLabTheme
+import com.example.ui.theme.rememberPlatformDynamicScheme
+import com.example.ui.theme.resolveM3IsDark
+import com.example.ui.theme.styleFor
 
 @Composable
 fun SettingsDialog(
@@ -591,6 +598,8 @@ fun SettingsDialog(
   )
 
   if (showLanguagePicker) {
+    val resolvedIsDark = resolveM3IsDark(themeBrightness)
+    val resolvedDynamicScheme = rememberPlatformDynamicScheme(materialPalette, resolvedIsDark)
     ThemedDialog(
       onDismissRequest = { showLanguagePicker = false },
       scrollBody = true,
@@ -600,76 +609,123 @@ fun SettingsDialog(
       text = {
         Column(
           modifier = Modifier.fillMaxWidth(),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           DesignLanguage.entries.forEach { lang ->
             val selected = lang == designLanguage
-            val optionShape = if (lang == DesignLanguage.WIZARD_CHESS) {
-              androidx.compose.foundation.shape.CutCornerShape(10.dp)
-            } else {
-              RoundedCornerShape(16.dp)
+            val optionStyle = styleFor(
+              language = lang,
+              blendColorScheme = blendColorScheme,
+              royalPrototype = royalPrototype,
+              materialPalette = materialPalette,
+              isDark = resolvedIsDark,
+              dynamicScheme = resolvedDynamicScheme,
+            )
+            val optionRadius = when (lang) {
+              DesignLanguage.MATERIAL_EXPRESSIVE -> 22.dp
+              DesignLanguage.WIZARD_CHESS -> 10.dp
+              DesignLanguage.WATERMORPHISM -> 16.dp
+              DesignLanguage.FRUTIGER_AERO -> 16.dp
+              DesignLanguage.MID_2000S_UTILITARIAN -> 2.dp
+              else -> optionStyle.panelRadius
             }
-            val useWaterOptics = designLanguage == DesignLanguage.WATERMORPHISM || lang == DesignLanguage.WATERMORPHISM
-            val optionDroplet = if (useWaterOptics) rememberWaterDropletState(gridCols = 28, gridRows = 14) else null
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                  if (optionDroplet != null) {
-                    Modifier.waterDropletContainer(
+
+            KnightLabTheme(
+              designLanguage = lang,
+              blendColorScheme = blendColorScheme,
+              royalPrototype = royalPrototype,
+              materialPalette = materialPalette,
+              themeBrightness = themeBrightness,
+              hapticsEnabled = hapticsEnabled,
+            ) {
+              if (lang == DesignLanguage.WATERMORPHISM) {
+                val optionDroplet = rememberWaterDropletState(gridCols = 28, gridRows = 14)
+                Row(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .waterDropletContainer(
                       state = optionDroplet,
-                      cornerRadius = 16.dp,
-                      baseFill = if (selected) style.lcdBg else style.surfaceRecessed,
-                      accentTint = style.accentPrimaryLight,
+                      cornerRadius = optionRadius,
+                      baseFill = if (selected) Color(0xEC0C2E48) else Color(0xDE081D2F),
+                      accentTint = optionStyle.accentPrimaryLight,
                       selected = selected,
-                      refractStrengthDp = 4.2f,
-                      fresnelStrength = 0.65f,
-                      restInsetDp = 1.2f,
-                      deformAmplitude = 0.72f,
+                      refractStrengthDp = 3.6f,
+                      fresnelStrength = 0.58f,
+                      restInsetDp = 1.1f,
+                      deformAmplitude = 0.62f,
                       castShadowAlpha = 0.45f,
                     )
-                  } else {
-                    Modifier
-                      .clip(optionShape)
-                      .background(if (selected) style.lcdBg else style.surfaceRecessed)
-                      .border(
-                        width = if (selected) 1.5.dp else 1.dp,
-                        color = if (selected) style.accentPrimary else style.outline,
-                        shape = optionShape,
-                      )
-                  },
-                )
-                .clickable {
-                  onSelectDesignLanguage(lang)
-                  showLanguagePicker = false
+                    .clickable {
+                      onSelectDesignLanguage(lang)
+                      showLanguagePicker = false
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .testTag("design_language_option_${lang.name.lowercase()}"),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  ThemeOptionLabelAndCheck(
+                    lang = lang,
+                    selected = selected,
+                    titleColor = optionStyle.textPrimary,
+                    subtitleColor = optionStyle.textSecondary,
+                    badgeBg = optionStyle.accentPrimary,
+                    badgeInk = optionStyle.onAccentPrimary,
+                  )
                 }
-                .padding(12.dp)
-                .testTag("design_language_option_${lang.name.lowercase()}"),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                  text = lang.title,
-                  style = MaterialTheme.typography.titleMedium,
-                  color = if (selected) style.lcdText else style.textPrimary,
-                )
-                Text(
-                  text = lang.subtitle,
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = if (selected) style.lcdText.copy(alpha = 0.8f) else style.textSecondary,
-                )
-              }
-              if (selected) {
-                Icon(
-                  imageVector = Icons.Outlined.Check,
-                  contentDescription = "Selected",
-                  tint = style.lcdText,
+              } else {
+                val aeroBacking = if (lang == DesignLanguage.FRUTIGER_AERO) {
+                  Modifier.background(Color(0xFFF2FAFF), RoundedCornerShape(optionRadius))
+                } else {
+                  Modifier
+                }
+                val m3SelectedBg = if (lang == DesignLanguage.MATERIAL_EXPRESSIVE && selected) {
+                  optionStyle.m3ColorScheme?.primaryContainer ?: optionStyle.surfaceElevated
+                } else {
+                  null
+                }
+                val titleColor = if (lang == DesignLanguage.MATERIAL_EXPRESSIVE && selected) {
+                  optionStyle.m3ColorScheme?.onPrimaryContainer ?: optionStyle.textPrimary
+                } else {
+                  optionStyle.textPrimary
+                }
+                val subtitleColor = if (lang == DesignLanguage.MATERIAL_EXPRESSIVE && selected) {
+                  (optionStyle.m3ColorScheme?.onPrimaryContainer ?: optionStyle.textSecondary).copy(alpha = 0.78f)
+                } else {
+                  optionStyle.textSecondary
+                }
+
+                ThemedPanel(
+                  elevated = selected,
+                  radius = optionRadius,
+                  borderColor = if (selected) optionStyle.accentPrimary else null,
                   modifier = Modifier
-                    .padding(start = 8.dp)
-                    .clip(CircleShape)
-                    .size(20.dp),
-                )
+                    .fillMaxWidth()
+                    .then(aeroBacking),
+                ) {
+                  Row(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .then(if (m3SelectedBg != null) Modifier.background(m3SelectedBg) else Modifier)
+                      .clickable {
+                        onSelectDesignLanguage(lang)
+                        showLanguagePicker = false
+                      }
+                      .padding(horizontal = 14.dp, vertical = 12.dp)
+                      .testTag("design_language_option_${lang.name.lowercase()}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                  ) {
+                    ThemeOptionLabelAndCheck(
+                      lang = lang,
+                      selected = selected,
+                      titleColor = titleColor,
+                      subtitleColor = subtitleColor,
+                      badgeBg = optionStyle.accentPrimary,
+                      badgeInk = optionStyle.onAccentPrimary,
+                    )
+                  }
+                }
               }
             }
           }
@@ -745,5 +801,45 @@ private fun ScaleTile(
       },
       maxLines = 1,
     )
+  }
+}
+
+@Composable
+private fun RowScope.ThemeOptionLabelAndCheck(
+  lang: DesignLanguage,
+  selected: Boolean,
+  titleColor: Color,
+  subtitleColor: Color,
+  badgeBg: Color,
+  badgeInk: Color,
+) {
+  Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Text(
+      text = lang.title,
+      style = MaterialTheme.typography.titleMedium,
+      color = titleColor,
+    )
+    Text(
+      text = lang.subtitle,
+      style = MaterialTheme.typography.bodyMedium,
+      color = subtitleColor,
+    )
+  }
+  if (selected) {
+    Box(
+      modifier = Modifier
+        .padding(start = 10.dp)
+        .size(24.dp)
+        .clip(CircleShape)
+        .background(badgeBg),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+        imageVector = Icons.Outlined.Check,
+        contentDescription = "Selected",
+        tint = badgeInk,
+        modifier = Modifier.size(16.dp),
+      )
+    }
   }
 }

@@ -913,6 +913,7 @@ fun ChessBoardView(
                 dotColor = boardTokens.legalDotColor(isLight = isLight, isLastMove = isLastMove),
                 ringColor = boardTokens.legalRingColor(isLight = isLight, isLastMove = isLastMove),
                 waveOffset = 0f,
+                isLight = isLight,
               )
             }
           }

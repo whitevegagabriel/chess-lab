@@ -801,10 +801,10 @@ fun ThemedPanel(
               state = activeDroplet,
               cornerRadius = cornerRadius,
               accentTint = waterAccentTint,
-              refractStrengthDp = 4.2f,
-              fresnelStrength = 0.68f,
-              restInsetDp = 1.4f,
-              deformAmplitude = 0.55f,
+              refractStrengthDp = 3.2f,
+              fresnelStrength = 0.42f,
+              restInsetDp = 1.2f,
+              deformAmplitude = 0.42f,
               enabled = true,
             )
             .waterDropletTouch(state = activeDroplet, enabled = true)
@@ -2715,6 +2715,7 @@ fun ThemedStatusDot(
             cornerRadiusPx = beadRadius,
             restInsetPx = 0f,
             amplitudeScale = 1.35f,
+            maxDispPx = 10.5.dp.toPx(),
             outPath = Path(),
           )
 

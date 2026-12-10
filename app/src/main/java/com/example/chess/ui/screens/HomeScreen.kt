@@ -441,12 +441,12 @@ fun HomeScreen(
                   Modifier.waterDropletContainer(
                     state = badgeDroplet,
                     cornerRadius = 17.dp,
-                    baseFill = style.accentPrimary.copy(alpha = 0.24f),
+                    baseFill = Color(0xFF092236).copy(alpha = 0.86f),
                     accentTint = style.accentPrimaryLight,
-                    refractStrengthDp = 4.0f,
-                    fresnelStrength = 0.70f,
+                    refractStrengthDp = 3.2f,
+                    fresnelStrength = 0.45f,
                     restInsetDp = 1.0f,
-                    deformAmplitude = 0.80f,
+                    deformAmplitude = 0.70f,
                     castShadowAlpha = 0f,
                   )
                 } else {
@@ -460,7 +460,7 @@ fun HomeScreen(
             Icon(
               imageVector = Icons.Outlined.UploadFile,
               contentDescription = null,
-              tint = style.accentPrimary,
+              tint = if (isWaterDialog) style.accentPrimaryLight else style.accentPrimary,
               modifier = Modifier.size(18.dp),
             )
           }
@@ -757,13 +757,13 @@ private fun HomeTopBar(
                   .waterDropletContainer(
                     state = importDroplet,
                     cornerRadius = 20.dp,
-                    baseFill = style.surface,
+                    baseFill = Color(0xFF0B2236).copy(alpha = 0.88f),
                     accentTint = style.accentPrimaryLight,
-                    refractStrengthDp = 4.8f,
-                    fresnelStrength = 0.72f,
-                    restInsetDp = 1.4f,
-                    deformAmplitude = 0.85f,
-                    castShadowAlpha = 0.85f,
+                    refractStrengthDp = 3.8f,
+                    fresnelStrength = 0.45f,
+                    restInsetDp = 1.2f,
+                    deformAmplitude = 0.75f,
+                    castShadowAlpha = 0.70f,
                   )
               } else {
                 Modifier
@@ -793,7 +793,7 @@ private fun HomeTopBar(
           Icon(
             imageVector = Icons.Outlined.UploadFile,
             contentDescription = null,
-            tint = style.accentPrimary,
+            tint = if (isWater) style.accentPrimaryLight else style.accentPrimary,
             modifier = Modifier.size(16.dp),
           )
           Text(
@@ -810,13 +810,13 @@ private fun HomeTopBar(
               .waterDropletContainer(
                 state = settingsDroplet,
                 cornerRadius = 22.dp,
-                baseFill = style.surface,
+                baseFill = Color(0xFF0B2236).copy(alpha = 0.88f),
                 accentTint = style.accentPrimaryLight,
-                refractStrengthDp = 5.4f,
-                fresnelStrength = 0.76f,
-                restInsetDp = 1.5f,
-                deformAmplitude = 1.0f,
-                castShadowAlpha = 0.85f,
+                refractStrengthDp = 4.0f,
+                fresnelStrength = 0.46f,
+                restInsetDp = 1.2f,
+                deformAmplitude = 0.80f,
+                castShadowAlpha = 0.70f,
               )
               .clickable(onClick = onSettingsClick)
               .testTag("home_settings_button"),
@@ -825,7 +825,7 @@ private fun HomeTopBar(
             Icon(
               imageVector = Icons.Outlined.Settings,
               contentDescription = "Settings",
-              tint = style.accentPrimary,
+              tint = style.accentPrimaryLight,
               modifier = Modifier.size(20.dp),
             )
           }
@@ -925,6 +925,11 @@ private fun HomeGridTile(
           verticalAlignment = Alignment.Top,
         ) {
           val iconDroplet = if (isWater) rememberWaterDropletState(gridCols = 20, gridRows = 20) else null
+          val waterIconInk = if (enabled) {
+            androidx.compose.ui.graphics.lerp(accentTint, Color(0xFFF4FBFF), 0.42f)
+          } else {
+            style.textSecondary.copy(alpha = 0.85f)
+          }
           Box(
             modifier = Modifier
               .size(44.dp)
@@ -933,13 +938,17 @@ private fun HomeGridTile(
                   Modifier.waterDropletContainer(
                     state = iconDroplet,
                     cornerRadius = 22.dp,
-                    baseFill = if (enabled) accentTint.copy(alpha = 0.24f) else style.surfaceHighlight.copy(alpha = 0.45f),
-                    accentTint = if (enabled) accentTint else style.outline,
-                    alpha = if (enabled) 1f else 0.6f,
-                    refractStrengthDp = 4.8f,
-                    fresnelStrength = 0.72f,
+                    baseFill = if (enabled) {
+                      Color(0xFF082034).copy(alpha = 0.84f)
+                    } else {
+                      Color(0xFF071826).copy(alpha = 0.74f)
+                    },
+                    accentTint = if (enabled) accentTint else style.outline.copy(alpha = 0.55f),
+                    alpha = if (enabled) 1f else 0.80f,
+                    refractStrengthDp = 3.8f,
+                    fresnelStrength = 0.44f,
                     restInsetDp = 1.0f,
-                    deformAmplitude = 0.85f,
+                    deformAmplitude = 0.72f,
                     castShadowAlpha = 0f,
                     touchEnabled = enabled,
                   )
@@ -967,7 +976,11 @@ private fun HomeGridTile(
             Icon(
               imageVector = icon,
               contentDescription = null,
-              tint = if (enabled) accentTint else style.textMuted,
+              tint = when {
+                isWater -> waterIconInk
+                enabled -> accentTint
+                else -> style.textMuted
+              },
               modifier = Modifier.size(23.dp),
             )
           }

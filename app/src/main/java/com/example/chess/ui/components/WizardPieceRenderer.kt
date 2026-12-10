@@ -56,8 +56,8 @@ internal fun DrawScope.drawWizardStonePiece(
   val outlineStroke = Stroke(width = outlineWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
   val detailStroke = Stroke(width = detailWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
   val chiselBevel = Color.White.copy(alpha = (if (isWhite) 0.42f else 0.14f) * alpha)
-  val rimColor = if (!isWhite) WizardPieceTokens.blackRim.copy(alpha = 0.88f * alpha) else null
-  val rimExtra = (2.4f * s).coerceIn(1.1f, 3.0f)
+  val rimColor = if (!isWhite) WizardPieceTokens.blackRim.copy(alpha = 0.94f * alpha) else null
+  val rimExtra = (4.2f * s).coerceIn(2.0f, 4.8f)
   val rimStroke = if (rimColor != null) {
     Stroke(width = outlineWidth + rimExtra, cap = StrokeCap.Round, join = StrokeJoin.Round)
   } else {
