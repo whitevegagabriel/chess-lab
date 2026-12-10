@@ -214,6 +214,7 @@ class MainActivity : ComponentActivity() {
                 navController.navigate(AnalysisRoute)
               },
               onSelectInspectPly = chessViewModel::selectGameInspectPly,
+              onBoardAnimatingChanged = chessViewModel::setBoardAnimating,
             )
           }
 
@@ -280,6 +281,7 @@ class MainActivity : ComponentActivity() {
               onUndoSandboxMove = chessViewModel::undoDrillSandbox,
               onNextCard = chessViewModel::advanceToNextDrillCard,
               onResetSandbox = chessViewModel::resetDrillSandbox,
+              onBoardAnimatingChanged = chessViewModel::setBoardAnimating,
             )
           }
         }

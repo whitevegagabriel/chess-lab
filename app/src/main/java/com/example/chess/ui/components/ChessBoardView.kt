@@ -22,9 +22,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,6 +92,7 @@ fun ChessBoardView(
   arrows: List<BoardArrow> = emptyList(),
   interactive: Boolean = true,
   isCheckmate: Boolean = false,
+  onAnimatingChanged: ((Boolean) -> Unit)? = null,
   onSquareTap: (Int) -> Unit = {},
   onDragMove: (from: Int, to: Int) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier,
@@ -110,6 +113,7 @@ fun ChessBoardView(
   val waterSim = remember(isWater) {
     if (isWater) WaterBoardSimulation() else null
   }
+  var pendingWaterEffects by remember { mutableIntStateOf(0) }
 
   val transitionBundle = remember(pieces, flipped) {
     val oldPieces = tracker.prevPieces
@@ -181,6 +185,7 @@ fun ChessBoardView(
   LaunchedEffect(flipped, waterSim) {
     activeShatters.clear()
     activePromotions.clear()
+    pendingWaterEffects = 0
     waterSim?.resetAll()
   }
 
@@ -305,6 +310,21 @@ fun ChessBoardView(
     }
   }
 
+  val isBoardAnimatingNow = animProgress.isRunning ||
+    activeShatters.isNotEmpty() ||
+    activePromotions.isNotEmpty() ||
+    pendingWaterEffects > 0 ||
+    (waterSim?.hasActiveDroplets == true)
+  val currentOnAnimatingChanged by rememberUpdatedState(onAnimatingChanged)
+  LaunchedEffect(isBoardAnimatingNow) {
+    currentOnAnimatingChanged?.invoke(isBoardAnimatingNow)
+  }
+  DisposableEffect(Unit) {
+    onDispose {
+      currentOnAnimatingChanged?.invoke(false)
+    }
+  }
+
   LaunchedEffect(waterSim) {
     waterSim?.runSimulationLoop {
       (animProgress.isRunning && transitionBundle.transitions.isNotEmpty()) || draggingFrom != null
@@ -330,6 +350,7 @@ fun ChessBoardView(
   LaunchedEffect(transitionBundle.changeId, waterSim) {
     val sim = waterSim ?: return@LaunchedEffect
     if (transitionBundle.isBoardReset) {
+      pendingWaterEffects = 0
       sim.resetAll()
       return@LaunchedEffect
     }
@@ -410,31 +431,41 @@ fun ChessBoardView(
           toSq = capture.square,
           flipped = moveFlipped,
         )
+        pendingWaterEffects++
         coroutineScope.launch {
-          if (!isDragMove) {
-            kotlinx.coroutines.delay(150L)
+          try {
+            if (!isDragMove) {
+              kotlinx.coroutines.delay(150L)
+            }
+            sim.emitCaptureSplash(
+              captureSquare = capture.square,
+              flipped = moveFlipped,
+              impactAngleRad = impactAngleRad,
+              capturedPieceColor = capture.piece.color,
+            )
+          } finally {
+            pendingWaterEffects = (pendingWaterEffects - 1).coerceAtLeast(0)
           }
-          sim.emitCaptureSplash(
-            captureSquare = capture.square,
-            flipped = moveFlipped,
-            impactAngleRad = impactAngleRad,
-            capturedPieceColor = capture.piece.color,
-          )
         }
       }
     }
 
     if (transitionBundle.promotions.isNotEmpty()) {
       transitionBundle.promotions.forEach { (promoSq, promoPiece) ->
+        pendingWaterEffects++
         coroutineScope.launch {
-          if (!isDragMove) {
-            kotlinx.coroutines.delay(180L)
+          try {
+            if (!isDragMove) {
+              kotlinx.coroutines.delay(180L)
+            }
+            sim.emitPromotionSpout(
+              square = promoSq,
+              flipped = moveFlipped,
+              pieceColor = promoPiece.color,
+            )
+          } finally {
+            pendingWaterEffects = (pendingWaterEffects - 1).coerceAtLeast(0)
           }
-          sim.emitPromotionSpout(
-            square = promoSq,
-            flipped = moveFlipped,
-            pieceColor = promoPiece.color,
-          )
         }
       }
     }

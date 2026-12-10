@@ -63,9 +63,11 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import kotlin.random.Random
 
@@ -147,6 +149,25 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   private var drillBotJob: Job? = null
   private var drillDueRefreshJob: Job? = null
   private var gameSavedId: String? = null
+  private val _isBoardAnimating = MutableStateFlow(false)
+
+  fun setBoardAnimating(animating: Boolean) {
+    _isBoardAnimating.value = animating
+  }
+
+  private fun computerReplyDelayMs(
+    waitForAnimation: Boolean,
+    afterCapture: Boolean,
+    afterPromotion: Boolean,
+  ): Long {
+    if (!waitForAnimation) return 180L
+    val isSpecial = afterCapture || afterPromotion
+    return when (_designLanguage.value) {
+      DesignLanguage.WIZARD_CHESS -> if (isSpecial) 1020L else 500L
+      DesignLanguage.WATERMORPHISM -> if (isSpecial) 560L else 420L
+      else -> if (isSpecial) 320L else 280L
+    }
+  }
 
   init {
     viewModelScope.launch {
@@ -525,7 +546,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     if (setup.selectedMode == GameMode.VS_BOT && resolvedPlayerSide == PieceColor.BLACK) {
-      triggerBotMove()
+      triggerBotMove(waitForAnimation = false)
     } else {
       scheduleLiveAnalysisWorker()
     }
@@ -671,13 +692,21 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
     val state = _gameState.value
     if (state.mode == GameMode.VS_BOT && state.isWhiteTurn != (state.playerSide == PieceColor.WHITE)) {
-      triggerBotMove(afterCapture = isCapture)
+      triggerBotMove(
+        afterCapture = isCapture,
+        afterPromotion = move.promotion != Piece.NONE,
+        waitForAnimation = true,
+      )
     } else {
       scheduleLiveAnalysisWorker()
     }
   }
 
-  private fun triggerBotMove(afterCapture: Boolean = false) {
+  private fun triggerBotMove(
+    afterCapture: Boolean = false,
+    afterPromotion: Boolean = false,
+    waitForAnimation: Boolean = true,
+  ) {
     botJob?.cancel()
     liveAnalysisJob?.cancel()
     val fen = liveBoard.fen
@@ -687,13 +716,18 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     botJob = viewModelScope.launch {
       val start = System.currentTimeMillis()
       val result = engine.chooseBotMove(fen, level)
-      val minReplyDelayMs = when {
-        _designLanguage.value == DesignLanguage.WIZARD_CHESS && afterCapture -> 920L
-        _designLanguage.value == DesignLanguage.WIZARD_CHESS -> 440L
-        else -> 180L
-      }
+      val minReplyDelayMs = computerReplyDelayMs(
+        waitForAnimation = waitForAnimation,
+        afterCapture = afterCapture,
+        afterPromotion = afterPromotion,
+      )
       val elapsed = System.currentTimeMillis() - start
       if (elapsed < minReplyDelayMs) delay(minReplyDelayMs - elapsed)
+      if (waitForAnimation && _isBoardAnimating.value) {
+        withTimeoutOrNull(1800L) {
+          _isBoardAnimating.first { !it }
+        }
+      }
 
       _gameState.update { it.copy(isBotThinking = false) }
       if (_gameState.value.isGameOver) return@launch
@@ -1864,7 +1898,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     )
     _drillState.value = recomputeDrillBoardVisuals(updated)
     if (statusNote == null) {
-      triggerDrillBotReplyIfNeeded()
+      triggerDrillBotReplyIfNeeded(waitForAnimation = false)
     }
   }
 
@@ -1938,7 +1972,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     )
     _drillState.value = recomputeDrillBoardVisuals(cleared)
     if (state.isPlayingOutWithBot) {
-      triggerDrillBotReplyIfNeeded()
+      triggerDrillBotReplyIfNeeded(waitForAnimation = false)
     }
   }
 
@@ -2076,7 +2110,11 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       )
       _drillState.value = recomputeDrillBoardVisuals(nextState)
       if (state.isPlayingOutWithBot && statusNote == null) {
-        triggerDrillBotReplyIfNeeded(afterCapture = isCapture)
+        triggerDrillBotReplyIfNeeded(
+          afterCapture = isCapture,
+          afterPromotion = move.promotion != Piece.NONE,
+          waitForAnimation = true,
+        )
       }
       return
     }
@@ -2196,7 +2234,11 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  private fun triggerDrillBotReplyIfNeeded(afterCapture: Boolean = false) {
+  private fun triggerDrillBotReplyIfNeeded(
+    afterCapture: Boolean = false,
+    afterPromotion: Boolean = false,
+    waitForAnimation: Boolean = true,
+  ) {
     val state = _drillState.value
     val card = state.currentCard ?: return
     if (!state.isPlayingOutWithBot) return
@@ -2231,13 +2273,18 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         return@launch
       }
 
-      val minReplyDelayMs = when {
-        _designLanguage.value == DesignLanguage.WIZARD_CHESS && afterCapture -> 920L
-        _designLanguage.value == DesignLanguage.WIZARD_CHESS -> 440L
-        else -> 180L
-      }
+      val minReplyDelayMs = computerReplyDelayMs(
+        waitForAnimation = waitForAnimation,
+        afterCapture = afterCapture,
+        afterPromotion = afterPromotion,
+      )
       val elapsed = System.currentTimeMillis() - start
       if (elapsed < minReplyDelayMs) delay(minReplyDelayMs - elapsed)
+      if (waitForAnimation && _isBoardAnimating.value) {
+        withTimeoutOrNull(1800L) {
+          _isBoardAnimating.first { !it }
+        }
+      }
 
       val latest = _drillState.value
       if (latest.currentCard?.cardId != targetCardId ||

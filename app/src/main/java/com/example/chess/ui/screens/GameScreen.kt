@@ -154,6 +154,7 @@ fun GameScreen(
   onResign: () -> Unit,
   onAnalyzeGame: () -> Unit,
   onSelectInspectPly: (Int) -> Unit,
+  onBoardAnimatingChanged: (Boolean) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   BackHandler(onBack = onNavigateBack)
@@ -381,6 +382,7 @@ fun GameScreen(
           checkSquare = state.checkSquare,
           interactive = canInteractWithBoard,
           isCheckmate = state.isGameOver && state.checkSquare != null,
+          onAnimatingChanged = onBoardAnimatingChanged,
           onSquareTap = onSquareTap,
           onDragMove = onDragMove,
           modifier = Modifier.fillMaxSize(),

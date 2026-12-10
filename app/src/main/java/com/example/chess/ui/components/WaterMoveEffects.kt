@@ -10,6 +10,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -137,6 +138,9 @@ internal class WaterBoardSimulation {
   var phaseTimeSec by mutableFloatStateOf(0f)
     private set
 
+  var hasActiveDroplets by mutableStateOf(false)
+    private set
+
   private val wakeChannel = Channel<Unit>(Channel.CONFLATED)
   private val wavePixels = IntArray(gridSize * gridSize)
   private val waveBitmap: Bitmap = Bitmap.createBitmap(gridSize, gridSize, Bitmap.Config.ARGB_8888)
@@ -156,6 +160,10 @@ internal class WaterBoardSimulation {
     waveBitmap.setPixels(wavePixels, 0, gridSize, 0, 0, gridSize, gridSize)
   }
 
+  private fun syncDropletState() {
+    hasActiveDroplets = splashSim.hasActiveParticles() || wakeDroplets.isNotEmpty()
+  }
+
   fun wake() {
     wakeChannel.trySend(Unit)
   }
@@ -166,6 +174,7 @@ internal class WaterBoardSimulation {
     pieceSlosh.clear()
     wakeDroplets.clear()
     phaseTimeSec = 0f
+    syncDropletState()
     waveField.rasterizeField(wavePixels, normalScale = 112f, causticScale = 230f)
     waveBitmap.setPixels(wavePixels, 0, gridSize, 0, 0, gridSize, gridSize)
     frameTick++
@@ -246,6 +255,7 @@ internal class WaterBoardSimulation {
           isWhite = pieceColor == PieceColor.WHITE,
         ),
       )
+      syncDropletState()
     }
     wake()
   }
@@ -274,6 +284,7 @@ internal class WaterBoardSimulation {
       verticalImpulse = 0.62f,
       lateralVelSqPerSec = cos(impactAngleRad.toDouble()).toFloat() * 2.1f,
     )
+    syncDropletState()
     wake()
   }
 
@@ -295,6 +306,7 @@ internal class WaterBoardSimulation {
       seed = seedCounter++ + square * 19,
     )
     sloshForSquare(square).applyLandingImpact(verticalImpulse = 0.58f, lateralVelSqPerSec = 0f)
+    syncDropletState()
     wake()
   }
 
@@ -354,11 +366,11 @@ internal class WaterBoardSimulation {
             waveField.rasterizeField(wavePixels, normalScale = 112f, causticScale = 230f)
             waveBitmap.setPixels(wavePixels, 0, gridSize, 0, 0, gridSize, gridSize)
           }
+          syncDropletState()
           frameTick++
 
           hasExternalActivity() ||
-            splashSim.hasActiveParticles() ||
-            wakeDroplets.isNotEmpty() ||
+            hasActiveDroplets ||
             pieceSlosh.isNotEmpty() ||
             dragSlosh.isActive() ||
             waveField.kineticEnergy() > 0.00025f
@@ -367,6 +379,7 @@ internal class WaterBoardSimulation {
           waveField.clear()
           waveField.rasterizeField(wavePixels, normalScale = 112f, causticScale = 230f)
           waveBitmap.setPixels(wavePixels, 0, gridSize, 0, 0, gridSize, gridSize)
+          syncDropletState()
           frameTick++
           break
         }

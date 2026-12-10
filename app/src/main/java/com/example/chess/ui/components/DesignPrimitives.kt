@@ -89,11 +89,13 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -2817,6 +2819,10 @@ fun ThemedTagPill(
   val isWater = style.language == DesignLanguage.WATERMORPHISM
   val shape = themedChipShape(style, isM3)
   val pillDroplet = if (isWater) rememberWaterDropletState(gridCols = 18, gridRows = 12, waveSpeed = 20f) else null
+  val waterInk = lerp(Color(0xFFF6FCFF), accentColor, 0.16f)
+  val waterRim = lerp(accentColor, Color(0xFFD6F5FF), 0.28f)
+  val solidInk = contrastInkOn(accentColor)
+
   Box(
     modifier = modifier
       .then(
@@ -2825,17 +2831,17 @@ fun ThemedTagPill(
             .waterDropletOpticsLayer(
               state = pillDroplet,
               cornerRadius = 20.dp,
-              accentTint = accentColor,
-              refractStrengthDp = 3.2f,
-              fresnelStrength = 0.62f,
+              accentTint = waterRim,
+              refractStrengthDp = 3.0f,
+              fresnelStrength = 0.50f,
               restInsetDp = 0.8f,
-              deformAmplitude = 0.65f,
+              deformAmplitude = 0.58f,
             )
             .waterDropletTouch(pillDroplet, enabled = true)
             .drawBehind {
               drawWaterDropletSurface(
-                baseFill = accentColor.copy(alpha = 0.22f),
-                accentTint = accentColor,
+                baseFill = Color(0xFF071C2E).copy(alpha = 0.90f),
+                accentTint = waterRim,
                 cornerRadiusPx = size.height * 0.5f,
                 isAccentButton = false,
                 isPressed = pillDroplet.isPressed,
@@ -2847,17 +2853,19 @@ fun ThemedTagPill(
         } else {
           Modifier
             .clip(shape)
-            .background(accentColor.copy(alpha = if (style.isDark) 0.18f else 0.13f))
-            .border(1.dp, accentColor.copy(alpha = 0.38f), shape)
+            .background(accentColor)
         },
       )
-      .padding(horizontal = 8.dp, vertical = 3.dp),
+      .padding(horizontal = 9.dp, vertical = 3.dp),
     contentAlignment = Alignment.Center,
   ) {
     Text(
       text = text,
-      style = MaterialTheme.typography.labelSmall,
-      color = accentColor,
+      style = MaterialTheme.typography.labelLarge.copy(
+        fontWeight = FontWeight.Bold,
+        fontFeatureSettings = "tnum",
+      ),
+      color = if (isWater) waterInk else solidInk,
       maxLines = 1,
     )
   }

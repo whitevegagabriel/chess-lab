@@ -196,6 +196,7 @@ fun BlunderDrillScreen(
   onUndoSandboxMove: () -> Unit = {},
   onNextCard: () -> Unit,
   onResetSandbox: () -> Unit,
+  onBoardAnimatingChanged: (Boolean) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   BackHandler(onBack = onNavigateBack)
@@ -399,6 +400,7 @@ fun BlunderDrillScreen(
                 onResetSandbox = onResetSandbox,
                 onSquareTap = onSquareTap,
                 onDragMove = onDragMove,
+                onBoardAnimatingChanged = onBoardAnimatingChanged,
                 onCardWidthChanged = { cardWidthPx = it },
                 cardGestureModifier = Modifier.pointerInput(currentCard.cardId) {
                   val tracker = VelocityTracker()
@@ -547,6 +549,7 @@ private fun SwipeableMistakeCardDeck(
   onResetSandbox: () -> Unit,
   onSquareTap: (Int) -> Unit,
   onDragMove: (Int, Int) -> Unit,
+  onBoardAnimatingChanged: (Boolean) -> Unit,
   onCardWidthChanged: (Float) -> Unit,
   cardGestureModifier: Modifier,
   modifier: Modifier = Modifier,
@@ -1028,6 +1031,7 @@ private fun SwipeableMistakeCardDeck(
                 state.playOutStatusNote?.contains("Checkmate", ignoreCase = true) == true ||
                   state.sandboxMoves.lastOrNull()?.san?.endsWith("#") == true
                 ),
+              onAnimatingChanged = onBoardAnimatingChanged,
               onSquareTap = onSquareTap,
               onDragMove = onDragMove,
               modifier = Modifier.size(boardSize),

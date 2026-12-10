@@ -310,7 +310,6 @@ fun HomeScreen(
             badgeText = if (hasDue) "${drillSummary.dueCards}" else null,
             badgeTag = if (hasDue) "home_replay_due_count" else null,
             statusLine = mistakeStatusLine,
-            stackedPeek = hasDue,
             onClick = onOpenBlunderDrill,
             modifier = Modifier
               .weight(1f)
@@ -878,7 +877,6 @@ private fun HomeGridTile(
   badgeText: String? = null,
   badgeTag: String? = null,
   statusLine: String? = null,
-  stackedPeek: Boolean = false,
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
@@ -886,29 +884,14 @@ private fun HomeGridTile(
   val isWater = style.language == DesignLanguage.WATERMORPHISM
   val iconShape = if (isWater) CircleShape else themedControlShape(style, isM3)
   val chipShape = themedChipShape(style, isM3)
-  val peekShape = themedPanelShape(style)
   val tileDroplet = if (isWater && enabled) rememberWaterDropletState() else null
 
   Box(modifier = modifier.heightIn(min = 152.dp)) {
-    if (stackedPeek && enabled) {
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 12.dp)
-          .height(18.dp)
-          .align(Alignment.BottomCenter)
-          .clip(peekShape)
-          .background(style.surfaceRecessed)
-          .border(0.75.dp, if (isWizard) style.accentPrimary.copy(alpha = 0.4f) else style.hairline, peekShape),
-      )
-    }
-
     ThemedPanel(
       recessed = !enabled,
       dropletState = tileDroplet,
       modifier = Modifier
         .fillMaxSize()
-        .padding(bottom = if (stackedPeek && enabled) 5.dp else 0.dp)
         .then(
           if (enabled) Modifier.clickable(onClick = onClick) else Modifier,
         ),
@@ -986,29 +969,11 @@ private fun HomeGridTile(
           }
 
           if (badgeText != null) {
-            if (isWater) {
-              ThemedTagPill(
-                text = badgeText,
-                accentColor = accentTint,
-                modifier = if (badgeTag != null) Modifier.testTag(badgeTag) else Modifier,
-              )
-            } else {
-              Surface(
-                color = accentTint.copy(alpha = if (style.isDark) 0.16f else 0.11f),
-                shape = chipShape,
-                modifier = if (badgeTag != null) Modifier.testTag(badgeTag) else Modifier,
-              ) {
-                Text(
-                  text = badgeText,
-                  style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontFeatureSettings = "tnum",
-                  ),
-                  color = accentTint,
-                  modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                )
-              }
-            }
+            ThemedTagPill(
+              text = badgeText,
+              accentColor = accentTint,
+              modifier = if (badgeTag != null) Modifier.testTag(badgeTag) else Modifier,
+            )
           }
         }
 
@@ -1428,19 +1393,27 @@ private fun PopoverHeader(
         overflow = TextOverflow.Ellipsis,
       )
       if (badgeText != null) {
-        Surface(
-          color = style.surfaceRecessed,
-          shape = chipShape,
-        ) {
-          Text(
+        if (style.language == DesignLanguage.WATERMORPHISM) {
+          ThemedTagPill(
             text = badgeText,
-            style = MaterialTheme.typography.labelMedium.copy(
-              fontWeight = FontWeight.Bold,
-              fontFeatureSettings = "tnum",
-            ),
-            color = style.textSecondary,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            accentColor = style.accentPrimary,
           )
+        } else {
+          Surface(
+            color = style.surfaceRecessed,
+            shape = chipShape,
+            border = BorderStroke(1.dp, style.outline.copy(alpha = 0.55f)),
+          ) {
+            Text(
+              text = badgeText,
+              style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum",
+              ),
+              color = style.textPrimary,
+              modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            )
+          }
         }
       }
       IconButton(
