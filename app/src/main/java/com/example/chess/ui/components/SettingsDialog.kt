@@ -1,8 +1,10 @@
 package com.example.chess.ui.components
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,12 +13,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -27,6 +31,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -47,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -56,9 +62,11 @@ import com.example.chess.debug.TestDataHooks
 import com.example.chess.model.BlendColorScheme
 import com.example.chess.model.DesignLanguage
 import com.example.chess.model.MaterialPalette
+import com.example.chess.model.MistakeReviewThreshold
 import com.example.chess.model.RatingScale
 import com.example.chess.model.RoyalPrototype
 import com.example.chess.model.ThemeBrightness
+import com.example.chess.storage.AppErrorLogger
 import com.example.chess.ui.components.ThemedDialog
 import com.example.chess.ui.components.ThemedDialogActionPill
 import com.example.chess.ui.components.ThemedPanel
@@ -73,6 +81,7 @@ import com.example.ui.theme.styleFor
 fun SettingsDialog(
   hapticsEnabled: Boolean,
   ratingScale: RatingScale,
+  mistakeReviewThreshold: MistakeReviewThreshold = MistakeReviewThreshold.MISTAKES,
   designLanguage: DesignLanguage = DesignLanguage.MATERIAL_EXPRESSIVE,
   materialPalette: MaterialPalette = MaterialPalette.EXPRESSIVE_COBALT,
   themeBrightness: ThemeBrightness = ThemeBrightness.SYSTEM,
@@ -81,6 +90,7 @@ fun SettingsDialog(
   hasSampleData: Boolean = false,
   onToggleHaptics: (Boolean) -> Unit,
   onSelectRatingScale: (RatingScale) -> Unit,
+  onSelectMistakeReviewThreshold: (MistakeReviewThreshold) -> Unit = {},
   onSelectDesignLanguage: (DesignLanguage) -> Unit = {},
   onSelectMaterialPalette: (MaterialPalette) -> Unit = {},
   onSelectThemeBrightness: (ThemeBrightness) -> Unit = {},
@@ -91,10 +101,15 @@ fun SettingsDialog(
   onDismiss: () -> Unit,
 ) {
   val style = KnightLabTheme.style
+  val context = LocalContext.current
   val clipboardManager = LocalClipboardManager.current
   var showSchemePicker by remember { mutableStateOf(false) }
   var showPrototypePicker by remember { mutableStateOf(false) }
   var showLanguagePicker by remember { mutableStateOf(false) }
+  var showMistakeThresholdPicker by remember { mutableStateOf(false) }
+  var showFailureLogsDialog by remember { mutableStateOf(false) }
+  var failureLogsText by remember { mutableStateOf(AppErrorLogger.readLogs(context)) }
+  var copiedFailureLogs by remember { mutableStateOf(false) }
   var copiedSamplePgn by remember { mutableStateOf(false) }
   val isM3 = designLanguage == DesignLanguage.MATERIAL_EXPRESSIVE
 
@@ -408,6 +423,149 @@ fun SettingsDialog(
               )
             }
           }
+        }
+
+        ThemedDivider()
+
+        val thresholdRowDroplet = if (isWater) rememberWaterDropletState(gridCols = 28, gridRows = 14) else null
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .then(
+              if (thresholdRowDroplet != null) {
+                Modifier.waterDropletContainer(
+                  state = thresholdRowDroplet,
+                  cornerRadius = style.controlRadius,
+                  baseFill = style.surfaceRecessed,
+                  accentTint = style.accentPrimaryLight,
+                  refractStrengthDp = 4.2f,
+                  fresnelStrength = 0.62f,
+                  restInsetDp = 1.2f,
+                  deformAmplitude = 0.72f,
+                  castShadowAlpha = 0.55f,
+                )
+              } else {
+                Modifier
+                  .clip(pickerRowShape)
+                  .background(style.surfaceRecessed)
+                  .then(
+                    if (isM3) Modifier else Modifier.border(1.dp, style.outline, pickerRowShape),
+                  )
+              },
+            )
+            .clickable { showMistakeThresholdPicker = true }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("settings_mistake_threshold_button"),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Tune,
+              contentDescription = null,
+              tint = style.accentPrimary,
+              modifier = Modifier.size(20.dp),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+              Text(
+                text = "Mistake threshold",
+                style = MaterialTheme.typography.titleMedium,
+                color = style.textPrimary,
+              )
+              Text(
+                text = mistakeReviewThreshold.title,
+                style = MaterialTheme.typography.labelMedium,
+                color = style.accentPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+          Icon(
+            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = "Choose mistake review threshold",
+            tint = style.textSecondary,
+          )
+        }
+
+        ThemedDivider()
+
+        val logCount = remember(failureLogsText) { AppErrorLogger.countEntries(failureLogsText) }
+        val logRowDroplet = if (isWater) rememberWaterDropletState(gridCols = 28, gridRows = 14) else null
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .then(
+              if (logRowDroplet != null) {
+                Modifier.waterDropletContainer(
+                  state = logRowDroplet,
+                  cornerRadius = style.controlRadius,
+                  baseFill = style.surfaceRecessed,
+                  accentTint = style.accentPrimaryLight,
+                  refractStrengthDp = 4.2f,
+                  fresnelStrength = 0.62f,
+                  restInsetDp = 1.2f,
+                  deformAmplitude = 0.72f,
+                  castShadowAlpha = 0.55f,
+                )
+              } else {
+                Modifier
+                  .clip(pickerRowShape)
+                  .background(style.surfaceRecessed)
+                  .then(
+                    if (isM3) Modifier else Modifier.border(1.dp, style.outline, pickerRowShape),
+                  )
+              },
+            )
+            .clickable {
+              failureLogsText = AppErrorLogger.readLogs(context)
+              copiedFailureLogs = false
+              showFailureLogsDialog = true
+            }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("settings_failure_logs_button"),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.BugReport,
+              contentDescription = null,
+              tint = if (logCount > 0) style.evalMistake else style.accentPrimary,
+              modifier = Modifier.size(20.dp),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+              Text(
+                text = "Failure logs",
+                style = MaterialTheme.typography.titleMedium,
+                color = style.textPrimary,
+              )
+              Text(
+                text = if (logCount == 0) {
+                  "No crashes or errors recorded"
+                } else {
+                  "$logCount recorded ${if (logCount == 1) "entry" else "entries"} — tap to view"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = if (logCount > 0) style.evalMistake else style.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+          Icon(
+            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = "View failure logs",
+            tint = style.textSecondary,
+          )
         }
 
         if (TestDataHooks.isAvailable) {
@@ -757,6 +915,253 @@ fun SettingsDialog(
       selectedScheme = blendColorScheme,
       onSelectPrototype = onSelectRoyalPrototype,
       onDismiss = { showPrototypePicker = false },
+    )
+  }
+
+  if (showMistakeThresholdPicker) {
+    ThemedDialog(
+      onDismissRequest = { showMistakeThresholdPicker = false },
+      scrollBody = true,
+      title = {
+        Text(
+          text = "Mistake threshold",
+          style = MaterialTheme.typography.titleLarge,
+          color = style.textPrimary,
+        )
+      },
+      text = {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("mistake_threshold_picker_dialog"),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Text(
+            text = "Choose how strictly moves are flagged for Mistake Review drills.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = style.textSecondary,
+          )
+          MistakeReviewThreshold.entries.forEach { option ->
+            val selected = option == mistakeReviewThreshold
+            ThemedPanel(
+              elevated = selected,
+              borderColor = if (selected) style.accentPrimary else null,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clickable {
+                    onSelectMistakeReviewThreshold(option)
+                    showMistakeThresholdPicker = false
+                  }
+                  .padding(horizontal = 12.dp, vertical = 10.dp)
+                  .testTag("mistake_threshold_option_${option.name.lowercase()}"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Column(
+                  modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp),
+                  verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                  Text(
+                    text = option.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = style.textPrimary,
+                  )
+                  Text(
+                    text = option.subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = style.textSecondary,
+                  )
+                }
+                if (selected) {
+                  Box(
+                    modifier = Modifier
+                      .size(22.dp)
+                      .clip(CircleShape)
+                      .background(style.accentPrimary),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Icon(
+                      imageVector = Icons.Outlined.Check,
+                      contentDescription = "Selected",
+                      tint = style.onAccentPrimary,
+                      modifier = Modifier.size(14.dp),
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        ThemedDialogActionPill(
+          onClick = { showMistakeThresholdPicker = false },
+          prominent = true,
+          height = 40.dp,
+        ) {
+          Text("Done", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+        }
+      },
+    )
+  }
+
+  if (showFailureLogsDialog) {
+    val logEntryCount = AppErrorLogger.countEntries(failureLogsText)
+    ThemedDialog(
+      onDismissRequest = { showFailureLogsDialog = false },
+      scrollBody = false,
+      title = {
+        Text(
+          text = if (logEntryCount > 0) "Failure logs ($logEntryCount)" else "Failure logs",
+          style = MaterialTheme.typography.titleLarge,
+          color = style.textPrimary,
+        )
+      },
+      text = {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("failure_logs_dialog"),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          if (failureLogsText.isBlank()) {
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(style.controlRadius))
+                .background(style.surfaceRecessed)
+                .border(1.dp, style.hairline, RoundedCornerShape(style.controlRadius))
+                .padding(16.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = "No uncaught crashes or engine errors have been recorded yet. Any future failures are saved here automatically.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = style.textSecondary,
+              )
+            }
+          } else {
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 140.dp, max = 300.dp)
+                .clip(RoundedCornerShape(style.controlRadius))
+                .background(style.surfaceRecessed)
+                .border(1.dp, style.outline, RoundedCornerShape(style.controlRadius))
+                .verticalScroll(rememberScrollState())
+                .horizontalScroll(rememberScrollState())
+                .padding(10.dp),
+            ) {
+              SelectionContainer {
+                Text(
+                  text = failureLogsText,
+                  style = MaterialTheme.typography.labelSmall.copy(fontFamily = style.monoFontFamily),
+                  color = style.textPrimary,
+                )
+              }
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              OutlinedButton(
+                onClick = {
+                  clipboardManager.setText(AnnotatedString(failureLogsText))
+                  copiedFailureLogs = true
+                },
+                shape = themedControlShape(style, isM3),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                  contentColor = if (copiedFailureLogs) style.accentPrimary else style.textPrimary,
+                ),
+                border = androidx.compose.foundation.BorderStroke(
+                  1.dp,
+                  if (copiedFailureLogs) style.accentPrimary else style.outline,
+                ),
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("failure_logs_copy_button"),
+              ) {
+                Icon(
+                  imageVector = if (copiedFailureLogs) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                  contentDescription = null,
+                  modifier = Modifier.size(15.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                  text = if (copiedFailureLogs) "Copied" else "Copy",
+                  style = MaterialTheme.typography.labelMedium,
+                  maxLines = 1,
+                )
+              }
+              OutlinedButton(
+                onClick = {
+                  runCatching {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                      type = "text/plain"
+                      putExtra(Intent.EXTRA_SUBJECT, "KnightLab Failure Logs")
+                      putExtra(Intent.EXTRA_TEXT, failureLogsText)
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, "Share failure logs"))
+                  }
+                },
+                shape = themedControlShape(style, isM3),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = style.textPrimary),
+                border = androidx.compose.foundation.BorderStroke(1.dp, style.outline),
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("failure_logs_share_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Share,
+                  contentDescription = null,
+                  modifier = Modifier.size(15.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                  text = "Share",
+                  style = MaterialTheme.typography.labelMedium,
+                  maxLines = 1,
+                )
+              }
+              OutlinedButton(
+                onClick = {
+                  AppErrorLogger.clearLogs(context)
+                  failureLogsText = ""
+                  copiedFailureLogs = false
+                },
+                shape = themedControlShape(style, isM3),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = style.evalBlunder),
+                border = androidx.compose.foundation.BorderStroke(1.dp, style.evalBlunder.copy(alpha = 0.55f)),
+                modifier = Modifier.testTag("failure_logs_clear_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.DeleteOutline,
+                  contentDescription = "Clear logs",
+                  modifier = Modifier.size(15.dp),
+                )
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        ThemedDialogActionPill(
+          onClick = { showFailureLogsDialog = false },
+          prominent = true,
+          height = 40.dp,
+        ) {
+          Text("Done", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+        }
+      },
     )
   }
 }

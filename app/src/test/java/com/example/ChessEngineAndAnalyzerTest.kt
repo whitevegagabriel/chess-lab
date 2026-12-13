@@ -205,12 +205,60 @@ class ChessEngineAndAnalyzerTest {
       ),
     )
 
-    // 5. Multi-ply jump (both White and Black moved) -> skip animation
+    // 5. Multi-ply jump (both White and Black moved) -> skip single-move transition
     assertTrue(
       com.example.chess.ui.components.computePieceTransitions(
         mapOf(12 to wP, 52 to bQ),
         mapOf(28 to wP, 36 to bQ),
       ).isEmpty(),
+    )
+  }
+
+  @Test
+  fun jumpPieceTransitionsSupportsBackwardTakebackAndMultiPlyJump() {
+    val wP = com.example.chess.ui.components.UiPiece(
+      com.example.chess.ui.components.PieceType.PAWN,
+      com.example.chess.ui.components.PieceColor.WHITE,
+    )
+    val bP = wP.copy(color = com.example.chess.ui.components.PieceColor.BLACK)
+    val wN = wP.copy(type = com.example.chess.ui.components.PieceType.KNIGHT)
+    val bQ = wP.copy(type = com.example.chess.ui.components.PieceType.QUEEN, color = com.example.chess.ui.components.PieceColor.BLACK)
+
+    // 1. 1-ply backward capture undo delegates cleanly to single-move logic (f3=21, h4=31)
+    assertEquals(
+      mapOf(21 to 31),
+      com.example.chess.ui.components.computeJumpPieceTransitions(
+        mapOf(31 to wN),
+        mapOf(21 to wN, 31 to bQ),
+      ),
+    )
+
+    // 2. 2-ply backward takeback (1. e4 e5 undone: wP e4->e2, bP e5->e7)
+    assertEquals(
+      mapOf(12 to 28, 52 to 36),
+      com.example.chess.ui.components.computeJumpPieceTransitions(
+        mapOf(28 to wP, 36 to bP),
+        mapOf(12 to wP, 52 to bP),
+      ),
+    )
+
+    // 3. Multi-ply jump with multiple identical pawns prefers nearest non-crossing pairs
+    // White pawns jumping back from e4(28) & d4(27) to e2(12) & d2(11), while g1(6) knight is stationary
+    assertEquals(
+      mapOf(12 to 28, 11 to 27),
+      com.example.chess.ui.components.computeJumpPieceTransitions(
+        mapOf(28 to wP, 27 to wP, 6 to wN),
+        mapOf(12 to wP, 11 to wP, 6 to wN),
+      ),
+    )
+
+    // 4. Multi-ply jump back across a capture: only surviving moved pieces glide; captured bQ simply reappears
+    assertEquals(
+      mapOf(12 to 28, 6 to 21),
+      com.example.chess.ui.components.computeJumpPieceTransitions(
+        mapOf(28 to wP, 21 to wN),
+        mapOf(12 to wP, 6 to wN, 59 to bQ),
+      ),
     )
   }
 
@@ -325,5 +373,262 @@ class ChessEngineAndAnalyzerTest {
     assertTrue(threw)
     assertEquals(1 + BlunderAnalyzer.MAX_STEP_RETRIES, permanentCalls)
     assertEquals(listOf(startFen), capturedValid)
+  }
+
+  @Test
+  fun expectedPointsAccuracyAndDrDodoGameAnalysisWorkCleanly() = runTest {
+    assertEquals(0.5, BlunderAnalyzer.winProbWhite(0), 0.001)
+    assertTrue(BlunderAnalyzer.winProbWhite(300) > 0.72)
+    assertTrue(BlunderAnalyzer.computeMoveAccuracy(0.0) >= 99.9)
+    assertTrue(BlunderAnalyzer.computeMoveAccuracy(0.25) < 40.0)
+
+    val drDodoPgn = """
+      [Site "Chess.com"]
+      [Date "2026-12-09"]
+      [White "DrDodo28"]
+      [Black "TheZuggler"]
+      [Result "1-0"]
+
+      1. d4 Nc6 2. Nf3 d5 3. Bf4 Bf5 4. e3 e6 5. Bd3 Nb4 6. Bxf5 exf5 7. c3 Nc6 8. O-O
+      Qe7 9. Qb3 O-O-O 10. a4 h6 11. a5 b6 12. Qb5 Kb7 13. a6+ Kc8 14. Qxc6 Qe6 15.
+      Qxc7# 1-0
+    """.trimIndent()
+
+    val parsed = PgnParser.parse(drDodoPgn)
+    assertTrue(parsed is PgnParseResult.Success)
+    val game = (parsed as PgnParseResult.Success).game
+    assertEquals(29, game.moves.size)
+
+    val analyzed = BlunderAnalyzer(PureKotlinChessEngine()).analyzeGame(game.moves)
+    assertEquals(29, analyzed.size)
+    val whiteAcc = BlunderAnalyzer.computeSideAccuracy(analyzed, isWhite = true)
+    val blackAcc = BlunderAnalyzer.computeSideAccuracy(analyzed, isWhite = false)
+    assertNotNull(whiteAcc)
+    assertNotNull(blackAcc)
+    assertTrue("Winner White accuracy ($whiteAcc) should exceed Black ($blackAcc)", whiteAcc!! >= blackAcc!!)
+    assertTrue(analyzed.last().san == "Qxc7#")
+    assertTrue(analyzed.last().explanation.isNotBlank())
+  }
+
+  @Test
+  fun winningMoveNotMarkedSuboptimalAndNotableFilterDiffersFromMistakeReview() = runTest {
+    // Fake engine giving #1 a forced mate (score 9999) and played move 12. Qb5 +520 cp (already winning wp >= 0.85)
+    val startBoard = Board()
+    val m1 = ChessHelpers.uciToMove("e2e4", Side.WHITE)!!
+    val fenBefore = startBoard.fen
+    val san1 = ChessHelpers.computeSan(startBoard, m1)
+    assertTrue(startBoard.doMove(m1, true))
+    val fenAfter = startBoard.fen
+    val moveRec = MoveRecord(1, san1, "e2e4", fenBefore, fenAfter, isWhiteMove = true)
+
+    val stubEngine = object : com.example.chess.engine.ChessEngine {
+      override val supportsMultiPv: Boolean = true
+      override suspend fun findBestMove(fen: String, depth: Int, timeLimitMs: Long) =
+        com.example.chess.engine.EngineSearchResult("d2d4", 9999, 9999, listOf("d2d4"), isMateScore = true)
+
+      override suspend fun evaluatePosition(fen: String, depth: Int, timeLimitMs: Long) =
+        if (fen == fenBefore) {
+          com.example.chess.engine.EngineSearchResult("d2d4", 9999, 9999, listOf("d2d4"), isMateScore = true)
+        } else {
+          com.example.chess.engine.EngineSearchResult("e7e5", 520, 520, listOf("e7e5"))
+        }
+
+      override suspend fun evaluatePositionMultiPv(fen: String, depth: Int, timeLimitMs: Long, multiPv: Int) =
+        if (fen == fenBefore) {
+          com.example.chess.engine.EngineSearchResult("d2d4", 9999, 9999, listOf("d2d4"), isMateScore = true, secondBestScoreWhiteCp = 450)
+        } else {
+          com.example.chess.engine.EngineSearchResult("e7e5", 520, 520, listOf("e7e5"))
+        }
+
+      override suspend fun chooseBotMove(fen: String, preset: DifficultyPreset) = findBestMove(fen, 1, 100L)
+      override suspend fun chooseBotMove(fen: String, level: com.example.chess.model.BotDifficulty) = findBestMove(fen, 1, 100L)
+    }
+
+    val analyzed = BlunderAnalyzer(stubEngine).analyzeGame(listOf(moveRec))
+    assertEquals(1, analyzed.size)
+    assertEquals(MoveQuality.GOOD, analyzed.first().quality)
+
+    fun mkMove(ply: Int, san: String, quality: MoveQuality, isWhite: Boolean = true) =
+      com.example.chess.model.AnalyzedMove(
+        ply = ply,
+        san = san,
+        uci = "e2e4",
+        fenBefore = fenBefore,
+        fenAfter = fenAfter,
+        isWhiteMove = isWhite,
+        evalBeforeWhiteCp = 50,
+        evalAfterWhiteCp = 50,
+        cpLoss = 0,
+        quality = quality,
+      )
+
+    val oppBrilliant = mkMove(1, "Qb5!!", MoveQuality.BRILLIANT, isWhite = false)
+    val oppGreat = mkMove(2, "Nf3!", MoveQuality.GREAT, isWhite = false)
+    val myBrilliant = mkMove(3, "Rxf7!!", MoveQuality.BRILLIANT, isWhite = true)
+    val myGreat = mkMove(4, "Qh5!", MoveQuality.GREAT, isWhite = true)
+    val best = mkMove(5, "c4", MoveQuality.BEST, isWhite = true)
+    val excellent = mkMove(6, "d4", MoveQuality.EXCELLENT, isWhite = true)
+    val inaccuracy = mkMove(7, "a3", MoveQuality.INACCURACY, isWhite = true)
+    val mistake = mkMove(8, "Qe2?", MoveQuality.MISTAKE, isWhite = true)
+    val blunder = mkMove(9, "Qh4??", MoveQuality.BLUNDER, isWhite = true)
+    val mate = mkMove(10, "Qxc7#", MoveQuality.BEST, isWhite = false)
+
+    val state = com.example.chess.ui.screens.AnalysisUiState(
+      mode = GameMode.VS_BOT,
+      playerSide = com.example.chess.ui.components.PieceColor.WHITE,
+      moves = List(10) { moveRec.copy(ply = it + 1) },
+      analyzedMoves = listOf(oppBrilliant, oppGreat, myBrilliant, myGreat, best, excellent, inaccuracy, mistake, blunder, mate),
+    )
+
+    org.junit.Assert.assertFalse(state.isNotableReviewMove(oppBrilliant))
+    org.junit.Assert.assertFalse(state.isNotableReviewMove(oppGreat))
+    assertTrue(state.isNotableReviewMove(myBrilliant))
+    assertTrue(state.isNotableReviewMove(myGreat))
+    org.junit.Assert.assertFalse(state.isNotableReviewMove(best))
+    org.junit.Assert.assertFalse(state.isNotableReviewMove(excellent))
+    assertTrue(state.isNotableReviewMove(inaccuracy))
+    assertTrue(state.isNotableReviewMove(mistake))
+    assertTrue(state.isNotableReviewMove(blunder))
+    assertTrue(state.isNotableReviewMove(mate))
+
+    val savedVsBot = com.example.chess.model.SavedGame(
+      id = "g_test_brilliant",
+      createdAtMillis = 1_000L,
+      mode = GameMode.VS_BOT,
+      playerSideName = "WHITE",
+      result = "1-0",
+      resultReason = "Checkmate",
+      pgn = "",
+      moves = state.moves,
+      analysis = state.analyzedMoves,
+    )
+    assertEquals(1, savedVsBot.brilliantCount)
+
+    assertEquals("✓", MoveQuality.EXCELLENT.badgeSymbol)
+    org.junit.Assert.assertFalse(MoveQuality.BRILLIANT.isMistakeOrWorse)
+    org.junit.Assert.assertFalse(MoveQuality.GREAT.isMistakeOrWorse)
+    org.junit.Assert.assertFalse(MoveQuality.EXCELLENT.isMistakeOrWorse)
+    org.junit.Assert.assertFalse(MoveQuality.INACCURACY.isMistakeOrWorse)
+    assertTrue(MoveQuality.MISTAKE.isMistakeOrWorse)
+    assertTrue(MoveQuality.MISS.isMistakeOrWorse)
+    assertTrue(MoveQuality.BLUNDER.isMistakeOrWorse)
+  }
+
+  @Test
+  fun classifiesExcellentMovesAndDodoQb5TacticalBaitSacrifice() = runTest {
+    val pgn = """
+      [White "DrDodo28"]
+      [Black "TheZuggler"]
+      [Result "1-0"]
+
+      1. d4 Nc6 2. Nf3 d5 3. Bf4 Bf5 4. e3 e6 5. Bd3 Nb4 6. Bxf5 exf5 7. c3 Nc6 8. O-O
+      Qe7 9. Qb3 O-O-O 10. a4 h6 11. a5 b6 12. Qb5 Kb7 13. a6+ Kc8 14. Qxc6 Qe6 15.
+      Qxc7# 1-0
+    """.trimIndent()
+    val parsed = PgnParser.parse(pgn) as PgnParseResult.Success
+    val moves = parsed.game.moves
+    val nb4Move = moves[9] // 5... Nb4
+    val qb5Move = moves[22] // 12. Qb5
+
+    val smallSwingMove = moves[2] // 2. Nf3 (+25 -> -35 = 60cp small swing -> GOOD)
+
+    // Give a tiny ~15cp loss -> EXCELLENT, a small ~60cp swing -> GOOD,
+    // Nb4 moderate ~130cp positional swing (~0.12 EP loss -> INACCURACY, not MISTAKE),
+    // and 12. Qb5 strong winning eval -> BRILLIANT.
+    val stubEngine = object : com.example.chess.engine.ChessEngine {
+      override val supportsMultiPv: Boolean = true
+      override suspend fun findBestMove(fen: String, depth: Int, timeLimitMs: Long) =
+        com.example.chess.engine.EngineSearchResult("e2e4", 20, 20, listOf("e2e4"))
+
+      override suspend fun evaluatePosition(fen: String, depth: Int, timeLimitMs: Long) =
+        evaluatePositionMultiPv(fen, depth, timeLimitMs, 1)
+
+      override suspend fun evaluatePositionMultiPv(fen: String, depth: Int, timeLimitMs: Long, multiPv: Int) =
+        when (fen) {
+          moves[0].fenBefore -> com.example.chess.engine.EngineSearchResult("e2e4", 25, 25, listOf("e2e4"), secondBestScoreWhiteCp = 10)
+          moves[0].fenAfter -> com.example.chess.engine.EngineSearchResult("d7d5", 10, -10, listOf("d7d5"), secondBestScoreWhiteCp = 15)
+          smallSwingMove.fenBefore -> com.example.chess.engine.EngineSearchResult("c2c4", 25, 25, listOf("c2c4"), secondBestScoreWhiteCp = 15)
+          smallSwingMove.fenAfter -> com.example.chess.engine.EngineSearchResult("d7d5", -35, 35, listOf("d7d5"), secondBestScoreWhiteCp = -30)
+          nb4Move.fenBefore -> com.example.chess.engine.EngineSearchResult("d3f5", 30, -30, listOf("d3f5"), secondBestScoreWhiteCp = 35)
+          nb4Move.fenAfter -> com.example.chess.engine.EngineSearchResult("d3f5", 160, 160, listOf("d3f5"), secondBestScoreWhiteCp = 120)
+          qb5Move.fenBefore -> com.example.chess.engine.EngineSearchResult("b3b5", 260, 260, listOf("b3b5"), secondBestScoreWhiteCp = 180)
+          qb5Move.fenAfter -> com.example.chess.engine.EngineSearchResult("c8b7", 275, -275, listOf("c8b7"), secondBestScoreWhiteCp = 285)
+          else -> com.example.chess.engine.EngineSearchResult("a1a2", 40, 40, listOf("a1a2"), secondBestScoreWhiteCp = 35)
+        }
+
+      override suspend fun chooseBotMove(fen: String, preset: DifficultyPreset) = findBestMove(fen, 1, 100L)
+      override suspend fun chooseBotMove(fen: String, level: com.example.chess.model.BotDifficulty) = findBestMove(fen, 1, 100L)
+    }
+
+    val analyzed = BlunderAnalyzer(stubEngine).analyzeGame(moves.take(24))
+    assertEquals(MoveQuality.EXCELLENT, analyzed[0].quality)
+    assertEquals(MoveQuality.GOOD, analyzed[2].quality)
+    assertEquals(MoveQuality.INACCURACY, analyzed[9].quality)
+    assertEquals(MoveQuality.BRILLIANT, analyzed[22].quality)
+  }
+
+  @Test
+  fun appErrorLoggerAppendsNewestFirstAndClearsCleanly() {
+    val tempFile = java.io.File.createTempFile("knightlab_log_test", ".txt")
+    try {
+      com.example.chess.storage.AppErrorLogger.clearFile(tempFile)
+      assertEquals("", com.example.chess.storage.AppErrorLogger.readFromFile(tempFile))
+
+      com.example.chess.storage.AppErrorLogger.appendToFile(
+        file = tempFile,
+        level = "ERROR",
+        tag = "Engine",
+        message = "First issue",
+        throwable = IllegalStateException("Boom 1"),
+        timestampMillis = 1_700_000_000_000L,
+      )
+      com.example.chess.storage.AppErrorLogger.appendToFile(
+        file = tempFile,
+        level = "CRASH",
+        tag = "FastForward",
+        message = "Second issue",
+        throwable = RuntimeException("Boom 2"),
+        timestampMillis = 1_700_000_005_000L,
+      )
+
+      val raw = com.example.chess.storage.AppErrorLogger.readFromFile(tempFile)
+      assertEquals(2, com.example.chess.storage.AppErrorLogger.countEntries(raw))
+      val secondIdx = raw.indexOf("Second issue")
+      val firstIdx = raw.indexOf("First issue")
+      assertTrue(secondIdx in 0 until firstIdx)
+      assertTrue(raw.contains("IllegalStateException: Boom 1"))
+      assertTrue(raw.contains("RuntimeException: Boom 2"))
+      assertNotNull(com.example.chess.storage.AppErrorLogger.latestSummary(raw))
+
+      com.example.chess.storage.AppErrorLogger.clearFile(tempFile)
+      assertEquals(0, com.example.chess.storage.AppErrorLogger.countEntries(com.example.chess.storage.AppErrorLogger.readFromFile(tempFile)))
+    } finally {
+      tempFile.delete()
+    }
+  }
+
+  @Test
+  fun moveQualityColorSpectrumIsCoolToWarmAcrossAllThemes() {
+    val styles = com.example.chess.model.DesignLanguage.entries.map { lang ->
+      com.example.ui.theme.styleFor(language = lang, isDark = lang != com.example.chess.model.DesignLanguage.TACTILE_HARDWARE)
+    }
+    styles.forEach { style ->
+      val brilliant = com.example.chess.ui.screens.qualityBadgeColor(MoveQuality.BRILLIANT, style)
+      val great = com.example.chess.ui.screens.qualityBadgeColor(MoveQuality.GREAT, style)
+      val best = com.example.chess.ui.screens.qualityBadgeColor(MoveQuality.BEST, style)
+      val inaccuracy = com.example.chess.ui.screens.qualityBadgeColor(MoveQuality.INACCURACY, style)
+      val mistake = com.example.chess.ui.screens.qualityBadgeColor(MoveQuality.MISTAKE, style)
+      val blunder = com.example.chess.ui.screens.qualityBadgeColor(MoveQuality.BLUNDER, style)
+
+      // Cool moves (Brilliant/Great/Best) must be blue/green-dominant (B or G >= R)
+      assertTrue("${style.language} Brilliant should be cool", brilliant.blue >= brilliant.red || brilliant.green >= brilliant.red)
+      assertTrue("${style.language} Great should be blue-cool", great.blue > great.red)
+      assertTrue("${style.language} Best should be green-cool", best.green > best.red)
+
+      // Warm errors (Inaccuracy/Mistake/Blunder) must be red/amber-dominant (R > B)
+      assertTrue("${style.language} Inaccuracy should be warm amber (not blue)", inaccuracy.red > inaccuracy.blue)
+      assertTrue("${style.language} Mistake should be warm orange", mistake.red > mistake.blue && mistake.green > mistake.blue)
+      assertTrue("${style.language} Blunder should be red", blunder.red > blunder.green && blunder.red > blunder.blue)
+    }
   }
 }

@@ -286,22 +286,22 @@ fun KnightLabBackdrop(
   }
 
   val isWizard = style.language == DesignLanguage.WIZARD_CHESS
-  val wizardChamberPhase = key(isWizard) {
+  val wizardChamberAnim = remember { Animatable(0f) }
+  LaunchedEffect(isWizard) {
     if (isWizard) {
-      val transition = rememberInfiniteTransition(label = "wizard_backdrop")
-      transition.animateFloat(
-        initialValue = 0f,
+      wizardChamberAnim.snapTo(0f)
+      wizardChamberAnim.animateTo(
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
           animation = tween(durationMillis = 12000, easing = LinearEasing),
           repeatMode = RepeatMode.Restart,
         ),
-        label = "wizard_embers",
-      ).value
+      )
     } else {
-      0f
+      wizardChamberAnim.snapTo(0f)
     }
   }
+  val wizardChamberPhase = wizardChamberAnim.value
 
   CompositionLocalProvider(LocalBackdropBlurContext provides blurContext) {
     Box(

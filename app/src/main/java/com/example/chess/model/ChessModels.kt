@@ -144,11 +144,75 @@ enum class GameMode {
 
 @Serializable
 enum class MoveQuality(val symbol: String, val label: String) {
+  BRILLIANT("!!", "Brilliant"),
+  GREAT("!", "Great"),
   BEST("", "Best"),
+  EXCELLENT("", "Excellent"),
   GOOD("", "Good"),
   INACCURACY("?!", "Inaccuracy"),
   MISTAKE("?", "Mistake"),
-  BLUNDER("??", "Blunder"),
+  MISS("×", "Miss"),
+  BLUNDER("??", "Blunder");
+
+  val badgeSymbol: String
+    get() = when (this) {
+      BRILLIANT -> "!!"
+      GREAT -> "!"
+      BEST -> "★"
+      EXCELLENT -> "✓"
+      GOOD -> ""
+      INACCURACY -> "?!"
+      MISTAKE -> "?"
+      MISS -> "×"
+      BLUNDER -> "??"
+    }
+
+  val isMistakeOrWorse: Boolean
+    get() = this == BLUNDER || this == MISTAKE || this == MISS
+
+  val isReviewHighlight: Boolean
+    get() = this == BRILLIANT || this == GREAT || this == INACCURACY || isMistakeOrWorse
+}
+
+@Serializable
+enum class MistakeReviewThreshold(
+  val title: String,
+  val shortLabel: String,
+  val subtitle: String,
+) {
+  BLUNDERS_ONLY(
+    title = "Blunders only",
+    shortLabel = "?? only",
+    subtitle = "Review ?? Blunders only",
+  ),
+  MISTAKES(
+    title = "Mistakes & worse",
+    shortLabel = "? / × / ??",
+    subtitle = "Review ? Mistakes, × Misses & ?? Blunders",
+  ),
+  INACCURACIES(
+    title = "Inaccuracies & worse",
+    shortLabel = "?!+",
+    subtitle = "Also review ?! Inaccuracies & positional slips",
+  ),
+  BELOW_EXCELLENT(
+    title = "Below Excellent",
+    shortLabel = "< ✓",
+    subtitle = "Review Good moves & worse (anything below ✓)",
+  ),
+  BELOW_BEST(
+    title = "Best moves only",
+    shortLabel = "Not ★",
+    subtitle = "Anything below ★ Best (! / !! / ★ pass) is reviewed",
+  );
+
+  fun matches(quality: MoveQuality): Boolean = when (this) {
+    BLUNDERS_ONLY -> quality == MoveQuality.BLUNDER
+    MISTAKES -> quality == MoveQuality.MISTAKE || quality == MoveQuality.MISS || quality == MoveQuality.BLUNDER
+    INACCURACIES -> quality == MoveQuality.INACCURACY || quality == MoveQuality.MISTAKE || quality == MoveQuality.MISS || quality == MoveQuality.BLUNDER
+    BELOW_EXCELLENT -> quality == MoveQuality.GOOD || quality == MoveQuality.INACCURACY || quality == MoveQuality.MISTAKE || quality == MoveQuality.MISS || quality == MoveQuality.BLUNDER
+    BELOW_BEST -> quality != MoveQuality.BRILLIANT && quality != MoveQuality.GREAT && quality != MoveQuality.BEST
+  }
 }
 
 @Serializable
@@ -191,6 +255,10 @@ data class AnalyzedMove(
   val refutationPvSan: List<String> = emptyList(),
   val category: BlunderCategory? = null,
   val explanation: String = "",
+  val winProbBeforeWhite: Double = 0.5,
+  val winProbAfterWhite: Double = 0.5,
+  val moveAccuracy: Double? = null,
+  val targetHintSquares: List<Int> = emptyList(),
 )
 
 @Serializable
@@ -214,6 +282,7 @@ data class SavedGame(
   val pgn: String,
   val moves: List<MoveRecord>,
   val analysis: List<AnalyzedMove>? = null,
+  val analysisVersion: Int = 0,
   val whiteName: String? = null,
   val blackName: String? = null,
   val mistakeReviewEnabled: Boolean? = null,
@@ -244,7 +313,21 @@ data class SavedGame(
     get() = analysis?.count { isHighlightedMove(it) && it.quality == MoveQuality.BLUNDER } ?: 0
 
   val mistakeCount: Int
-    get() = analysis?.count { isHighlightedMove(it) && it.quality == MoveQuality.MISTAKE } ?: 0
+    get() = analysis?.count {
+      isHighlightedMove(it) && (it.quality == MoveQuality.MISTAKE || it.quality == MoveQuality.MISS)
+    } ?: 0
+
+  val brilliantCount: Int
+    get() = analysis?.count { isHighlightedMove(it) && it.quality == MoveQuality.BRILLIANT } ?: 0
+
+  val greatCount: Int
+    get() = analysis?.count { isHighlightedMove(it) && it.quality == MoveQuality.GREAT } ?: 0
+
+  val excellentCount: Int
+    get() = analysis?.count { isHighlightedMove(it) && it.quality == MoveQuality.EXCELLENT } ?: 0
+
+  fun reviewMistakeCount(threshold: MistakeReviewThreshold = MistakeReviewThreshold.MISTAKES): Int =
+    analysis?.count { isHighlightedMove(it) && threshold.matches(it.quality) } ?: 0
 }
 
 @Serializable
@@ -425,4 +508,3 @@ enum class RoyalPrototype(
     glassSummary = "Real backdrop blur behind smoked sapphire panes with directional anodized rims",
   ),
 }
-

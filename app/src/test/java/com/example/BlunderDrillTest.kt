@@ -9,10 +9,12 @@ import com.example.chess.engine.DrillQueueAction
 import com.example.chess.engine.PgnParseResult
 import com.example.chess.engine.PgnParser
 import com.example.chess.engine.PureKotlinChessEngine
+import com.example.chess.model.AnalyzedMove
 import com.example.chess.model.BlunderCategory
 import com.example.chess.model.BotDifficultyCatalog
 import com.example.chess.model.DrillCardProgress
 import com.example.chess.model.GameMode
+import com.example.chess.model.MistakeReviewThreshold
 import com.example.chess.model.MoveQuality
 import com.example.chess.model.MoveRecord
 import com.example.chess.model.RatingScale
@@ -287,6 +289,12 @@ class BlunderDrillTest {
     val sampleGames = TestDataHooks.buildSampleGames(nowMillis = 2_000_000L)
     assertEquals(3, sampleGames.size)
     assertTrue(sampleGames.all { it.id.startsWith(TestDataHooks.SAMPLE_GAME_ID_PREFIX) })
+    assertTrue(sampleGames.all { it.moves.size >= 20 })
+    val allQualities = sampleGames.flatMap { it.analysis.orEmpty() }.map { it.quality }.toSet()
+    assertTrue(MoveQuality.BRILLIANT in allQualities)
+    assertTrue(MoveQuality.GREAT in allQualities)
+    assertTrue(MoveQuality.INACCURACY in allQualities)
+    assertTrue(MoveQuality.BLUNDER in allQualities)
 
     val cards = BlunderDrillManager.extractCards(sampleGames, RatingScale.CHESS_COM)
     assertEquals(3, cards.size)
@@ -550,5 +558,135 @@ class BlunderDrillTest {
     assertEquals(33, game.moves.size)
     assertEquals("1-0", game.result)
     assertEquals("Checkmate", game.resultReason)
+  }
+
+  @Test
+  fun mistakeReviewThresholdControlsExtractedQualitiesIncludingBestMovesOnly() {
+    val startFen = Board().fen
+    val qualityList = listOf(
+      MoveQuality.BRILLIANT,
+      MoveQuality.GREAT,
+      MoveQuality.BEST,
+      MoveQuality.EXCELLENT,
+      MoveQuality.GOOD,
+      MoveQuality.INACCURACY,
+      MoveQuality.MISTAKE,
+      MoveQuality.MISS,
+      MoveQuality.BLUNDER,
+    )
+    val analyzed = qualityList.mapIndexed { idx, q ->
+      AnalyzedMove(
+        ply = idx * 2 + 1,
+        san = "e4",
+        uci = "e2e4",
+        fenBefore = startFen,
+        fenAfter = startFen,
+        isWhiteMove = true,
+        evalBeforeWhiteCp = 30,
+        evalAfterWhiteCp = 0,
+        cpLoss = 30,
+        quality = q,
+        bestMoveUci = "d2d4",
+        bestMoveSan = "d4",
+      )
+    }
+    val game = SavedGame(
+      id = "threshold_game",
+      createdAtMillis = 1_000_000L,
+      mode = GameMode.VS_BOT,
+      playerSideName = "WHITE",
+      result = "*",
+      resultReason = "Test",
+      pgn = "1. e4 *",
+      moves = emptyList(),
+      analysis = analyzed,
+    )
+
+    assertEquals(
+      listOf(MoveQuality.BLUNDER),
+      BlunderDrillManager.extractCards(listOf(game), RatingScale.CHESS_COM, MistakeReviewThreshold.BLUNDERS_ONLY)
+        .map { it.quality },
+    )
+    assertEquals(
+      listOf(MoveQuality.MISTAKE, MoveQuality.MISS, MoveQuality.BLUNDER),
+      BlunderDrillManager.extractCards(listOf(game), RatingScale.CHESS_COM, MistakeReviewThreshold.MISTAKES)
+        .map { it.quality },
+    )
+    assertEquals(
+      listOf(MoveQuality.INACCURACY, MoveQuality.MISTAKE, MoveQuality.MISS, MoveQuality.BLUNDER),
+      BlunderDrillManager.extractCards(listOf(game), RatingScale.CHESS_COM, MistakeReviewThreshold.INACCURACIES)
+        .map { it.quality },
+    )
+    assertEquals(
+      listOf(
+        MoveQuality.GOOD,
+        MoveQuality.INACCURACY,
+        MoveQuality.MISTAKE,
+        MoveQuality.MISS,
+        MoveQuality.BLUNDER,
+      ),
+      BlunderDrillManager.extractCards(listOf(game), RatingScale.CHESS_COM, MistakeReviewThreshold.BELOW_EXCELLENT)
+        .map { it.quality },
+    )
+    assertEquals(
+      listOf(
+        MoveQuality.EXCELLENT,
+        MoveQuality.GOOD,
+        MoveQuality.INACCURACY,
+        MoveQuality.MISTAKE,
+        MoveQuality.MISS,
+        MoveQuality.BLUNDER,
+      ),
+      BlunderDrillManager.extractCards(listOf(game), RatingScale.CHESS_COM, MistakeReviewThreshold.BELOW_BEST)
+        .map { it.quality },
+    )
+    assertEquals(6, game.reviewMistakeCount(MistakeReviewThreshold.BELOW_BEST))
+    assertEquals(3, game.reviewMistakeCount(MistakeReviewThreshold.MISTAKES))
+  }
+
+  @Test
+  fun strictGradingOnExcellentCardPassesBestAndRejectsWeakMove() = runTest {
+    val engine = PureKotlinChessEngine()
+    val fenBefore = Board().fen
+    val bestEval = engine.evaluatePosition(fenBefore, depth = engine.recommendedBranchDepth, timeLimitMs = 250L)
+    val bestUci = bestEval.bestMoveUci!!
+    val board = Board().apply { loadFromFen(fenBefore) }
+    val bestMove = ChessHelpers.uciToMove(bestUci, board.sideToMove)!!
+    val bestSan = ChessHelpers.computeSan(board, bestMove)
+
+    val excellentCard = com.example.chess.model.BlunderDrillCard(
+      cardId = "strict_exc",
+      gameId = "g_strict",
+      ply = 1,
+      createdAtMillis = 100L,
+      fenBefore = fenBefore,
+      isWhiteToMove = true,
+      playerMovedSan = "a3",
+      playerMovedUci = "a2a3",
+      quality = MoveQuality.EXCELLENT,
+      cpLoss = 15,
+      evalBeforeWhiteCp = bestEval.scoreWhiteCp,
+      evalAfterWhiteCp = bestEval.scoreWhiteCp - 15,
+      bestMoveUci = bestUci,
+      bestMoveSan = bestSan,
+      bestPvUci = listOf(bestUci),
+      bestPvSan = listOf(bestSan),
+      refutationPvUci = emptyList(),
+      refutationPvSan = emptyList(),
+      category = null,
+      explanation = "Slight slip.",
+      opponentLastMoveFrom = null,
+      opponentLastMoveTo = null,
+      opponentLastMoveSan = null,
+      gameContextLabel = "Test",
+    )
+
+    val passGrade = BlunderDrillManager.gradeAttempt(engine, excellentCard, bestMove, usedHint = false)
+    assertEquals(DrillOutcome.CLEAN_PASS, passGrade.outcome)
+
+    // Weak move (g4) loses significant eval -> fails strict Excellent grading
+    val g4Move = ChessHelpers.uciToMove("g2g4", board.sideToMove)!!
+    val failGrade = BlunderDrillManager.gradeAttempt(engine, excellentCard, g4Move, usedHint = false)
+    assertEquals(DrillOutcome.FAILED, failGrade.outcome)
   }
 }

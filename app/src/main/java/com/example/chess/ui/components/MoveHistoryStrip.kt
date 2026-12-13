@@ -47,7 +47,17 @@ fun MoveHistoryStrip(
   LaunchedEffect(selectedPly, moves.size) {
     if (moves.isNotEmpty()) {
       val idx = if (selectedPly <= 0) 0 else (selectedPly - 1).coerceIn(0, moves.lastIndex)
-      listState.animateScrollToItem(idx)
+      val firstVisible = listState.firstVisibleItemIndex
+      try {
+        if (kotlin.math.abs(idx - firstVisible) > 12) {
+          listState.scrollToItem(idx)
+        } else {
+          listState.animateScrollToItem(idx)
+        }
+      } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
+      }
     }
   }
 
@@ -87,8 +97,11 @@ fun MoveHistoryStrip(
             val isSelected = move.ply == selectedPly
             val quality = qualitiesByPly[move.ply]
             val badgeColor = when (quality) {
+              MoveQuality.BRILLIANT -> style.evalBrilliant
+              MoveQuality.GREAT -> style.evalGreat
               MoveQuality.BLUNDER -> style.evalBlunder
               MoveQuality.MISTAKE -> style.evalMistake
+              MoveQuality.MISS -> style.evalMiss
               MoveQuality.INACCURACY -> style.evalInaccuracy
               else -> null
             }

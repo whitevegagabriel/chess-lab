@@ -5,9 +5,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -34,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +66,7 @@ import com.example.chess.model.DesignLanguage
 import com.example.chess.model.RoyalPrototype
 import com.example.ui.theme.KnightLabTheme
 import com.example.ui.theme.WizardPieceTokens
+import com.example.ui.theme.contrastInkOn
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -73,6 +77,18 @@ import kotlin.math.sin
 data class BoardArrow(
   val fromSquare: Int,
   val toSquare: Int,
+  val color: Color,
+)
+
+enum class BoardTransitionMode {
+  NONE,
+  FORWARD_MOVE,
+  JUMP_GLIDE,
+}
+
+data class SquareQualityBadge(
+  val square: Int,
+  val symbol: String,
   val color: Color,
 )
 
@@ -92,7 +108,12 @@ fun ChessBoardView(
   arrows: List<BoardArrow> = emptyList(),
   interactive: Boolean = true,
   isCheckmate: Boolean = false,
+  qualityBadge: SquareQualityBadge? = null,
+  pulseHighlightSquares: Set<Int> = emptySet(),
+  transitionMode: BoardTransitionMode = BoardTransitionMode.FORWARD_MOVE,
+  moveAnimDurationOverrideMs: Int? = null,
   onAnimatingChanged: ((Boolean) -> Unit)? = null,
+  onPieceTransitionChanged: ((Boolean) -> Unit)? = null,
   onSquareTap: (Int) -> Unit = {},
   onDragMove: (from: Int, to: Int) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier,
@@ -118,17 +139,23 @@ fun ChessBoardView(
   val transitionBundle = remember(pieces, flipped) {
     val oldPieces = tracker.prevPieces
     val oldFlipped = tracker.prevFlipped
-    val rawTransitions = if (oldPieces != null && oldFlipped == flipped && oldPieces != pieces) {
-      computePieceTransitions(oldPieces, pieces)
+    val hasBoardChanged = oldPieces != null && oldFlipped == flipped && oldPieces != pieces
+    val isJumpGlide = hasBoardChanged && transitionMode == BoardTransitionMode.JUMP_GLIDE
+    val rawTransitions = if (hasBoardChanged) {
+      when (transitionMode) {
+        BoardTransitionMode.NONE -> emptyMap()
+        BoardTransitionMode.FORWARD_MOVE -> computePieceTransitions(oldPieces, pieces)
+        BoardTransitionMode.JUMP_GLIDE -> computeJumpPieceTransitions(oldPieces, pieces)
+      }
     } else {
       emptyMap()
     }
-    val captured = if (oldPieces != null && rawTransitions.isNotEmpty()) {
+    val captured = if (oldPieces != null && !isJumpGlide && rawTransitions.isNotEmpty()) {
       computeCapturedPieces(oldPieces, pieces, rawTransitions)
     } else {
       emptyList()
     }
-    val promotions = if (oldPieces != null && rawTransitions.isNotEmpty()) {
+    val promotions = if (oldPieces != null && !isJumpGlide && rawTransitions.isNotEmpty()) {
       rawTransitions.mapNotNull { (destSq, srcSq) ->
         val oldPiece = oldPieces[srcSq]
         val newPiece = pieces[destSq]
@@ -145,12 +172,12 @@ fun ChessBoardView(
     } else {
       emptyList()
     }
-    val isBoardReset = oldPieces != null && oldFlipped == flipped && oldPieces != pieces && rawTransitions.isEmpty()
+    val isBoardReset = hasBoardChanged && rawTransitions.isEmpty()
     if (rawTransitions.isNotEmpty()) {
       tracker.boardStepSeq++
     }
     val dragged = tracker.lastDraggedMove
-    val filteredTransitions = if (dragged != null && rawTransitions[dragged.second] == dragged.first) {
+    val filteredTransitions = if (!isJumpGlide && dragged != null && rawTransitions[dragged.second] == dragged.first) {
       emptyMap()
     } else {
       rawTransitions
@@ -165,6 +192,7 @@ fun ChessBoardView(
       captures = captured,
       promotions = promotions,
       isBoardReset = isBoardReset,
+      isJumpGlide = isJumpGlide,
       stepSeq = tracker.boardStepSeq,
     )
   }
@@ -192,10 +220,13 @@ fun ChessBoardView(
   LaunchedEffect(transitionBundle.changeId, isWizard) {
     if (!isWizard) return@LaunchedEffect
 
-    if (transitionBundle.isBoardReset) {
+    if (transitionBundle.isBoardReset || transitionBundle.isJumpGlide) {
       battleScars.clear()
       activeShatters.clear()
       activePromotions.clear()
+      return@LaunchedEffect
+    }
+    if (moveAnimDurationOverrideMs != null) {
       return@LaunchedEffect
     }
 
@@ -292,9 +323,10 @@ fun ChessBoardView(
   val animProgress = remember(pieces, flipped) {
     Animatable(if (hasMoveAnimation) 0f else 1f)
   }
-  LaunchedEffect(pieces, flipped, isWizard, isWater) {
+  LaunchedEffect(pieces, flipped, isWizard, isWater, moveAnimDurationOverrideMs) {
     if (hasMoveAnimation) {
-      val duration = when {
+      val duration = moveAnimDurationOverrideMs ?: when {
+        transitionBundle.isJumpGlide -> if (isWizard) 190 else 165
         isWizard && hasCapture -> 840
         isWizard -> 380
         isWater -> 235
@@ -303,25 +335,32 @@ fun ChessBoardView(
       animProgress.animateTo(
         targetValue = 1f,
         animationSpec = tween(
-          durationMillis = duration,
+          durationMillis = duration.coerceAtLeast(45),
           easing = FastOutSlowInEasing,
         ),
       )
     }
   }
 
-  val isBoardAnimatingNow = animProgress.isRunning ||
+  val isPieceAnimatingNow = animProgress.isRunning ||
+    (hasMoveAnimation && animProgress.value < 1f) ||
     activeShatters.isNotEmpty() ||
-    activePromotions.isNotEmpty() ||
+    activePromotions.isNotEmpty()
+  val isBoardAnimatingNow = isPieceAnimatingNow ||
     pendingWaterEffects > 0 ||
     (waterSim?.hasActiveDroplets == true)
   val currentOnAnimatingChanged by rememberUpdatedState(onAnimatingChanged)
+  val currentOnPieceTransitionChanged by rememberUpdatedState(onPieceTransitionChanged)
   LaunchedEffect(isBoardAnimatingNow) {
     currentOnAnimatingChanged?.invoke(isBoardAnimatingNow)
+  }
+  LaunchedEffect(isPieceAnimatingNow) {
+    currentOnPieceTransitionChanged?.invoke(isPieceAnimatingNow)
   }
   DisposableEffect(Unit) {
     onDispose {
       currentOnAnimatingChanged?.invoke(false)
+      currentOnPieceTransitionChanged?.invoke(false)
     }
   }
 
@@ -347,9 +386,26 @@ fun ChessBoardView(
     }
   }
 
+  val activeWakeJobs = remember { mutableListOf<kotlinx.coroutines.Job>() }
+  DisposableEffect(Unit) {
+    onDispose {
+      activeWakeJobs.forEach { it.cancel() }
+      activeWakeJobs.clear()
+      currentOnAnimatingChanged?.invoke(false)
+      currentOnPieceTransitionChanged?.invoke(false)
+    }
+  }
+
   LaunchedEffect(transitionBundle.changeId, waterSim) {
+    activeWakeJobs.forEach { it.cancel() }
+    activeWakeJobs.clear()
     val sim = waterSim ?: return@LaunchedEffect
     if (transitionBundle.isBoardReset) {
+      pendingWaterEffects = 0
+      sim.resetAll()
+      return@LaunchedEffect
+    }
+    if (transitionBundle.isJumpGlide && transitionBundle.rawTransitions.size > 2) {
       pendingWaterEffects = 0
       sim.resetAll()
       return@LaunchedEffect
@@ -357,6 +413,7 @@ fun ChessBoardView(
 
     val isDragMove = transitionBundle.transitions.isEmpty() && transitionBundle.rawTransitions.isNotEmpty()
     val moveFlipped = flipped
+    val currentAnim = animProgress
 
     if (transitionBundle.rawTransitions.isNotEmpty()) {
       transitionBundle.rawTransitions.forEach { (destSq, fromSq) ->
@@ -374,12 +431,12 @@ fun ChessBoardView(
             lateralVxSq = dxSq * 2.0f,
           )
         } else {
-          coroutineScope.launch {
+          val job = coroutineScope.launch {
             var prevProgress = 0f
             var prevNs = 0L
-            while (animProgress.value < 1f) {
+            while (coroutineContext.isActive && currentAnim.value < 1f) {
               val keepSampling = withFrameNanos { nowNs ->
-                val curT = animProgress.value
+                val curT = currentAnim.value
                 val dt = if (prevNs == 0L) 0.016f else ((nowNs - prevNs) / 1_000_000_000f).coerceIn(0.004f, 0.032f)
                 prevNs = nowNs
                 if (curT > prevProgress + 0.004f) {
@@ -406,17 +463,20 @@ fun ChessBoardView(
               }
               if (!keepSampling) break
             }
-            sim.injectPieceRipple(
-              sq = destSq,
-              verticalImpact = 0.62f,
-              lateralVxSq = dxSq * 2.4f,
-            )
+            if (coroutineContext.isActive) {
+              sim.injectPieceRipple(
+                sq = destSq,
+                verticalImpact = 0.62f,
+                lateralVxSq = dxSq * 2.4f,
+              )
+            }
           }
+          activeWakeJobs.add(job)
         }
       }
     }
 
-    if (transitionBundle.captures.isNotEmpty()) {
+    if (transitionBundle.captures.isNotEmpty() && moveAnimDurationOverrideMs == null) {
       transitionBundle.captures.forEach { capture ->
         val attackerDestSq = if (capture.square in transitionBundle.rawTransitions) {
           capture.square
@@ -450,7 +510,7 @@ fun ChessBoardView(
       }
     }
 
-    if (transitionBundle.promotions.isNotEmpty()) {
+    if (transitionBundle.promotions.isNotEmpty() && moveAnimDurationOverrideMs == null) {
       transitionBundle.promotions.forEach { (promoSq, promoPiece) ->
         pendingWaterEffects++
         coroutineScope.launch {
@@ -487,22 +547,56 @@ fun ChessBoardView(
     }
   }
 
-  val wizardIdlePhase = key(isWizard) {
+  val wizardIdleAnim = remember { Animatable(0f) }
+  LaunchedEffect(isWizard) {
     if (isWizard) {
-      val transition = rememberInfiniteTransition(label = "wizard_chamber_idle")
-      transition.animateFloat(
-        initialValue = 0f,
+      wizardIdleAnim.snapTo(0f)
+      wizardIdleAnim.animateTo(
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
           animation = tween(durationMillis = 3800, easing = LinearEasing),
           repeatMode = RepeatMode.Restart,
         ),
-        label = "wizard_breath",
-      ).value
+      )
     } else {
-      0f
+      wizardIdleAnim.snapTo(0f)
     }
   }
+  val wizardIdlePhase = wizardIdleAnim.value
+
+  val badgeScale = remember { Animatable(0f) }
+  LaunchedEffect(qualityBadge?.square, qualityBadge?.symbol) {
+    if (qualityBadge != null) {
+      badgeScale.snapTo(0.32f)
+      badgeScale.animateTo(
+        targetValue = 1f,
+        animationSpec = spring(
+          dampingRatio = Spring.DampingRatioMediumBouncy,
+          stiffness = Spring.StiffnessMedium,
+        ),
+      )
+    } else {
+      badgeScale.snapTo(0f)
+    }
+  }
+
+  val highlightPulseAnim = remember { Animatable(0f) }
+  val hasPulseHighlights = pulseHighlightSquares.isNotEmpty()
+  LaunchedEffect(hasPulseHighlights) {
+    if (hasPulseHighlights) {
+      highlightPulseAnim.snapTo(0f)
+      highlightPulseAnim.animateTo(
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+          animation = tween(durationMillis = 1250, easing = FastOutSlowInEasing),
+          repeatMode = RepeatMode.Reverse,
+        ),
+      )
+    } else {
+      highlightPulseAnim.snapTo(0f)
+    }
+  }
+  val highlightPulse = highlightPulseAnim.value
 
   val currentInteractive by rememberUpdatedState(interactive)
   val currentFlipped by rememberUpdatedState(flipped)
@@ -794,8 +888,9 @@ fun ChessBoardView(
           if (squareSize <= 0f) return@Canvas
 
           fun squareTopLeft(sq: Int): Offset {
-            val file = sq % 8
-            val rank = sq / 8
+            val safeSq = sq.coerceIn(0, 63)
+            val file = safeSq % 8
+            val rank = safeSq / 8
             val col = if (flipped) 7 - file else file
             val row = if (flipped) rank else 7 - rank
             return Offset(col * squareSize, row * squareSize)
@@ -960,8 +1055,9 @@ fun ChessBoardView(
           if (squareSize <= 0f) return@Canvas
 
           fun squareTopLeft(sq: Int): Offset {
-            val file = sq % 8
-            val rank = sq / 8
+            val safeSq = sq.coerceIn(0, 63)
+            val file = safeSq % 8
+            val rank = safeSq / 8
             val col = if (flipped) 7 - file else file
             val row = if (flipped) rank else 7 - rank
             return Offset(col * squareSize, row * squareSize)
@@ -1052,13 +1148,34 @@ fun ChessBoardView(
             }
           }
 
-          // 4. Analysis / refutation arrows
+          // 4. Analysis / refutation arrows & tactical target pulses
+          pulseHighlightSquares.forEach { targetSq ->
+            drawPulseTargetRing(
+              topLeft = squareTopLeft(targetSq),
+              squareSize = squareSize,
+              color = style.accentPrimaryLight,
+              pulse = highlightPulse,
+            )
+          }
           arrows.forEach { arrow ->
             drawBoardArrow(
               from = squareCenter(arrow.fromSquare),
               to = squareCenter(arrow.toSquare),
               squareSize = squareSize,
               color = arrow.color,
+            )
+          }
+
+          if (qualityBadge != null && badgeScale.value > 0.05f) {
+            drawSquareQualityBadge(
+              topLeft = squareTopLeft(qualityBadge.square),
+              boardSidePx = squareSize * 8f,
+              squareSize = squareSize,
+              badge = qualityBadge,
+              scale = badgeScale.value,
+              textMeasurer = textMeasurer,
+              fontFamily = style.monoFontFamily,
+              waterStyle = true,
             )
           }
 
@@ -1098,8 +1215,9 @@ fun ChessBoardView(
           if (squareSize <= 0f) return@Canvas
 
           fun squareTopLeft(sq: Int): Offset {
-            val file = sq % 8
-            val rank = sq / 8
+            val safeSq = sq.coerceIn(0, 63)
+            val file = safeSq % 8
+            val rank = safeSq / 8
             val col = if (flipped) 7 - file else file
             val row = if (flipped) rank else 7 - rank
             return Offset(col * squareSize, row * squareSize)
@@ -1662,7 +1780,40 @@ fun ChessBoardView(
                 y = fromTl.y + (toTl.y - fromTl.y) * moveT,
               )
 
-              if (isWizard) {
+              if (isWizard && transitionBundle.isJumpGlide) {
+                val liftArc = sin(PI * moveT).toFloat()
+                val liftPx = squareSize * 0.12f * liftArc
+                val scale = 1f + 0.08f * liftArc
+                val scaledSize = squareSize * scale
+                val delta = (scaledSize - squareSize) / 2f
+
+                val lerpedCenter = Offset(
+                  x = lerpedTl.x + squareSize / 2f,
+                  y = lerpedTl.y + squareSize / 2f,
+                )
+                val shadowWidth = squareSize * (0.64f + 0.12f * liftArc)
+                val shadowHeight = squareSize * (0.11f + 0.02f * liftArc)
+                drawOval(
+                  color = WizardPieceTokens.deepShadow.copy(alpha = 0.42f * (1f - 0.30f * liftArc)),
+                  topLeft = Offset(
+                    x = lerpedCenter.x - shadowWidth / 2f,
+                    y = lerpedTl.y + squareSize * 0.82f,
+                  ),
+                  size = Size(shadowWidth, shadowHeight),
+                )
+
+                drawChessPiece(
+                  type = piece.type,
+                  color = piece.color,
+                  topLeft = Offset(lerpedTl.x - delta, lerpedTl.y - delta - liftPx),
+                  squareSize = scaledSize,
+                  alpha = 1f,
+                  wizardMode = true,
+                  strikeGlow = liftArc * 0.16f,
+                  drawGroundShadow = false,
+                  weaponSwing = -1f,
+                )
+              } else if (isWizard) {
                 val liftArc = sin(PI * moveT).toFloat()
                 val maxLift = when {
                   piece.type == PieceType.KNIGHT && isCaptureStrike -> squareSize * 0.62f
@@ -1770,13 +1921,34 @@ fun ChessBoardView(
             )
           }
 
-          // 5. Draw analysis / refutation arrows
+          // 5. Draw analysis / refutation arrows, pulsing tactical targets & move badge
+          pulseHighlightSquares.forEach { targetSq ->
+            drawPulseTargetRing(
+              topLeft = squareTopLeft(targetSq),
+              squareSize = squareSize,
+              color = style.accentPrimary,
+              pulse = highlightPulse,
+            )
+          }
           arrows.forEach { arrow ->
             drawBoardArrow(
               from = squareCenter(arrow.fromSquare),
               to = squareCenter(arrow.toSquare),
               squareSize = squareSize,
               color = arrow.color,
+            )
+          }
+
+          if (qualityBadge != null && badgeScale.value > 0.05f) {
+            drawSquareQualityBadge(
+              topLeft = squareTopLeft(qualityBadge.square),
+              boardSidePx = squareSize * 8f,
+              squareSize = squareSize,
+              badge = qualityBadge,
+              scale = badgeScale.value,
+              textMeasurer = textMeasurer,
+              fontFamily = style.monoFontFamily,
+              waterStyle = false,
             )
           }
 
@@ -1841,6 +2013,7 @@ internal data class BoardTransitionBundle(
   val captures: List<CapturedPieceEvent>,
   val promotions: List<Pair<Int, UiPiece>>,
   val isBoardReset: Boolean,
+  val isJumpGlide: Boolean,
   val stepSeq: Long,
 )
 
@@ -1919,6 +2092,47 @@ internal fun computePieceTransitions(
   val movedColors = result.keys.mapNotNull { newPieces[it]?.color }.distinct()
   if (movedColors.size > 1) return emptyMap()
 
+  return result
+}
+
+internal fun computeJumpPieceTransitions(
+  oldPieces: Map<Int, UiPiece>,
+  newPieces: Map<Int, UiPiece>,
+): Map<Int, Int> {
+  val singleMove = computePieceTransitions(oldPieces, newPieces)
+  if (singleMove.isNotEmpty()) return singleMove
+
+  val lostSquares = oldPieces.keys.filter { oldPieces[it] != newPieces[it] }
+  val gainedSquares = newPieces.keys.filter { newPieces[it] != oldPieces[it] }
+  if (lostSquares.isEmpty() || gainedSquares.isEmpty()) return emptyMap()
+
+  data class CandidatePair(val dest: Int, val src: Int, val distSq: Int)
+
+  val candidates = mutableListOf<CandidatePair>()
+  for (dest in gainedSquares) {
+    val destPiece = newPieces[dest] ?: continue
+    val destFile = dest % 8
+    val destRank = dest / 8
+    for (src in lostSquares) {
+      val srcPiece = oldPieces[src] ?: continue
+      if (srcPiece == destPiece) {
+        val df = destFile - (src % 8)
+        val dr = destRank - (src / 8)
+        candidates += CandidatePair(dest = dest, src = src, distSq = df * df + dr * dr)
+      }
+    }
+  }
+
+  candidates.sortWith(compareBy<CandidatePair> { it.distSq }.thenBy { it.dest }.thenBy { it.src })
+
+  val result = mutableMapOf<Int, Int>()
+  val usedSrc = mutableSetOf<Int>()
+  for (pair in candidates) {
+    if (pair.dest !in result && pair.src !in usedSrc) {
+      result[pair.dest] = pair.src
+      usedSrc.add(pair.src)
+    }
+  }
   return result
 }
 
@@ -2017,4 +2231,87 @@ private fun DrawScope.drawBoardArrow(
     close()
   }
   drawPath(headPath, color = color)
+}
+
+private fun DrawScope.drawPulseTargetRing(
+  topLeft: Offset,
+  squareSize: Float,
+  color: Color,
+  pulse: Float,
+) {
+  val center = Offset(topLeft.x + squareSize / 2f, topLeft.y + squareSize / 2f)
+  val radius = squareSize * (0.37f + 0.08f * pulse)
+  val alpha = 0.72f - 0.30f * pulse
+  drawCircle(
+    color = color.copy(alpha = alpha * 0.16f),
+    radius = radius,
+    center = center,
+  )
+  drawCircle(
+    color = color.copy(alpha = alpha),
+    radius = radius,
+    center = center,
+    style = Stroke(width = 2.4.dp.toPx()),
+  )
+}
+
+private fun DrawScope.drawSquareQualityBadge(
+  topLeft: Offset,
+  boardSidePx: Float,
+  squareSize: Float,
+  badge: SquareQualityBadge,
+  scale: Float,
+  textMeasurer: TextMeasurer,
+  fontFamily: FontFamily,
+  waterStyle: Boolean,
+) {
+  val baseRadius = (squareSize * 0.21f).coerceIn(8.dp.toPx(), 15.dp.toPx())
+  val r = baseRadius * scale.coerceIn(0.2f, 1.2f)
+  val margin = 2.dp.toPx() + baseRadius
+  val cx = (topLeft.x + squareSize - baseRadius * 0.72f).coerceIn(margin, (boardSidePx - margin).coerceAtLeast(margin))
+  val cy = (topLeft.y + baseRadius * 0.72f).coerceIn(margin, (boardSidePx - margin).coerceAtLeast(margin))
+  val center = Offset(cx, cy)
+
+  drawCircle(
+    color = Color.Black.copy(alpha = 0.36f),
+    radius = r + 1.dp.toPx(),
+    center = Offset(cx, cy + 1.4.dp.toPx()),
+  )
+  drawCircle(
+    color = Color.White.copy(alpha = if (waterStyle) 0.88f else 0.96f),
+    radius = r + 1.4.dp.toPx(),
+    center = center,
+  )
+  drawCircle(
+    color = badge.color,
+    radius = r,
+    center = center,
+  )
+  if (waterStyle) {
+    drawCircle(
+      brush = Brush.radialGradient(
+        colors = listOf(Color.White.copy(alpha = 0.45f), Color.Transparent),
+        center = Offset(cx - r * 0.35f, cy - r * 0.35f),
+        radius = r * 0.9f,
+      ),
+      radius = r,
+      center = center,
+    )
+  }
+
+  val ink = contrastInkOn(badge.color)
+  val textStyle = TextStyle(
+    fontFamily = fontFamily,
+    fontWeight = FontWeight.ExtraBold,
+    fontSize = (r * 0.92f).toSp().let { if (badge.symbol.length >= 2) (r * 0.76f).toSp() else it },
+  )
+  val measured = textMeasurer.measure(badge.symbol, textStyle)
+  drawText(
+    textLayoutResult = measured,
+    color = ink,
+    topLeft = Offset(
+      x = cx - measured.size.width / 2f,
+      y = cy - measured.size.height / 2f,
+    ),
+  )
 }

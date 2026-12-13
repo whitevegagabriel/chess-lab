@@ -62,11 +62,13 @@ import com.example.chess.model.DesignLanguage
 import com.example.chess.model.DifficultyPreset
 import com.example.chess.model.GameMode
 import com.example.chess.model.MaterialPalette
+import com.example.chess.model.MistakeReviewThreshold
 import com.example.chess.model.MoveRecord
 import com.example.chess.model.RatingScale
 import com.example.chess.model.RoyalPrototype
 import com.example.chess.model.ThemeBrightness
 import com.example.chess.model.TimeControl
+import com.example.chess.ui.components.BoardTransitionMode
 import com.example.chess.ui.components.ChessBoardView
 import com.example.chess.ui.components.ChessPieceIcon
 import com.example.chess.ui.components.KnightLabBackdrop
@@ -122,6 +124,7 @@ data class GameUiState(
   val whiteCaptured: List<PieceType> = emptyList(),
   val blackCaptured: List<PieceType> = emptyList(),
   val whiteMaterialDiff: Int = 0,
+  val boardTransitionMode: BoardTransitionMode = BoardTransitionMode.NONE,
 )
 
 @Composable
@@ -129,6 +132,7 @@ fun GameScreen(
   state: GameUiState,
   hapticsEnabled: Boolean = true,
   ratingScale: RatingScale = RatingScale.CHESS_COM,
+  mistakeReviewThreshold: MistakeReviewThreshold = MistakeReviewThreshold.MISTAKES,
   designLanguage: DesignLanguage = DesignLanguage.MATERIAL_EXPRESSIVE,
   materialPalette: MaterialPalette = MaterialPalette.EXPRESSIVE_COBALT,
   themeBrightness: ThemeBrightness = ThemeBrightness.SYSTEM,
@@ -137,6 +141,7 @@ fun GameScreen(
   hasSampleData: Boolean = false,
   onToggleHaptics: (Boolean) -> Unit = {},
   onSelectRatingScale: (RatingScale) -> Unit = {},
+  onSelectMistakeReviewThreshold: (MistakeReviewThreshold) -> Unit = {},
   onSelectDesignLanguage: (DesignLanguage) -> Unit = {},
   onSelectMaterialPalette: (MaterialPalette) -> Unit = {},
   onSelectThemeBrightness: (ThemeBrightness) -> Unit = {},
@@ -382,6 +387,7 @@ fun GameScreen(
           checkSquare = state.checkSquare,
           interactive = canInteractWithBoard,
           isCheckmate = state.isGameOver && state.checkSquare != null,
+          transitionMode = state.boardTransitionMode,
           onAnimatingChanged = onBoardAnimatingChanged,
           onSquareTap = onSquareTap,
           onDragMove = onDragMove,
@@ -601,6 +607,7 @@ fun GameScreen(
     SettingsDialog(
       hapticsEnabled = hapticsEnabled,
       ratingScale = ratingScale,
+      mistakeReviewThreshold = mistakeReviewThreshold,
       designLanguage = designLanguage,
       materialPalette = materialPalette,
       themeBrightness = themeBrightness,
@@ -609,6 +616,7 @@ fun GameScreen(
       hasSampleData = hasSampleData,
       onToggleHaptics = onToggleHaptics,
       onSelectRatingScale = onSelectRatingScale,
+      onSelectMistakeReviewThreshold = onSelectMistakeReviewThreshold,
       onSelectDesignLanguage = onSelectDesignLanguage,
       onSelectMaterialPalette = onSelectMaterialPalette,
       onSelectThemeBrightness = onSelectThemeBrightness,

@@ -97,6 +97,7 @@ import com.example.chess.model.DrillCardProgress
 import com.example.chess.model.MoveRecord
 import com.example.chess.model.RatingScale
 import com.example.chess.ui.components.BoardArrow
+import com.example.chess.ui.components.BoardTransitionMode
 import com.example.chess.ui.components.ChessBoardView
 import com.example.chess.ui.components.ChessPieceIcon
 import com.example.chess.ui.components.KnightLabBackdrop
@@ -162,6 +163,7 @@ data class BlunderDrillUiState(
   val checkSquare: Int? = null,
   val arrows: List<BoardArrow> = emptyList(),
   val pendingPromotion: PendingPromotion? = null,
+  val boardTransitionMode: BoardTransitionMode = BoardTransitionMode.NONE,
 ) {
   val currentCard: BlunderDrillCard?
     get() = queue.firstOrNull()
@@ -1031,6 +1033,7 @@ private fun SwipeableMistakeCardDeck(
                 state.playOutStatusNote?.contains("Checkmate", ignoreCase = true) == true ||
                   state.sandboxMoves.lastOrNull()?.san?.endsWith("#") == true
                 ),
+              transitionMode = state.boardTransitionMode,
               onAnimatingChanged = onBoardAnimatingChanged,
               onSquareTap = onSquareTap,
               onDragMove = onDragMove,

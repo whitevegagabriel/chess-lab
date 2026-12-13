@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.chess.knightlab.qzxvrm"
     minSdk = 26
     targetSdk = 36
-    versionCode = 11
-    versionName = "11.0"
+    versionCode = 18
+    versionName = "18.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

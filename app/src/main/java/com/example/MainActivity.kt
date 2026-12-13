@@ -18,6 +18,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.chess.model.DesignLanguage
+import com.example.chess.storage.AppErrorLogger
 import com.example.chess.ui.haptics.rememberChessHapticPlayer
 import com.example.chess.ui.screens.AnalysisScreen
 import com.example.chess.ui.screens.BlunderDrillScreen
@@ -45,6 +46,7 @@ data object BlunderDrillRoute
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    AppErrorLogger.install(applicationContext)
     enableEdgeToEdge()
     setContent {
       val chessViewModel: ChessViewModel = viewModel()
@@ -99,6 +101,7 @@ class MainActivity : ComponentActivity() {
         val drillState by chessViewModel.drillState.collectAsStateWithLifecycle()
         val hasSampleData by chessViewModel.hasSampleData.collectAsStateWithLifecycle()
         val ratingScale by chessViewModel.ratingScale.collectAsStateWithLifecycle()
+        val mistakeReviewThreshold by chessViewModel.mistakeReviewThreshold.collectAsStateWithLifecycle()
 
         val lifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(lifecycleOwner, chessViewModel) {
@@ -133,6 +136,7 @@ class MainActivity : ComponentActivity() {
               drillSummary = drillSummary,
               hapticsEnabled = hapticsEnabled,
               ratingScale = ratingScale,
+              mistakeReviewThreshold = mistakeReviewThreshold,
               designLanguage = designLanguage,
               materialPalette = materialPalette,
               themeBrightness = themeBrightness,
@@ -171,6 +175,7 @@ class MainActivity : ComponentActivity() {
               },
               onToggleHaptics = chessViewModel::setHapticsEnabled,
               onSelectRatingScale = chessViewModel::setRatingScale,
+              onSelectMistakeReviewThreshold = chessViewModel::setMistakeReviewThreshold,
               onSelectDesignLanguage = chessViewModel::setDesignLanguage,
               onSelectMaterialPalette = chessViewModel::setMaterialPalette,
               onSelectThemeBrightness = chessViewModel::setThemeBrightness,
@@ -186,6 +191,7 @@ class MainActivity : ComponentActivity() {
               state = gameState,
               hapticsEnabled = hapticsEnabled,
               ratingScale = ratingScale,
+              mistakeReviewThreshold = mistakeReviewThreshold,
               designLanguage = designLanguage,
               materialPalette = materialPalette,
               themeBrightness = themeBrightness,
@@ -194,6 +200,7 @@ class MainActivity : ComponentActivity() {
               hasSampleData = hasSampleData,
               onToggleHaptics = chessViewModel::setHapticsEnabled,
               onSelectRatingScale = chessViewModel::setRatingScale,
+              onSelectMistakeReviewThreshold = chessViewModel::setMistakeReviewThreshold,
               onSelectDesignLanguage = chessViewModel::setDesignLanguage,
               onSelectMaterialPalette = chessViewModel::setMaterialPalette,
               onSelectThemeBrightness = chessViewModel::setThemeBrightness,
@@ -223,6 +230,7 @@ class MainActivity : ComponentActivity() {
               state = analysisState,
               hapticsEnabled = hapticsEnabled,
               ratingScale = ratingScale,
+              mistakeReviewThreshold = mistakeReviewThreshold,
               designLanguage = designLanguage,
               materialPalette = materialPalette,
               themeBrightness = themeBrightness,
@@ -231,6 +239,7 @@ class MainActivity : ComponentActivity() {
               hasSampleData = hasSampleData,
               onToggleHaptics = chessViewModel::setHapticsEnabled,
               onSelectRatingScale = chessViewModel::setRatingScale,
+              onSelectMistakeReviewThreshold = chessViewModel::setMistakeReviewThreshold,
               onSelectDesignLanguage = chessViewModel::setDesignLanguage,
               onSelectMaterialPalette = chessViewModel::setMaterialPalette,
               onSelectThemeBrightness = chessViewModel::setThemeBrightness,
@@ -244,6 +253,8 @@ class MainActivity : ComponentActivity() {
               onPrevBlunder = chessViewModel::prevBlunder,
               onNextBlunder = chessViewModel::nextBlunder,
               onPlayRefutationStep = chessViewModel::playRefutationStep,
+              onToggleAutoPlayFollowUp = chessViewModel::toggleAutoPlayFollowUp,
+              onRetrySelectedMove = chessViewModel::retrySelectedMove,
               onResetRefutation = chessViewModel::resetRefutation,
               onStepBack = chessViewModel::stepAnalysisBackward,
               onStepForward = chessViewModel::stepAnalysisForward,

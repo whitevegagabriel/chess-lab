@@ -43,9 +43,13 @@ class GameRepository(private val context: Context) {
     pgnFile.writeText(game.pgn)
   }
 
-  suspend fun updateAnalysis(gameId: String, analysis: List<AnalyzedMove>): SavedGame? = withContext(Dispatchers.IO) {
+  suspend fun updateAnalysis(
+    gameId: String,
+    analysis: List<AnalyzedMove>,
+    analysisVersion: Int = com.example.chess.engine.BlunderAnalyzer.CURRENT_ANALYSIS_VERSION,
+  ): SavedGame? = withContext(Dispatchers.IO) {
     val existing = loadGame(gameId) ?: return@withContext null
-    val updated = existing.copy(analysis = analysis)
+    val updated = existing.copy(analysis = analysis, analysisVersion = analysisVersion)
     saveGame(updated)
     updated
   }

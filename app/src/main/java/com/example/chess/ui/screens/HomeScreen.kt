@@ -101,6 +101,7 @@ import com.example.chess.model.BotDifficultyCatalog
 import com.example.chess.model.DesignLanguage
 import com.example.chess.model.GameMode
 import com.example.chess.model.MaterialPalette
+import com.example.chess.model.MistakeReviewThreshold
 import com.example.chess.model.RatingScale
 import com.example.chess.model.ReviewSide
 import com.example.chess.model.RoyalPrototype
@@ -152,6 +153,7 @@ fun HomeScreen(
   drillSummary: BlunderDrillSummary = BlunderDrillSummary(),
   hapticsEnabled: Boolean = true,
   ratingScale: RatingScale = RatingScale.CHESS_COM,
+  mistakeReviewThreshold: MistakeReviewThreshold = MistakeReviewThreshold.MISTAKES,
   designLanguage: DesignLanguage = DesignLanguage.MATERIAL_EXPRESSIVE,
   materialPalette: MaterialPalette = MaterialPalette.EXPRESSIVE_COBALT,
   themeBrightness: ThemeBrightness = ThemeBrightness.SYSTEM,
@@ -171,6 +173,7 @@ fun HomeScreen(
   onImportPgn: (String, ReviewSide, Boolean) -> PgnParseResult,
   onToggleHaptics: (Boolean) -> Unit = {},
   onSelectRatingScale: (RatingScale) -> Unit = {},
+  onSelectMistakeReviewThreshold: (MistakeReviewThreshold) -> Unit = {},
   onSelectDesignLanguage: (DesignLanguage) -> Unit = {},
   onSelectMaterialPalette: (MaterialPalette) -> Unit = {},
   onSelectThemeBrightness: (ThemeBrightness) -> Unit = {},
@@ -665,6 +668,7 @@ fun HomeScreen(
     SettingsDialog(
       hapticsEnabled = hapticsEnabled,
       ratingScale = ratingScale,
+      mistakeReviewThreshold = mistakeReviewThreshold,
       designLanguage = designLanguage,
       materialPalette = materialPalette,
       themeBrightness = themeBrightness,
@@ -673,6 +677,7 @@ fun HomeScreen(
       hasSampleData = hasSampleData,
       onToggleHaptics = onToggleHaptics,
       onSelectRatingScale = onSelectRatingScale,
+      onSelectMistakeReviewThreshold = onSelectMistakeReviewThreshold,
       onSelectDesignLanguage = onSelectDesignLanguage,
       onSelectMaterialPalette = onSelectMaterialPalette,
       onSelectThemeBrightness = onSelectThemeBrightness,

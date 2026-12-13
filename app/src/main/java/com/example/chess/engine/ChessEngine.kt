@@ -5,10 +5,15 @@ import com.example.chess.model.BotDifficultyCatalog
 import com.example.chess.model.DifficultyPreset
 
 /**
- * Clean UCI-compatible engine abstraction so a native ARM64 Stockfish binary
- * can replace the pure-Kotlin engine without touching UI or ViewModel layers.
+ * Clean UCI-compatible engine abstraction backed by native Stockfish 17.1 NNUE
+ * on Android devices, with a pure-Kotlin fallback for headless JVM unit tests.
  */
 interface ChessEngine {
+  val supportsMultiPv: Boolean get() = false
+  val recommendedAnalysisDepth: Int get() = 3
+  val recommendedAnalysisTimeMs: Long get() = 320L
+  val recommendedBranchDepth: Int get() = 2
+
   suspend fun findBestMove(
     fen: String,
     depth: Int,
@@ -30,6 +35,15 @@ interface ChessEngine {
     depth: Int,
     timeLimitMs: Long = 500L,
   ): EngineSearchResult
+
+  suspend fun evaluatePositionMultiPv(
+    fen: String,
+    depth: Int,
+    timeLimitMs: Long = 500L,
+    multiPv: Int = 2,
+  ): EngineSearchResult = evaluatePosition(fen, depth, timeLimitMs)
+
+  suspend fun resetNewGame() {}
 }
 
 data class EngineSearchResult(
@@ -42,4 +56,9 @@ data class EngineSearchResult(
   val pvUci: List<String>,
   val isMateScore: Boolean = false,
   val mateInPlies: Int? = null,
+  /** Score of the 2nd-best move from White's perspective when MultiPV >= 2 was searched. */
+  val secondBestScoreWhiteCp: Int? = null,
+  val wdlWinPerMille: Int? = null,
+  val wdlDrawPerMille: Int? = null,
+  val wdlLossPerMille: Int? = null,
 )

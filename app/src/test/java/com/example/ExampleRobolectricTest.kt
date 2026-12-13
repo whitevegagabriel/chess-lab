@@ -50,6 +50,7 @@ class ExampleRobolectricTest {
           isWhiteMove = true,
         ),
       ),
+      analysisVersion = 1,
     )
 
     repo.saveGame(game)
@@ -58,6 +59,11 @@ class ExampleRobolectricTest {
     assertEquals("1-0", loaded?.result)
     assertEquals(GameMode.LOCAL_PASS_AND_PLAY, loaded?.mode)
     assertEquals(1, loaded?.moves?.size)
+    assertEquals(1, loaded?.analysisVersion)
+
+    repo.updateAnalysis("test1234", emptyList(), com.example.chess.engine.BlunderAnalyzer.CURRENT_ANALYSIS_VERSION)
+    val updated = repo.loadGame("test1234")
+    assertEquals(com.example.chess.engine.BlunderAnalyzer.CURRENT_ANALYSIS_VERSION, updated?.analysisVersion)
   }
 
   @Test
@@ -76,6 +82,9 @@ class ExampleRobolectricTest {
     val player = com.example.chess.ui.haptics.ChessHapticPlayer(context, dummyView)
     player.play(com.example.chess.ui.haptics.ChessHaptic.CAPTURE, enabled = false)
     player.play(com.example.chess.ui.haptics.ChessHaptic.CHECKMATE, enabled = true)
+    player.play(com.example.chess.ui.haptics.ChessHaptic.ILLEGAL, enabled = true)
+    player.play(com.example.chess.ui.haptics.ChessHaptic.NOTABLE_GOOD, enabled = true)
+    player.play(com.example.chess.ui.haptics.ChessHaptic.NOTABLE_WARN, enabled = true)
   }
 
   @Test

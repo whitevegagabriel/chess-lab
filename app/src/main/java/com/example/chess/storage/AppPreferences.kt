@@ -5,6 +5,7 @@ import com.example.chess.model.BlendColorScheme
 import com.example.chess.model.BotDifficultyCatalog
 import com.example.chess.model.DesignLanguage
 import com.example.chess.model.MaterialPalette
+import com.example.chess.model.MistakeReviewThreshold
 import com.example.chess.model.RatingScale
 import com.example.chess.model.RoyalPrototype
 import com.example.chess.model.ThemeBrightness
@@ -110,6 +111,17 @@ class AppPreferences(context: Context) {
     prefs.edit().putString(KEY_ROYAL_PROTOTYPE, prototype.name).apply()
   }
 
+  fun getMistakeReviewThreshold(): MistakeReviewThreshold {
+    val raw = prefs.getString(KEY_MISTAKE_REVIEW_THRESHOLD, MistakeReviewThreshold.MISTAKES.name)
+    return runCatching {
+      MistakeReviewThreshold.valueOf(raw ?: MistakeReviewThreshold.MISTAKES.name)
+    }.getOrDefault(MistakeReviewThreshold.MISTAKES)
+  }
+
+  fun setMistakeReviewThreshold(threshold: MistakeReviewThreshold) {
+    prefs.edit().putString(KEY_MISTAKE_REVIEW_THRESHOLD, threshold.name).apply()
+  }
+
   private companion object {
     const val PREFS_NAME = "knightlab_prefs"
     const val KEY_HAPTICS_ENABLED = "haptics_enabled"
@@ -122,5 +134,6 @@ class AppPreferences(context: Context) {
     const val KEY_BLEND_COLOR_SCHEME = "blend_color_scheme"
     const val KEY_ROYAL_FOCUS_ROLLOUT = "royal_focus_rollout_v1"
     const val KEY_ROYAL_PROTOTYPE = "royal_prototype"
+    const val KEY_MISTAKE_REVIEW_THRESHOLD = "mistake_review_threshold"
   }
 }

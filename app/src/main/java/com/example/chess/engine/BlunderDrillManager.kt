@@ -6,6 +6,7 @@ import com.example.chess.model.BotDifficulty
 import com.example.chess.model.BotDifficultyCatalog
 import com.example.chess.model.DrillCardProgress
 import com.example.chess.model.GameMode
+import com.example.chess.model.MistakeReviewThreshold
 import com.example.chess.model.MoveQuality
 import com.example.chess.model.RatingScale
 import com.example.chess.model.SavedGame
@@ -55,6 +56,7 @@ object BlunderDrillManager {
   fun extractCards(
     savedGames: List<SavedGame>,
     ratingScale: RatingScale,
+    threshold: MistakeReviewThreshold = MistakeReviewThreshold.MISTAKES,
   ): List<BlunderDrillCard> {
     val cards = mutableListOf<BlunderDrillCard>()
     for (game in savedGames) {
@@ -63,7 +65,7 @@ object BlunderDrillManager {
       val gameLabel = formatGameLabel(game, ratingScale)
       for (move in analysis) {
         if (!game.isHighlightedMove(move)) continue
-        if (move.quality != MoveQuality.BLUNDER && move.quality != MoveQuality.MISTAKE) continue
+        if (!threshold.matches(move.quality)) continue
         val bestUci = move.bestMoveUci?.takeIf { it.length >= 4 } ?: continue
         val bestSan = move.bestMoveSan ?: bestUci
 
@@ -117,8 +119,9 @@ object BlunderDrillManager {
     progressByCardId: Map<String, DrillCardProgress>,
     ratingScale: RatingScale,
     nowMillis: Long,
+    threshold: MistakeReviewThreshold = MistakeReviewThreshold.MISTAKES,
   ): BlunderDrillSummary {
-    val cards = extractCards(savedGames, ratingScale)
+    val cards = extractCards(savedGames, ratingScale, threshold)
     var due = 0
     var mastered = 0
     var minNextDue: Long? = null
@@ -380,7 +383,7 @@ object BlunderDrillManager {
     val afterEval = BlunderAnalyzer.evaluatePositionWithRetry(
       engine = engine,
       fen = fenAfter,
-      depth = 2,
+      depth = engine.recommendedBranchDepth,
       timeLimitMs = 280L,
       maxRetries = 1,
     )
@@ -395,9 +398,15 @@ object BlunderDrillManager {
       ((card.isWhiteToMove && afterEval.scoreWhiteCp < -5000) ||
         (!card.isWhiteToMove && afterEval.scoreWhiteCp > 5000))
 
-    val isSoundMove = !allowsMateAgainstMover &&
-      evalLoss < MAX_ACCEPTABLE_CP_LOSS &&
-      evalLoss <= (card.cpLoss * 0.6).toInt().coerceAtLeast(MAX_ACCEPTABLE_CP_LOSS - 1)
+    val isSoundMove = if (allowsMateAgainstMover) {
+      false
+    } else when (card.quality) {
+      MoveQuality.EXCELLENT -> evalLoss <= 8 && evalLoss < card.cpLoss
+      MoveQuality.GOOD -> evalLoss <= 25 && evalLoss < card.cpLoss
+      MoveQuality.INACCURACY -> evalLoss < minOf(MAX_ACCEPTABLE_CP_LOSS, (card.cpLoss * 0.65).toInt().coerceAtLeast(35))
+      else -> evalLoss < MAX_ACCEPTABLE_CP_LOSS &&
+        evalLoss <= (card.cpLoss * 0.6).toInt().coerceAtLeast(MAX_ACCEPTABLE_CP_LOSS - 1)
+    }
 
     if (isSoundMove) {
       val isPracticallyBest = evalLoss <= 20
