@@ -10,6 +10,9 @@ import android.graphics.Shader
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import com.example.chess.platform.CrossPlatformGap
+import com.example.chess.platform.PlatformCapability
+import com.example.chess.platform.PlatformTarget
 import com.example.ui.theme.KnightLabStyle
 import kotlin.math.max
 import kotlin.math.min
@@ -19,6 +22,12 @@ import kotlin.math.roundToInt
  * Generates a downscaled, CPU-blurred ImageBitmap matching [drawOpticalGlassScene] so Glass
  * panels sample real backdrop blur without sharing GraphicsLayer / RenderEffect nodes.
  */
+@CrossPlatformGap(
+  target = PlatformTarget.ANDROID,
+  capability = PlatformCapability.BACKDROP_BLUR,
+  dropInContract = "Replace android.graphics.Bitmap/Canvas with Skiko org.jetbrains.skia.Surface + ImageFilter.makeBlur in commonMain/skikoMain",
+  notes = "Requires Skia ImageFilter or Compose ImageBitmap pixel buffer wrapper for Desktop/iOS/Wasm.",
+)
 object BackdropBlurRenderer {
   fun renderBlurredOpticalBackdrop(
     widthPx: Int,

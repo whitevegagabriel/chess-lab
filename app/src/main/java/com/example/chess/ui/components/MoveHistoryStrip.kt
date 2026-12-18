@@ -97,7 +97,6 @@ fun MoveHistoryStrip(
             val isSelected = move.ply == selectedPly
             val quality = qualitiesByPly[move.ply]
             val badgeColor = when (quality) {
-              MoveQuality.BRILLIANT -> style.evalBrilliant
               MoveQuality.GREAT -> style.evalGreat
               MoveQuality.BLUNDER -> style.evalBlunder
               MoveQuality.MISTAKE -> style.evalMistake

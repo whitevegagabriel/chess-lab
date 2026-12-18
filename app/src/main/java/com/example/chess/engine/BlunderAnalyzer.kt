@@ -80,10 +80,11 @@ class BlunderAnalyzer(
 ) {
 
   companion object {
-    const val CURRENT_ANALYSIS_VERSION = 6
+    const val CURRENT_ANALYSIS_VERSION = 10
     const val ANALYSIS_DEPTH = 3
     const val ANALYSIS_TIME_LIMIT_MS = 320L
     const val MAX_STEP_RETRIES = 2
+    const val BOOK_MAX_EP_LOSS = 0.085
 
     fun winProbWhite(whiteCp: Int): Double = when {
       whiteCp >= 9000 -> 1.0
@@ -97,21 +98,70 @@ class BlunderAnalyzer(
     }
 
     fun computeMoveAccuracy(epLoss: Double): Double {
+      if (epLoss <= 0.0) return 100.0
       val wpDropPct = (epLoss * 100.0).coerceAtLeast(0.0)
-      return (103.1668 * exp(-0.04354 * wpDropPct) - 3.1669).coerceIn(0.0, 100.0)
+      val raw = 103.1668100711649 * exp(-0.04354415386753951 * wpDropPct) - 3.166924740191411
+      return (raw + 1.0).coerceIn(0.0, 100.0)
     }
 
     fun computeSideAccuracy(analyzedMoves: List<AnalyzedMove>, isWhite: Boolean): Int? {
-      val sideMoves = analyzedMoves.filter { it.isWhiteMove == isWhite }
-      if (sideMoves.isEmpty()) return null
-      val sum = sideMoves.sumOf { move ->
-        move.moveAccuracy ?: run {
+      if (analyzedMoves.isEmpty()) return null
+      if (analyzedMoves.none { it.isWhiteMove == isWhite }) return null
+
+      val firstMove = analyzedMoves.first()
+      val allWinPercents = ArrayList<Double>(analyzedMoves.size + 1)
+      allWinPercents.add(100.0 * if (firstMove.moveAccuracy != null) firstMove.winProbBeforeWhite else winProbWhite(firstMove.evalBeforeWhiteCp))
+      for (m in analyzedMoves) {
+        allWinPercents.add(100.0 * if (m.moveAccuracy != null) m.winProbAfterWhite else winProbWhite(m.evalAfterWhiteCp))
+      }
+
+      val windowSize = (allWinPercents.size / 10).coerceIn(2, 8)
+      val padCount = (minOf(windowSize, allWinPercents.size) - 2).coerceAtLeast(0)
+      val initialWindow = allWinPercents.take(windowSize)
+
+      val windowWeights = ArrayList<Double>(analyzedMoves.size)
+      repeat(padCount) {
+        windowWeights.add(populationStdDev(initialWindow).coerceIn(0.5, 12.0))
+      }
+      for (start in 0..(allWinPercents.size - windowSize)) {
+        val sub = allWinPercents.subList(start, start + windowSize)
+        windowWeights.add(populationStdDev(sub).coerceIn(0.5, 12.0))
+      }
+
+      var weightedSum = 0.0
+      var weightTotal = 0.0
+      var harmonicReciprocalSum = 0.0
+      var sideCount = 0
+
+      for ((idx, move) in analyzedMoves.withIndex()) {
+        if (move.isWhiteMove != isWhite) continue
+        val acc = move.moveAccuracy ?: run {
           val beforeWp = winProbForMover(move.evalBeforeWhiteCp, isWhite)
           val afterWp = winProbForMover(move.evalAfterWhiteCp, isWhite)
           computeMoveAccuracy((beforeWp - afterWp).coerceAtLeast(0.0))
         }
+        val w = windowWeights.getOrElse(idx) { 0.5 }
+        weightedSum += acc * w
+        weightTotal += w
+        harmonicReciprocalSum += 1.0 / maxOf(1.0, acc)
+        sideCount++
       }
-      return (sum / sideMoves.size).roundToInt().coerceIn(0, 100)
+
+      if (sideCount == 0 || weightTotal <= 0.0 || harmonicReciprocalSum <= 0.0) return null
+      val weightedMean = weightedSum / weightTotal
+      val harmonicMean = sideCount.toDouble() / harmonicReciprocalSum
+      return ((weightedMean + harmonicMean) / 2.0).roundToInt().coerceIn(0, 100)
+    }
+
+    private fun populationStdDev(values: List<Double>): Double {
+      if (values.isEmpty()) return 0.0
+      val mean = values.sum() / values.size
+      var sumSq = 0.0
+      for (v in values) {
+        val d = v - mean
+        sumSq += d * d
+      }
+      return kotlin.math.sqrt(sumSq / values.size)
     }
 
     suspend fun evaluatePositionWithRetry(
@@ -183,148 +233,198 @@ class BlunderAnalyzer(
       onProgress(i + 2, totalPositions)
     }
 
+    var stillInBook = true
+
     moves.mapIndexed { index, move ->
       val beforeSearch = resultsByFen[index]
       val afterSearch = resultsByFen[index + 1]
 
-      val isBestMove = move.uci == beforeSearch.bestMoveUci
-      val rawCpLoss = if (move.isWhiteMove) {
-        beforeSearch.scoreWhiteCp - afterSearch.scoreWhiteCp
+      val bookEntry = if (stillInBook && index < OpeningBook.MAX_BOOK_PLIES) {
+        OpeningBook.lookupMove(move.fenBefore, move.uci)
       } else {
-        afterSearch.scoreWhiteCp - beforeSearch.scoreWhiteCp
+        null
       }
-      val cpLoss = if (isBestMove) 0 else rawCpLoss.coerceAtLeast(0)
-
-      val wpBeforeWhite = winProbWhite(beforeSearch.scoreWhiteCp)
-      val wpAfterWhite = winProbWhite(afterSearch.scoreWhiteCp)
-      val wpBeforeMover = if (move.isWhiteMove) wpBeforeWhite else 1.0 - wpBeforeWhite
-      val wpAfterMover = if (move.isWhiteMove) wpAfterWhite else 1.0 - wpAfterWhite
-      val epLoss = if (isBestMove) 0.0 else (wpBeforeMover - wpAfterMover).coerceAtLeast(0.0)
-      val moveAcc = computeMoveAccuracy(epLoss)
-
-      val moverEvalAfterCp = if (move.isWhiteMove) afterSearch.scoreWhiteCp else -afterSearch.scoreWhiteCp
-      val secondBestEpLoss = beforeSearch.secondBestScoreWhiteCp?.let { secondCp ->
-        val wpSecondMover = winProbForMover(secondCp, move.isWhiteMove)
-        (wpBeforeMover - wpSecondMover).coerceAtLeast(0.0)
+      val classified = classifySingleMove(
+        move = move,
+        beforeSearch = beforeSearch,
+        afterSearch = afterSearch,
+        moveIndexInGame = index,
+        openingBookEntry = bookEntry,
+      )
+      if (classified.quality != MoveQuality.BOOK) {
+        stillInBook = false
       }
+      classified
+    }
+  }
 
-      val boardBefore = Board().apply { loadFromFen(move.fenBefore) }
-      val boardAfter = Board().apply { loadFromFen(move.fenAfter) }
-      val playedMoveObj = ChessHelpers.uciToMove(move.uci, boardBefore.sideToMove)
+  fun classifySingleMove(
+    move: MoveRecord,
+    beforeSearch: EngineSearchResult,
+    afterSearch: EngineSearchResult,
+    moveIndexInGame: Int = (move.ply - 1).coerceAtLeast(0),
+    openingBookEntry: OpeningBookEntry? = null,
+  ): AnalyzedMove {
+    val isBestMove = move.uci == beforeSearch.bestMoveUci
+    val rawCpLoss = if (move.isWhiteMove) {
+      beforeSearch.scoreWhiteCp - afterSearch.scoreWhiteCp
+    } else {
+      afterSearch.scoreWhiteCp - beforeSearch.scoreWhiteCp
+    }
 
-      val moverMateAgainstBefore = beforeSearch.isMateScore &&
-        ((move.isWhiteMove && beforeSearch.scoreWhiteCp < -5000) ||
-          (!move.isWhiteMove && beforeSearch.scoreWhiteCp > 5000))
-      val moverMateAgainstAfter = afterSearch.isMateScore &&
-        ((move.isWhiteMove && afterSearch.scoreWhiteCp < -5000) ||
-          (!move.isWhiteMove && afterSearch.scoreWhiteCp > 5000))
-      val blunderedIntoMate = moverMateAgainstAfter && !moverMateAgainstBefore
+    val wpBeforeWhite = winProbWhite(beforeSearch.scoreWhiteCp)
+    val wpAfterWhite = winProbWhite(afterSearch.scoreWhiteCp)
+    val wpBeforeMover = if (move.isWhiteMove) wpBeforeWhite else 1.0 - wpBeforeWhite
+    val wpAfterMover = if (move.isWhiteMove) wpAfterWhite else 1.0 - wpAfterWhite
+    val rawEpLoss = (wpBeforeMover - wpAfterMover).coerceAtLeast(0.0)
 
-      val isGeniusSacrifice = (isBestMove || epLoss <= 0.035) &&
-        wpAfterMover >= 0.43 &&
-        wpBeforeMover <= 0.96 &&
-        playedMoveObj != null &&
-        detectMeaningfulSacrifice(
-          boardBefore = boardBefore,
-          playedMove = playedMoveObj,
-          boardAfter = boardAfter,
-          moverSide = if (move.isWhiteMove) Side.WHITE else Side.BLACK,
-          ply = move.ply,
-          wpAfterMover = wpAfterMover,
-        ) != null
+    val moverMateAgainstBefore = beforeSearch.isMateScore &&
+      ((move.isWhiteMove && beforeSearch.scoreWhiteCp < -5000) ||
+        (!move.isWhiteMove && beforeSearch.scoreWhiteCp > 5000))
+    val moverMateAgainstAfter = afterSearch.isMateScore &&
+      ((move.isWhiteMove && afterSearch.scoreWhiteCp < -5000) ||
+        (!move.isWhiteMove && afterSearch.scoreWhiteCp > 5000))
+    val blunderedIntoMate = moverMateAgainstAfter && !moverMateAgainstBefore
 
-      val isOnlyStrongMove = !isGeniusSacrifice &&
-        (isBestMove || epLoss <= 0.030) &&
-        wpAfterMover >= 0.44 &&
-        (
-          (secondBestEpLoss != null && secondBestEpLoss >= 0.14) ||
-            (wpBeforeMover < 0.44 && wpAfterMover >= 0.50) ||
-            (afterSearch.isMateScore && moverEvalAfterCp > 5000 && index > 3)
-          )
+    val isBookMove = openingBookEntry != null &&
+      !blunderedIntoMate &&
+      rawEpLoss < BOOK_MAX_EP_LOSS
 
-      val hadWinningOpportunity = wpBeforeMover >= 0.72 ||
-        (beforeSearch.isMateScore && (if (move.isWhiteMove) beforeSearch.scoreWhiteCp > 5000 else beforeSearch.scoreWhiteCp < -5000))
-      val stayedNonLosing = wpAfterMover >= 0.42
-      val alreadyDecisivelyWinning = wpAfterMover >= 0.85 && !blunderedIntoMate
+    val cpLoss = if (isBookMove || isBestMove) 0 else rawCpLoss.coerceAtLeast(0)
+    val epLoss = if (isBookMove || isBestMove) 0.0 else rawEpLoss
+    val moveAcc = computeMoveAccuracy(epLoss)
 
-      // Expected Points error thresholds (forgiving on small positional swings while preserving deep Stockfish evals)
-      val inaccuracyThreshold = if (wpAfterMover >= 0.80) 0.115 else 0.075
-      val mistakeThreshold = if (wpAfterMover >= 0.78) 0.185 else 0.145
+    val moverEvalAfterCp = if (move.isWhiteMove) afterSearch.scoreWhiteCp else -afterSearch.scoreWhiteCp
+    val secondBestEpLoss = beforeSearch.secondBestScoreWhiteCp?.let { secondCp ->
+      val wpSecondMover = winProbForMover(secondCp, move.isWhiteMove)
+      (wpBeforeMover - wpSecondMover).coerceAtLeast(0.0)
+    }
 
-      val quality = when {
-        isGeniusSacrifice -> MoveQuality.BRILLIANT
-        isOnlyStrongMove -> MoveQuality.GREAT
-        isBestMove || epLoss <= 0.006 -> MoveQuality.BEST
-        blunderedIntoMate -> MoveQuality.BLUNDER
-        alreadyDecisivelyWinning -> MoveQuality.GOOD
-        hadWinningOpportunity && stayedNonLosing && epLoss >= 0.165 -> MoveQuality.MISS
-        epLoss >= 0.240 -> MoveQuality.BLUNDER
-        epLoss >= mistakeThreshold -> MoveQuality.MISTAKE
-        epLoss >= inaccuracyThreshold -> MoveQuality.INACCURACY
-        epLoss <= 0.032 -> MoveQuality.EXCELLENT
-        else -> MoveQuality.GOOD
-      }
+    val boardBefore = Board().apply { loadFromFen(move.fenBefore) }
+    val boardAfter = Board().apply { loadFromFen(move.fenAfter) }
+    val playedMoveObj = ChessHelpers.uciToMove(move.uci, boardBefore.sideToMove)
 
-      val bestPvSan = uciLineToSan(move.fenBefore, beforeSearch.bestPvUciSafe())
-      val bestMoveSan = bestPvSan.firstOrNull()
-        ?: beforeSearch.bestMoveUci?.let { uciToSanSingle(move.fenBefore, it) }
-
-      val refutationPvUci = afterSearch.pvUci.take(4)
-      val refutationPvSan = uciLineToSan(move.fenAfter, refutationPvUci)
-
-      val explained = if (quality == MoveQuality.BLUNDER ||
-        quality == MoveQuality.MISTAKE ||
-        quality == MoveQuality.MISS ||
-        quality == MoveQuality.INACCURACY
-      ) {
-        explainBadMove(
-          move = move,
-          quality = quality,
-          boardBefore = boardBefore,
-          boardAfter = boardAfter,
-          beforeSearch = beforeSearch,
-          afterSearch = afterSearch,
-          bestMoveSan = bestMoveSan,
-          refutationPvUci = refutationPvUci,
-          refutationPvSan = refutationPvSan,
-        )
-      } else {
-        explainPositiveMove(
-          move = move,
-          quality = quality,
-          boardBefore = boardBefore,
-          boardAfter = boardAfter,
-          beforeSearch = beforeSearch,
-          afterSearch = afterSearch,
-          playedMove = playedMoveObj,
-        )
-      }
-
-      AnalyzedMove(
+    val sacrificePiece = if (!isBookMove &&
+      (isBestMove || epLoss <= 0.035) &&
+      wpAfterMover >= 0.43 &&
+      wpBeforeMover <= 0.96 &&
+      playedMoveObj != null
+    ) {
+      detectMeaningfulSacrifice(
+        boardBefore = boardBefore,
+        playedMove = playedMoveObj,
+        boardAfter = boardAfter,
+        moverSide = if (move.isWhiteMove) Side.WHITE else Side.BLACK,
         ply = move.ply,
-        san = move.san,
-        uci = move.uci,
-        fenBefore = move.fenBefore,
-        fenAfter = move.fenAfter,
-        isWhiteMove = move.isWhiteMove,
-        evalBeforeWhiteCp = beforeSearch.scoreWhiteCp,
-        evalAfterWhiteCp = afterSearch.scoreWhiteCp,
-        cpLoss = cpLoss,
+        wpAfterMover = wpAfterMover,
+      )
+    } else {
+      null
+    }
+
+    val isCriticalSacrifice = sacrificePiece != null &&
+      wpAfterMover >= 0.48 &&
+      (secondBestEpLoss == null || secondBestEpLoss >= 0.08)
+
+    val isOnlyStrongMove = !isBookMove &&
+      (isBestMove || epLoss <= 0.030) &&
+      wpAfterMover >= 0.44 &&
+      (
+        isCriticalSacrifice ||
+          (secondBestEpLoss != null && secondBestEpLoss >= 0.14) ||
+          (wpBeforeMover < 0.44 && wpAfterMover >= 0.50) ||
+          (afterSearch.isMateScore && moverEvalAfterCp > 5000 && moveIndexInGame > 3)
+        )
+
+    val hadWinningOpportunity = wpBeforeMover >= 0.72 ||
+      (beforeSearch.isMateScore && (if (move.isWhiteMove) beforeSearch.scoreWhiteCp > 5000 else beforeSearch.scoreWhiteCp < -5000))
+    val stayedNonLosing = wpAfterMover >= 0.42
+    val alreadyDecisivelyWinning = wpAfterMover >= 0.85 && !blunderedIntoMate
+
+    // Expected Points error thresholds (~55 cp inaccuracy, ~160 cp mistake near equal)
+    val inaccuracyThreshold = if (wpAfterMover >= 0.80) 0.095 else 0.050
+    val mistakeThreshold = if (wpAfterMover >= 0.78) 0.185 else 0.145
+
+    val quality = when {
+      isBookMove -> MoveQuality.BOOK
+      isOnlyStrongMove -> MoveQuality.GREAT
+      isBestMove || epLoss <= 0.006 -> MoveQuality.BEST
+      blunderedIntoMate -> MoveQuality.BLUNDER
+      alreadyDecisivelyWinning -> MoveQuality.GOOD
+      hadWinningOpportunity && stayedNonLosing && epLoss >= 0.165 -> MoveQuality.MISS
+      epLoss >= 0.240 -> MoveQuality.BLUNDER
+      epLoss >= mistakeThreshold -> MoveQuality.MISTAKE
+      epLoss >= inaccuracyThreshold -> MoveQuality.INACCURACY
+      epLoss <= 0.032 -> MoveQuality.EXCELLENT
+      else -> MoveQuality.GOOD
+    }
+
+    val bestPvSan = uciLineToSan(move.fenBefore, beforeSearch.bestPvUciSafe())
+    val bestMoveSan = bestPvSan.firstOrNull()
+      ?: beforeSearch.bestMoveUci?.let { uciToSanSingle(move.fenBefore, it) }
+
+    val refutationPvUci = afterSearch.pvUci.take(4)
+    val refutationPvSan = uciLineToSan(move.fenAfter, refutationPvUci)
+
+    val explained = if (quality == MoveQuality.BLUNDER ||
+      quality == MoveQuality.MISTAKE ||
+      quality == MoveQuality.MISS ||
+      quality == MoveQuality.INACCURACY
+    ) {
+      val base = explainBadMove(
+        move = move,
         quality = quality,
-        bestMoveUci = beforeSearch.bestMoveUci,
+        boardBefore = boardBefore,
+        boardAfter = boardAfter,
+        beforeSearch = beforeSearch,
+        afterSearch = afterSearch,
         bestMoveSan = bestMoveSan,
-        bestPvUci = beforeSearch.pvUci.take(4),
-        bestPvSan = bestPvSan,
         refutationPvUci = refutationPvUci,
         refutationPvSan = refutationPvSan,
-        category = explained.category,
-        explanation = explained.explanation,
-        winProbBeforeWhite = wpBeforeWhite,
-        winProbAfterWhite = wpAfterWhite,
-        moveAccuracy = moveAcc,
-        targetHintSquares = explained.targetSquares,
+      )
+      if (openingBookEntry != null) {
+        base.copy(explanation = "${base.explanation} Named in ${openingBookEntry.eco} (${openingBookEntry.name}), though tactically unsound.")
+      } else {
+        base
+      }
+    } else {
+      explainPositiveMove(
+        move = move,
+        quality = quality,
+        boardBefore = boardBefore,
+        boardAfter = boardAfter,
+        beforeSearch = beforeSearch,
+        afterSearch = afterSearch,
+        playedMove = playedMoveObj,
+        openingBookEntry = openingBookEntry,
+        sacrificePiece = sacrificePiece,
       )
     }
+
+    return AnalyzedMove(
+      ply = move.ply,
+      san = move.san,
+      uci = move.uci,
+      fenBefore = move.fenBefore,
+      fenAfter = move.fenAfter,
+      isWhiteMove = move.isWhiteMove,
+      evalBeforeWhiteCp = beforeSearch.scoreWhiteCp,
+      evalAfterWhiteCp = afterSearch.scoreWhiteCp,
+      cpLoss = cpLoss,
+      quality = quality,
+      bestMoveUci = beforeSearch.bestMoveUci,
+      bestMoveSan = bestMoveSan,
+      bestPvUci = beforeSearch.pvUci.take(4),
+      bestPvSan = bestPvSan,
+      refutationPvUci = refutationPvUci,
+      refutationPvSan = refutationPvSan,
+      category = explained.category,
+      explanation = explained.explanation,
+      winProbBeforeWhite = wpBeforeWhite,
+      winProbAfterWhite = wpAfterWhite,
+      moveAccuracy = moveAcc,
+      targetHintSquares = explained.targetSquares,
+    )
   }
 
   private data class MoveExplanation(
@@ -346,6 +446,7 @@ class BlunderAnalyzer(
     val sans = mutableListOf<String>()
     for (uci in pvUci) {
       val move = ChessHelpers.uciToMove(uci, board.sideToMove) ?: break
+      if (board.getPiece(move.from) == Piece.NONE) break
       val san = ChessHelpers.computeSan(board, move)
       if (!board.doMove(move, true)) break
       sans.add(san)
@@ -361,6 +462,8 @@ class BlunderAnalyzer(
     beforeSearch: EngineSearchResult,
     afterSearch: EngineSearchResult,
     playedMove: Move?,
+    openingBookEntry: OpeningBookEntry? = null,
+    sacrificePiece: Piece? = null,
   ): MoveExplanation {
     val moverSide = if (move.isWhiteMove) Side.WHITE else Side.BLACK
     val oppSide = moverSide.flip()
@@ -368,26 +471,13 @@ class BlunderAnalyzer(
     val destIdx = destSq?.let { ChessHelpers.squareToIndex(it) }
     val targets = mutableListOf<Int>()
 
-    if (quality == MoveQuality.BRILLIANT && playedMove != null) {
-      val sacPiece = detectMeaningfulSacrifice(
-        boardBefore = boardBefore,
-        playedMove = playedMove,
-        boardAfter = boardAfter,
-        moverSide = moverSide,
-        ply = move.ply,
-        wpAfterMover = winProbForMover(afterSearch.scoreWhiteCp, move.isWhiteMove),
-      )
+    if (quality == MoveQuality.BOOK) {
       if (destIdx != null) targets += destIdx
-      val sacName = sacPiece?.let { ChessHelpers.pieceDisplayName(it.pieceType) } ?: "material"
-      val extra = if (boardAfter.isKingAttacked) {
-        "with check to rip open the King"
-      } else {
-        "launching a sharp tactical attack"
-      }
+      val detail = openingBookEntry?.let { "${it.eco}: ${it.name}" } ?: ""
       return MoveExplanation(
         category = null,
-        explanation = "Brilliant sacrifice leaving your $sacName under fire, $extra.",
-        targetSquares = targets.distinct(),
+        explanation = detail,
+        targetSquares = targets,
       )
     }
 
@@ -396,10 +486,22 @@ class BlunderAnalyzer(
         (!move.isWhiteMove && afterSearch.scoreWhiteCp < -5000))
     if (moverMateFound) {
       boardAfter.getKingSquare(oppSide).takeIf { it != Square.NONE }?.let { targets += ChessHelpers.squareToIndex(it) }
-      val prefix = if (quality == MoveQuality.GREAT) "Only winning move! " else ""
+      val prefix = if (quality == MoveQuality.GREAT) "Only winning move. " else ""
       return MoveExplanation(
         category = null,
-        explanation = "${prefix}Forces a checkmate sequence against the ${if (move.isWhiteMove) "Black" else "White"} King.",
+        explanation = "${prefix}Forced checkmate.",
+        targetSquares = targets.distinct(),
+      )
+    }
+
+    if (sacrificePiece != null && (quality == MoveQuality.GREAT || quality == MoveQuality.BEST)) {
+      if (destIdx != null) targets += destIdx
+      val sacName = ChessHelpers.pieceDisplayName(sacrificePiece.pieceType)
+      val prefix = if (quality == MoveQuality.GREAT) "Only strong move. " else ""
+      val checkNote = if (boardAfter.isKingAttacked) " with check" else ""
+      return MoveExplanation(
+        category = null,
+        explanation = "${prefix}Tactical sacrifice leaving your $sacName exposed$checkNote.",
         targetSquares = targets.distinct(),
       )
     }
@@ -407,17 +509,16 @@ class BlunderAnalyzer(
     val intent = playedMove?.let { describeMoveIntent(boardBefore, boardAfter, it, move.san, moverSide, oppSide, isMissed = false) }
     if (quality == MoveQuality.GREAT) {
       if (destIdx != null) targets += destIdx
-      val detail = intent?.text ?: "holds the position together under pressure"
+      val detail = intent?.text?.let { ": $it." } ?: " that holds."
       return MoveExplanation(
         category = null,
-        explanation = "Only strong move here — $detail.",
+        explanation = "Only strong move$detail",
         targetSquares = (targets + (intent?.highlightSquares ?: emptyList())).distinct(),
       )
     }
 
-    if (quality == MoveQuality.BEST) {
-      val text = intent?.text?.replaceFirstChar { it.uppercase() }?.plus(".")
-        ?: "Strongest move in the position."
+    if (quality == MoveQuality.BEST || quality == MoveQuality.EXCELLENT || quality == MoveQuality.GOOD) {
+      val text = intent?.text?.let { "${it.replaceFirstChar { c -> c.uppercase() }}." } ?: ""
       return MoveExplanation(
         category = null,
         explanation = text,
@@ -425,19 +526,7 @@ class BlunderAnalyzer(
       )
     }
 
-    if (quality == MoveQuality.EXCELLENT) {
-      val text = intent?.text?.replaceFirstChar { it.uppercase() }?.plus(".")
-        ?: "Strong move that keeps your edge intact."
-      return MoveExplanation(
-        category = null,
-        explanation = text,
-        targetSquares = intent?.highlightSquares ?: emptyList(),
-      )
-    }
-
-    // MoveQuality.GOOD
-    val goodText = intent?.text?.let { "${it.replaceFirstChar { c -> c.uppercase() }}." } ?: ""
-    return MoveExplanation(category = null, explanation = goodText, targetSquares = emptyList())
+    return MoveExplanation(category = null, explanation = "", targetSquares = emptyList())
   }
 
   private fun explainBadMove(
@@ -477,7 +566,7 @@ class BlunderAnalyzer(
       }
       return MoveExplanation(
         category = BlunderCategory.MISSED_TACTIC,
-        explanation = "Missed a big advantage — $bestMoveSan kept heavy pressure.",
+        explanation = "Missed a big advantage. $bestMoveSan kept heavy pressure.",
         targetSquares = listOfNotNull(bestDestIdx),
       )
     }
@@ -584,6 +673,47 @@ class BlunderAnalyzer(
       }
     }
 
+    // 3b. Check Temporary Piece Sacrifice followed by Fork Recovery (e.g. 4. Nxe5! Nxe5 5. d4)
+    if (refutationPvUci.size >= 3 && refutationPvSan.size >= 3 && oppFirstMove != null && oppFirstSan != null) {
+      val movedPiece0 = boardAfter.getPiece(oppFirstMove.from)
+      val captured0 = boardAfter.getPiece(oppFirstMove.to)
+      val att0Val = if (movedPiece0 != Piece.NONE) ChessHelpers.pieceValueCp(movedPiece0.pieceType) else 0
+      val cap0Val = if (captured0 != Piece.NONE) ChessHelpers.pieceValueCp(captured0.pieceType) else 0
+      val isSacrificeOffer = att0Val >= 300 &&
+        att0Val > cap0Val + 100 &&
+        boardAfter.squareAttackedBy(oppFirstMove.to, moverSide) != 0L
+
+      if (isSacrificeOffer) {
+        val simBoard = boardAfter.clone()
+        val replyMove = ChessHelpers.uciToMove(refutationPvUci[1], moverSide)
+        val followMove = ChessHelpers.uciToMove(refutationPvUci[2], oppSide)
+        if (replyMove != null &&
+          followMove != null &&
+          replyMove.to == oppFirstMove.to &&
+          simBoard.doMove(oppFirstMove, true) &&
+          simBoard.doMove(replyMove, true) &&
+          simBoard.doMove(followMove, true)
+        ) {
+          val forks = detectForkTargets(simBoard, followMove.to, oppSide, moverSide)
+          if (forks.size >= 2) {
+            val san1 = refutationPvSan[1]
+            val san2 = refutationPvSan[2]
+            val oppPieceName = ChessHelpers.pieceDisplayName(movedPiece0.pieceType).lowercase()
+            return MoveExplanation(
+              category = BlunderCategory.FORK_OR_PIN,
+              explanation = "Allows a temporary $oppPieceName sacrifice ($oppFirstSan). Best play trades evenly after $san2 forks your ${forks[0].name} and ${forks[1].name}, giving $oppName the stronger center ($oppFirstSan, $san1, $san2).",
+              targetSquares = listOf(
+                ChessHelpers.squareToIndex(oppFirstMove.to),
+                ChessHelpers.squareToIndex(followMove.to),
+                forks[0].sqIndex,
+                forks[1].sqIndex,
+              ).distinct(),
+            )
+          }
+        }
+      }
+    }
+
     // 4. Check Bad Trade / Material Loss across the 4-ply refutation PV
     val materialStart = materialBalanceFor(boardAfter, moverSide)
     val pvTraceBoard = boardAfter.clone()
@@ -645,23 +775,10 @@ class BlunderAnalyzer(
       }
     }
 
-    // 6. Positional fallback
-    val fallback = if (bestMoveSan != null) {
-      if (quality == MoveQuality.INACCURACY) {
-        "Slight positional slip — $bestMoveSan kept stronger piece coordination."
-      } else {
-        "Slips the initiative — $bestMoveSan kept stronger piece coordination."
-      }
-    } else {
-      if (quality == MoveQuality.INACCURACY) {
-        "Slight positional slip, letting your opponent ease into the game."
-      } else {
-        "Allows your opponent to take the initiative."
-      }
-    }
+    // 6. Quiet positional slip: omit filler prose and let eval, arrows, and Show Line speak
     return MoveExplanation(
       category = BlunderCategory.POSITIONAL,
-      explanation = fallback,
+      explanation = "",
       targetSquares = listOfNotNull(bestDestIdx),
     )
   }
@@ -780,118 +897,11 @@ class BlunderAnalyzer(
       }
     }
 
-    // Knight or Bishop activation / development
-    val fromRank = move.from.rank.ordinal
-    val toRank = move.to.rank.ordinal
-    val fromFile = move.from.file.ordinal
-    val toFile = move.to.file.ordinal
-    val homeBackRank = if (moverSide == Side.WHITE) 0 else 7
-    val centralFiles = 2..5
-    val centralRanks = 2..5
-    val toCenter = toFile in centralFiles && toRank in centralRanks
-
-    if (movedPiece.pieceType == PieceType.KNIGHT || movedPiece.pieceType == PieceType.BISHOP) {
-      if (fromRank == homeBackRank) {
-        return IntentDescription(
-          text = if (isMissed) {
-            if (toCenter) "should have activated your $pieceName toward the center with $moveSan"
-            else "should have developed your $pieceName to $toName ($moveSan)"
-          } else {
-            if (toCenter) "activates your $pieceName toward the center"
-            else "develops your $pieceName into the game"
-          },
-          highlightSquares = listOf(toIdx),
-        )
-      }
-      val fromEdgeOrBack = fromFile == 0 || fromFile == 7 || (moverSide == Side.WHITE && fromRank <= 1) || (moverSide == Side.BLACK && fromRank >= 6)
-      if (fromEdgeOrBack && toCenter) {
-        return IntentDescription(
-          text = if (isMissed) {
-            "should have activated your $pieceName from the edge to $toName ($moveSan)"
-          } else {
-            "activates your $pieceName to a stronger central square on $toName"
-          },
-          highlightSquares = listOf(toIdx),
-        )
-      }
-    }
-
-    // Rook to open or semi-open file
-    if (movedPiece.pieceType == PieceType.ROOK && fromFile != toFile) {
-      val friendlyPawnsOnFile = countPawnsOnFile(boardAfter, toFile, moverSide)
-      if (friendlyPawnsOnFile == 0) {
-        val oppPawnsOnFile = countPawnsOnFile(boardAfter, toFile, oppSide)
-        val fileChar = 'a' + toFile
-        val fileType = if (oppPawnsOnFile == 0) "open" else "semi-open"
-        return IntentDescription(
-          text = if (isMissed) {
-            "should have claimed the $fileType $fileChar-file with your Rook ($moveSan)"
-          } else {
-            "claims the $fileType $fileChar-file with your Rook"
-          },
-          highlightSquares = listOf(toIdx),
-        )
-      }
-    }
-
-    // Central pawn push
-    if (movedPiece.pieceType == PieceType.PAWN && toFile in 2..4 && toRank in 3..4) {
-      return IntentDescription(
-        text = if (isMissed) {
-          "should have contested the center with $moveSan"
-        } else {
-          "claims space in the center"
-        },
-        highlightSquares = listOf(toIdx),
-      )
-    }
-
-    // King activation in endgame
-    if (movedPiece.pieceType == PieceType.KING && totalNonKingMaterial(boardAfter) <= 2600 &&
-      ((moverSide == Side.WHITE && toRank > fromRank) || (moverSide == Side.BLACK && toRank < fromRank))
-    ) {
-      return IntentDescription(
-        text = if (isMissed) {
-          "should have activated your King forward to $toName ($moveSan)"
-        } else {
-          "activates your King toward the center for the endgame"
-        },
-        highlightSquares = listOf(toIdx),
-      )
-    }
-
-    // Queen / Rook / Bishop aggressive king-zone intrusion & direct pressure
-    if (movedPiece.pieceType in listOf(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP)) {
-      val oppKingSq = boardAfter.getKingSquare(oppSide)
-      if (oppKingSq != Square.NONE) {
-        val distToKingAfter = maxOf(
-          kotlin.math.abs(move.to.file.ordinal - oppKingSq.file.ordinal),
-          kotlin.math.abs(move.to.rank.ordinal - oppKingSq.rank.ordinal),
-        )
-        val distToKingBefore = maxOf(
-          kotlin.math.abs(move.from.file.ordinal - oppKingSq.file.ordinal),
-          kotlin.math.abs(move.from.rank.ordinal - oppKingSq.rank.ordinal),
-        )
-        val targetsFromDest = detectForkTargets(boardAfter, move.to, moverSide, oppSide)
-        if (distToKingAfter <= 2 && distToKingAfter < distToKingBefore) {
-          val targetSuffix = targetsFromDest.firstOrNull()?.let { " and pressures ${it.name} on ${it.sqName}" } ?: ""
-          return IntentDescription(
-            text = if (isMissed) {
-              "should have invaded near the enemy King with $moveSan$targetSuffix"
-            } else {
-              "pressures the enemy King zone from $toName$targetSuffix"
-            },
-            highlightSquares = (listOf(toIdx) + targetsFromDest.take(1).map { it.sqIndex }).distinct(),
-          )
-        }
-      }
-    }
-
     // Check given
     if (boardAfter.isKingAttacked) {
       val kingIdx = boardAfter.getKingSquare(oppSide).takeIf { it != Square.NONE }?.let { ChessHelpers.squareToIndex(it) }
       return IntentDescription(
-        text = if (isMissed) "should have given check with $moveSan" else "seizes the initiative with check",
+        text = if (isMissed) "missed check with $moveSan" else "gives check",
         highlightSquares = listOfNotNull(toIdx, kingIdx).distinct(),
       )
     }

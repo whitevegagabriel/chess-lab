@@ -80,6 +80,8 @@ import com.example.ui.theme.styleFor
 @Composable
 fun SettingsDialog(
   hapticsEnabled: Boolean,
+  showBestLines: Boolean = true,
+  showMoveRatings: Boolean = true,
   ratingScale: RatingScale,
   mistakeReviewThreshold: MistakeReviewThreshold = MistakeReviewThreshold.MISTAKES,
   designLanguage: DesignLanguage = DesignLanguage.MATERIAL_EXPRESSIVE,
@@ -89,6 +91,8 @@ fun SettingsDialog(
   royalPrototype: RoyalPrototype = RoyalPrototype.TACTILE,
   hasSampleData: Boolean = false,
   onToggleHaptics: (Boolean) -> Unit,
+  onToggleShowBestLines: (Boolean) -> Unit = {},
+  onToggleShowMoveRatings: (Boolean) -> Unit = {},
   onSelectRatingScale: (RatingScale) -> Unit,
   onSelectMistakeReviewThreshold: (MistakeReviewThreshold) -> Unit = {},
   onSelectDesignLanguage: (DesignLanguage) -> Unit = {},
@@ -380,6 +384,100 @@ fun SettingsDialog(
 
         ThemedDivider()
 
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(
+            modifier = Modifier
+              .weight(1f)
+              .padding(end = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+          ) {
+            Text(
+              text = "Show best lines",
+              style = MaterialTheme.typography.titleMedium,
+              color = style.textPrimary,
+            )
+            Text(
+              text = "Show best move and reply arrows on the analysis board",
+              style = MaterialTheme.typography.labelMedium,
+              color = style.textSecondary,
+            )
+          }
+          Switch(
+            checked = showBestLines,
+            onCheckedChange = onToggleShowBestLines,
+            thumbContent = {
+              Icon(
+                imageVector = if (showBestLines) Icons.Outlined.Check else Icons.Outlined.Close,
+                contentDescription = null,
+                modifier = Modifier.size(SwitchDefaults.IconSize),
+              )
+            },
+            colors = SwitchDefaults.colors(
+              checkedThumbColor = style.onAccentPrimary,
+              checkedIconColor = style.accentPrimary,
+              checkedTrackColor = style.accentPrimary,
+              uncheckedThumbColor = style.textSecondary,
+              uncheckedIconColor = style.dialogSurface,
+              uncheckedTrackColor = style.surfaceElevated,
+              uncheckedBorderColor = style.outline,
+            ),
+            modifier = Modifier.testTag("settings_show_best_lines_switch"),
+          )
+        }
+
+        ThemedDivider()
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(
+            modifier = Modifier
+              .weight(1f)
+              .padding(end = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+          ) {
+            Text(
+              text = "Show move ratings",
+              style = MaterialTheme.typography.titleMedium,
+              color = style.textPrimary,
+            )
+            Text(
+              text = "Show move badges, quality labels, and coach ratings in analysis",
+              style = MaterialTheme.typography.labelMedium,
+              color = style.textSecondary,
+            )
+          }
+          Switch(
+            checked = showMoveRatings,
+            onCheckedChange = onToggleShowMoveRatings,
+            thumbContent = {
+              Icon(
+                imageVector = if (showMoveRatings) Icons.Outlined.Check else Icons.Outlined.Close,
+                contentDescription = null,
+                modifier = Modifier.size(SwitchDefaults.IconSize),
+              )
+            },
+            colors = SwitchDefaults.colors(
+              checkedThumbColor = style.onAccentPrimary,
+              checkedIconColor = style.accentPrimary,
+              checkedTrackColor = style.accentPrimary,
+              uncheckedThumbColor = style.textSecondary,
+              uncheckedIconColor = style.dialogSurface,
+              uncheckedTrackColor = style.surfaceElevated,
+              uncheckedBorderColor = style.outline,
+            ),
+            modifier = Modifier.testTag("settings_show_move_ratings_switch"),
+          )
+        }
+
+        ThemedDivider()
+
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
             text = "Elo rating scale",
@@ -552,7 +650,7 @@ fun SettingsDialog(
                 text = if (logCount == 0) {
                   "No crashes or errors recorded"
                 } else {
-                  "$logCount recorded ${if (logCount == 1) "entry" else "entries"} — tap to view"
+                  "$logCount recorded ${if (logCount == 1) "entry" else "entries"}. Tap to view"
                 },
                 style = MaterialTheme.typography.labelMedium,
                 color = if (logCount > 0) style.evalMistake else style.textSecondary,
@@ -589,7 +687,7 @@ fun SettingsDialog(
               )
             }
             Text(
-              text = "Adds 3 analyzed games with mistakes for replay.",
+              text = "Adds 3 sample games and runs real Stockfish analysis.",
               style = MaterialTheme.typography.labelMedium,
               color = style.textSecondary,
             )

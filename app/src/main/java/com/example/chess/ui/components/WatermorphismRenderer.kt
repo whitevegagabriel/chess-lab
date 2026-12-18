@@ -40,6 +40,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.GenericShape
+import com.example.chess.platform.CrossPlatformGap
+import com.example.chess.platform.PlatformCapability
+import com.example.chess.platform.PlatformTarget
 import com.example.ui.theme.KnightLabStyle
 import kotlinx.coroutines.channels.Channel
 import kotlin.math.PI
@@ -178,6 +181,12 @@ half4 main(float2 fragCoord) {
 """
 
 @Stable
+@CrossPlatformGap(
+  target = PlatformTarget.ANDROID,
+  capability = PlatformCapability.RUNTIME_SHADER,
+  dropInContract = "Replace android.graphics.RuntimeShader/Bitmap with Skiko org.jetbrains.skia.RuntimeEffect (same AGSL/SkSL source) and Skia Bitmap/Shader",
+  notes = "DROPLET_SURFACE_AGSL is already valid SkSL; Skiko RuntimeEffect provides 1:1 shader parity on Desktop/iOS/Wasm.",
+)
 class WaterDropletState internal constructor(
   val gridCols: Int = 36,
   val gridRows: Int = 24,
@@ -713,7 +722,7 @@ fun Modifier.waterDropletWobbleLayer(
 }
 
 /**
- * Subtle, calm deep-water gradient backdrop — tranquil ocean depth with no busy noise.
+ * Subtle, calm deep-water gradient backdrop. Tranquil ocean depth with no busy noise.
  */
 internal fun DrawScope.drawSubtleWaterBackdrop(style: KnightLabStyle) {
   val w = size.width

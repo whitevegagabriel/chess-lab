@@ -101,4 +101,20 @@ class ExampleRobolectricTest {
     assertEquals(com.example.chess.model.RatingScale.LICHESS, reloaded.getRatingScale())
     assertEquals(1500, reloaded.getSelectedBotBaseElo())
   }
+
+  @Test
+  fun `show move ratings preference defaults enabled and persists independently from show best lines`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = com.example.chess.storage.AppPreferences(context)
+    org.junit.Assert.assertTrue(prefs.isShowMoveRatings())
+    org.junit.Assert.assertTrue(prefs.isShowBestLines())
+
+    prefs.setShowMoveRatings(false)
+    val reloaded = com.example.chess.storage.AppPreferences(context)
+    org.junit.Assert.assertFalse(reloaded.isShowMoveRatings())
+    org.junit.Assert.assertTrue(reloaded.isShowBestLines())
+
+    reloaded.setShowMoveRatings(true)
+    org.junit.Assert.assertTrue(com.example.chess.storage.AppPreferences(context).isShowMoveRatings())
+  }
 }

@@ -101,6 +101,8 @@ class MainActivity : ComponentActivity() {
         val drillState by chessViewModel.drillState.collectAsStateWithLifecycle()
         val hasSampleData by chessViewModel.hasSampleData.collectAsStateWithLifecycle()
         val ratingScale by chessViewModel.ratingScale.collectAsStateWithLifecycle()
+        val showBestLines by chessViewModel.showBestLines.collectAsStateWithLifecycle()
+        val showMoveRatings by chessViewModel.showMoveRatings.collectAsStateWithLifecycle()
         val mistakeReviewThreshold by chessViewModel.mistakeReviewThreshold.collectAsStateWithLifecycle()
 
         val lifecycleOwner = LocalLifecycleOwner.current
@@ -135,6 +137,8 @@ class MainActivity : ComponentActivity() {
               savedGames = homeState.savedGames,
               drillSummary = drillSummary,
               hapticsEnabled = hapticsEnabled,
+              showBestLines = showBestLines,
+              showMoveRatings = showMoveRatings,
               ratingScale = ratingScale,
               mistakeReviewThreshold = mistakeReviewThreshold,
               designLanguage = designLanguage,
@@ -174,6 +178,8 @@ class MainActivity : ComponentActivity() {
                 result
               },
               onToggleHaptics = chessViewModel::setHapticsEnabled,
+              onToggleShowBestLines = chessViewModel::setShowBestLines,
+              onToggleShowMoveRatings = chessViewModel::setShowMoveRatings,
               onSelectRatingScale = chessViewModel::setRatingScale,
               onSelectMistakeReviewThreshold = chessViewModel::setMistakeReviewThreshold,
               onSelectDesignLanguage = chessViewModel::setDesignLanguage,
@@ -190,6 +196,8 @@ class MainActivity : ComponentActivity() {
             GameScreen(
               state = gameState,
               hapticsEnabled = hapticsEnabled,
+              showBestLines = showBestLines,
+              showMoveRatings = showMoveRatings,
               ratingScale = ratingScale,
               mistakeReviewThreshold = mistakeReviewThreshold,
               designLanguage = designLanguage,
@@ -199,6 +207,8 @@ class MainActivity : ComponentActivity() {
               royalPrototype = royalPrototype,
               hasSampleData = hasSampleData,
               onToggleHaptics = chessViewModel::setHapticsEnabled,
+              onToggleShowBestLines = chessViewModel::setShowBestLines,
+              onToggleShowMoveRatings = chessViewModel::setShowMoveRatings,
               onSelectRatingScale = chessViewModel::setRatingScale,
               onSelectMistakeReviewThreshold = chessViewModel::setMistakeReviewThreshold,
               onSelectDesignLanguage = chessViewModel::setDesignLanguage,
@@ -229,6 +239,8 @@ class MainActivity : ComponentActivity() {
             AnalysisScreen(
               state = analysisState,
               hapticsEnabled = hapticsEnabled,
+              showBestLines = showBestLines,
+              showMoveRatings = showMoveRatings,
               ratingScale = ratingScale,
               mistakeReviewThreshold = mistakeReviewThreshold,
               designLanguage = designLanguage,
@@ -238,6 +250,9 @@ class MainActivity : ComponentActivity() {
               royalPrototype = royalPrototype,
               hasSampleData = hasSampleData,
               onToggleHaptics = chessViewModel::setHapticsEnabled,
+              onToggleShowBestLines = chessViewModel::setShowBestLines,
+              onToggleShowMoveRatings = chessViewModel::setShowMoveRatings,
+              onToggleRetryHint = chessViewModel::setShowRetryHint,
               onSelectRatingScale = chessViewModel::setRatingScale,
               onSelectMistakeReviewThreshold = chessViewModel::setMistakeReviewThreshold,
               onSelectDesignLanguage = chessViewModel::setDesignLanguage,
@@ -252,10 +267,9 @@ class MainActivity : ComponentActivity() {
               onSelectPly = chessViewModel::selectAnalysisPly,
               onPrevBlunder = chessViewModel::prevBlunder,
               onNextBlunder = chessViewModel::nextBlunder,
-              onPlayRefutationStep = chessViewModel::playRefutationStep,
-              onToggleAutoPlayFollowUp = chessViewModel::toggleAutoPlayFollowUp,
               onRetrySelectedMove = chessViewModel::retrySelectedMove,
-              onResetRefutation = chessViewModel::resetRefutation,
+              onRetryBranchMove = chessViewModel::retryBranchMove,
+              onShowLine = chessViewModel::showSelectedMoveLine,
               onStepBack = chessViewModel::stepAnalysisBackward,
               onStepForward = chessViewModel::stepAnalysisForward,
               onSquareTap = chessViewModel::onAnalysisSquareTap,

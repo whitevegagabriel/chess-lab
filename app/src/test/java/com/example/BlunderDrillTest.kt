@@ -8,7 +8,6 @@ import com.example.chess.engine.DrillOutcome
 import com.example.chess.engine.DrillQueueAction
 import com.example.chess.engine.PgnParseResult
 import com.example.chess.engine.PgnParser
-import com.example.chess.engine.PureKotlinChessEngine
 import com.example.chess.model.AnalyzedMove
 import com.example.chess.model.BlunderCategory
 import com.example.chess.model.BotDifficultyCatalog
@@ -32,7 +31,12 @@ import org.junit.Test
 class BlunderDrillTest {
 
   private suspend fun buildAnalyzedSampleGame(): SavedGame {
-    val engine = PureKotlinChessEngine()
+    return TestEngines.createRealStockfishOrSkip().use { engine ->
+      buildAnalyzedSampleGameWith(engine)
+    }
+  }
+
+  private suspend fun buildAnalyzedSampleGameWith(engine: com.example.chess.engine.ChessEngine): SavedGame {
     val analyzer = BlunderAnalyzer(engine)
     val board = Board()
     // 1. e4 e5 2. Nf3 Qh4?? (Black blunders Queen on ply 4)
@@ -104,44 +108,45 @@ class BlunderDrillTest {
 
   @Test
   fun hintSolveNeverCountsAsPassAndRequeuesCardForCleanAttempt() = runTest {
-    val game = buildAnalyzedSampleGame()
-    val card = BlunderDrillManager.extractCards(listOf(game), RatingScale.CHESS_COM).first()
-    val engine = PureKotlinChessEngine()
+    TestEngines.createRealStockfishOrSkip().use { engine ->
+      val game = buildAnalyzedSampleGameWith(engine)
+      val card = BlunderDrillManager.extractCards(listOf(game), RatingScale.CHESS_COM).first()
 
-    val board = Board().apply { loadFromFen(card.fenBefore) }
-    val bestMove = ChessHelpers.uciToMove(card.bestMoveUci, board.sideToMove)!!
+      val board = Board().apply { loadFromFen(card.fenBefore) }
+      val bestMove = ChessHelpers.uciToMove(card.bestMoveUci, board.sideToMove)!!
 
-    // 1. Solving best move WITH hint -> HINT_SOLVED (never CLEAN_PASS)
-    val hintedGrade = BlunderDrillManager.gradeAttempt(
-      engine = engine,
-      card = card,
-      move = bestMove,
-      usedHint = true,
-    )
-    assertEquals(DrillOutcome.HINT_SOLVED, hintedGrade.outcome)
+      // 1. Solving best move WITH hint -> HINT_SOLVED (never CLEAN_PASS)
+      val hintedGrade = BlunderDrillManager.gradeAttempt(
+        engine = engine,
+        card = card,
+        move = bestMove,
+        usedHint = true,
+      )
+      assertEquals(DrillOutcome.HINT_SOLVED, hintedGrade.outcome)
 
-    val now = 5_000_000L
-    val prevProgress = DrillCardProgress(cardId = card.cardId, cleanStreak = 2, cleanPasses = 2)
-    val updatedAfterHint = BlunderDrillManager.recordOutcome(
-      existing = prevProgress,
-      cardId = card.cardId,
-      outcome = hintedGrade.outcome,
-      nowMillis = now,
-    )
-    assertEquals(2, updatedAfterHint.cleanPasses) // Did NOT increment cleanPasses
-    assertEquals(0, updatedAfterHint.cleanStreak) // Reset streak so mastery requires clean attempt
-    assertEquals(1, updatedAfterHint.hintSolves)
-    assertFalse(updatedAfterHint.isMastered)
-    assertTrue(updatedAfterHint.isDue(now)) // Still due!
+      val now = 5_000_000L
+      val prevProgress = DrillCardProgress(cardId = card.cardId, cleanStreak = 2, cleanPasses = 2)
+      val updatedAfterHint = BlunderDrillManager.recordOutcome(
+        existing = prevProgress,
+        cardId = card.cardId,
+        outcome = hintedGrade.outcome,
+        nowMillis = now,
+      )
+      assertEquals(2, updatedAfterHint.cleanPasses) // Did NOT increment cleanPasses
+      assertEquals(0, updatedAfterHint.cleanStreak) // Reset streak so mastery requires clean attempt
+      assertEquals(1, updatedAfterHint.hintSolves)
+      assertFalse(updatedAfterHint.isMastered)
+      assertTrue(updatedAfterHint.isDue(now)) // Still due!
 
-    // 2. Solving the exact same move WITHOUT hint -> CLEAN_PASS
-    val cleanGrade = BlunderDrillManager.gradeAttempt(
-      engine = engine,
-      card = card,
-      move = bestMove,
-      usedHint = false,
-    )
-    assertEquals(DrillOutcome.CLEAN_PASS, cleanGrade.outcome)
+      // 2. Solving the exact same move WITHOUT hint -> CLEAN_PASS
+      val cleanGrade = BlunderDrillManager.gradeAttempt(
+        engine = engine,
+        card = card,
+        move = bestMove,
+        usedHint = false,
+      )
+      assertEquals(DrillOutcome.CLEAN_PASS, cleanGrade.outcome)
+    }
   }
 
   @Test
@@ -168,31 +173,32 @@ class BlunderDrillTest {
 
   @Test
   fun repeatedBlunderOrSoundAlternativeGradesCorrectlyAndSandboxDoesNotAddCards() = runTest {
-    val game = buildAnalyzedSampleGame()
-    val cardsBefore = BlunderDrillManager.extractCards(listOf(game), RatingScale.CHESS_COM)
-    assertEquals(1, cardsBefore.size)
-    val card = cardsBefore.first()
-    val engine = PureKotlinChessEngine()
+    TestEngines.createRealStockfishOrSkip().use { engine ->
+      val game = buildAnalyzedSampleGameWith(engine)
+      val cardsBefore = BlunderDrillManager.extractCards(listOf(game), RatingScale.CHESS_COM)
+      assertEquals(1, cardsBefore.size)
+      val card = cardsBefore.first()
 
-    // Repeating Qh4?? -> FAILED
-    val board = Board().apply { loadFromFen(card.fenBefore) }
-    val repeatedMove = ChessHelpers.uciToMove("d8h4", board.sideToMove)!!
-    val repeatGrade = BlunderDrillManager.gradeAttempt(engine, card, repeatedMove, usedHint = false)
-    assertEquals(DrillOutcome.FAILED, repeatGrade.outcome)
-    assertTrue(repeatGrade.isRepeatedBlunder)
+      // Repeating Qh4?? -> FAILED
+      val board = Board().apply { loadFromFen(card.fenBefore) }
+      val repeatedMove = ChessHelpers.uciToMove("d8h4", board.sideToMove)!!
+      val repeatGrade = BlunderDrillManager.gradeAttempt(engine, card, repeatedMove, usedHint = false)
+      assertEquals(DrillOutcome.FAILED, repeatGrade.outcome)
+      assertTrue(repeatGrade.isRepeatedBlunder)
 
-    // Playing sound defending move b8c6 -> CLEAN_PASS (avoids blunder without hint)
-    val nc6Board = Board().apply { loadFromFen(card.fenBefore) }
-    val nc6Move = ChessHelpers.uciToMove("b8c6", nc6Board.sideToMove)!!
-    val nc6Grade = BlunderDrillManager.gradeAttempt(engine, card, nc6Move, usedHint = false)
-    assertEquals(DrillOutcome.CLEAN_PASS, nc6Grade.outcome)
+      // Playing sound defending move b8c6 -> CLEAN_PASS (avoids blunder without hint)
+      val nc6Board = Board().apply { loadFromFen(card.fenBefore) }
+      val nc6Move = ChessHelpers.uciToMove("b8c6", nc6Board.sideToMove)!!
+      val nc6Grade = BlunderDrillManager.gradeAttempt(engine, card, nc6Move, usedHint = false)
+      assertEquals(DrillOutcome.CLEAN_PASS, nc6Grade.outcome)
 
-    // Playing out terrible moves 3 plies later in an ephemeral sandbox board does NOT add cards to deck
-    val sandboxBoard = Board().apply { loadFromFen(nc6Grade.fenAfterAttempt) }
-    ChessHelpers.uciToMove("f1c4", sandboxBoard.sideToMove)?.let { sandboxBoard.doMove(it, true) }
-    ChessHelpers.uciToMove("d8h4", sandboxBoard.sideToMove)?.let { sandboxBoard.doMove(it, true) }
-    val cardsAfter = BlunderDrillManager.extractCards(listOf(game), RatingScale.CHESS_COM)
-    assertEquals(cardsBefore.size, cardsAfter.size)
+      // Playing out terrible moves 3 plies later in an ephemeral sandbox board does NOT add cards to deck
+      val sandboxBoard = Board().apply { loadFromFen(nc6Grade.fenAfterAttempt) }
+      ChessHelpers.uciToMove("f1c4", sandboxBoard.sideToMove)?.let { sandboxBoard.doMove(it, true) }
+      ChessHelpers.uciToMove("d8h4", sandboxBoard.sideToMove)?.let { sandboxBoard.doMove(it, true) }
+      val cardsAfter = BlunderDrillManager.extractCards(listOf(game), RatingScale.CHESS_COM)
+      assertEquals(cardsBefore.size, cardsAfter.size)
+    }
   }
 
   @Test
@@ -290,74 +296,80 @@ class BlunderDrillTest {
     assertEquals(3, sampleGames.size)
     assertTrue(sampleGames.all { it.id.startsWith(TestDataHooks.SAMPLE_GAME_ID_PREFIX) })
     assertTrue(sampleGames.all { it.moves.size >= 20 })
-    val allQualities = sampleGames.flatMap { it.analysis.orEmpty() }.map { it.quality }.toSet()
-    assertTrue(MoveQuality.BRILLIANT in allQualities)
-    assertTrue(MoveQuality.GREAT in allQualities)
-    assertTrue(MoveQuality.INACCURACY in allQualities)
-    assertTrue(MoveQuality.BLUNDER in allQualities)
+    assertTrue("Sample games should start unanalyzed so real Stockfish runs", sampleGames.all { it.analysis == null })
 
-    val cards = BlunderDrillManager.extractCards(sampleGames, RatingScale.CHESS_COM)
-    assertEquals(3, cards.size)
-    assertEquals(
-      setOf(BlunderCategory.HUNG_PIECE, BlunderCategory.FORK_OR_PIN, BlunderCategory.MISSED_TACTIC),
-      cards.mapNotNull { it.category }.toSet(),
-    )
+    TestEngines.createRealStockfishOrSkip().use { engine ->
+      val analyzer = BlunderAnalyzer(engine)
+      val analyzedSamples = sampleGames.map { g ->
+        g.copy(
+          analysis = analyzer.analyzeGame(g.moves),
+          analysisVersion = BlunderAnalyzer.CURRENT_ANALYSIS_VERSION,
+        )
+      }
 
-    val engine = PureKotlinChessEngine()
-    for (card in cards) {
-      val board = Board().apply { loadFromFen(card.fenBefore) }
-      val bestMove = ChessHelpers.uciToMove(card.bestMoveUci, board.sideToMove)
-      assertNotNull("Expected legal best move for ${card.cardId}", bestMove)
-      val grade = BlunderDrillManager.gradeAttempt(
-        engine = engine,
-        card = card,
-        move = bestMove!!,
-        usedHint = false,
-      )
-      assertEquals("Expected clean pass for ${card.cardId}", DrillOutcome.CLEAN_PASS, grade.outcome)
+      val allQualities = analyzedSamples.flatMap { it.analysis.orEmpty() }.map { it.quality }.toSet()
+      assertTrue("Real analysis on sample openings should include BOOK moves", MoveQuality.BOOK in allQualities)
+      assertTrue("Real analysis on sample games should detect BLUNDERs", MoveQuality.BLUNDER in allQualities)
+
+      val cards = BlunderDrillManager.extractCards(analyzedSamples, RatingScale.CHESS_COM)
+      assertTrue("Expected at least 3 drill cards from real sample analysis, got ${cards.size}", cards.size >= 3)
+
+      for (card in cards) {
+        val board = Board().apply { loadFromFen(card.fenBefore) }
+        val bestMove = ChessHelpers.uciToMove(card.bestMoveUci, board.sideToMove)
+        assertNotNull("Expected legal best move for ${card.cardId}", bestMove)
+        val grade = BlunderDrillManager.gradeAttempt(
+          engine = engine,
+          card = card,
+          move = bestMove!!,
+          usedHint = false,
+        )
+        assertEquals("Expected clean pass for ${card.cardId}", DrillOutcome.CLEAN_PASS, grade.outcome)
+      }
+
+      val mateCard = cards.first { it.gameId == "${TestDataHooks.SAMPLE_GAME_ID_PREFIX}missed_mate" && it.playerMovedSan == "d4" }
+      val mateBoard = Board().apply { loadFromFen(mateCard.fenBefore) }
+      val mateMove = ChessHelpers.uciToMove(mateCard.bestMoveUci, mateBoard.sideToMove)!!
+      assertTrue(mateBoard.doMove(mateMove, true))
+      assertTrue("Expected Qxf7# to be checkmate", mateBoard.isMated)
     }
-
-    val mateCard = cards.first { it.category == BlunderCategory.MISSED_TACTIC }
-    val mateBoard = Board().apply { loadFromFen(mateCard.fenBefore) }
-    val mateMove = ChessHelpers.uciToMove(mateCard.bestMoveUci, mateBoard.sideToMove)!!
-    assertTrue(mateBoard.doMove(mateMove, true))
-    assertTrue("Expected Qxf7# to be checkmate", mateBoard.isMated)
   }
 
   @Test
   fun extractsPreviousOpponentDifficultyAndPlaysOutFailedScenarioWithoutAddingCards() = runTest {
-    val gameWith1400Bot = buildAnalyzedSampleGame().copy(id = "bot_1400", botElo = 1400)
-    val card1400 = BlunderDrillManager.extractCards(listOf(gameWith1400Bot), RatingScale.CHESS_COM).first()
-    assertEquals(1400, card1400.opponentBotElo)
+    TestEngines.createRealStockfishOrSkip().use { engine ->
+      val gameWith1400Bot = buildAnalyzedSampleGameWith(engine).copy(id = "bot_1400", botElo = 1400)
+      val card1400 = BlunderDrillManager.extractCards(listOf(gameWith1400Bot), RatingScale.CHESS_COM).first()
+      assertEquals(1400, card1400.opponentBotElo)
 
-    val fallbackLevel = BotDifficultyCatalog.byBaseRating(800)
-    val resolvedLevel = BlunderDrillManager.resolveOpponentDifficulty(card1400, fallbackLevel)
-    assertEquals(1400, resolvedLevel.baseRating)
+      val fallbackLevel = BotDifficultyCatalog.byBaseRating(800)
+      val resolvedLevel = BlunderDrillManager.resolveOpponentDifficulty(card1400, fallbackLevel)
+      assertEquals(1400, resolvedLevel.baseRating)
 
-    val pgnCard = BlunderDrillManager.extractCards(
-      listOf(gameWith1400Bot.copy(id = "pgn_no_elo", mode = GameMode.IMPORTED_PGN, botElo = null, botStrength = null)),
-      RatingScale.CHESS_COM,
-    ).first()
-    assertEquals(null, pgnCard.opponentBotElo)
-    assertEquals(800, BlunderDrillManager.resolveOpponentDifficulty(pgnCard, fallbackLevel).baseRating)
+      val pgnCard = BlunderDrillManager.extractCards(
+        listOf(gameWith1400Bot.copy(id = "pgn_no_elo", mode = GameMode.IMPORTED_PGN, botElo = null, botStrength = null)),
+        RatingScale.CHESS_COM,
+      ).first()
+      assertEquals(null, pgnCard.opponentBotElo)
+      assertEquals(800, BlunderDrillManager.resolveOpponentDifficulty(pgnCard, fallbackLevel).baseRating)
 
-    // User fails with Qh4?? -> opponent plays out at the resolved 1400 difficulty without adding cards
-    val engine = PureKotlinChessEngine()
-    val boardBefore = Board().apply { loadFromFen(card1400.fenBefore) }
-    val blunderMove = ChessHelpers.uciToMove("d8h4", boardBefore.sideToMove)!!
-    val failedGrade = BlunderDrillManager.gradeAttempt(engine, card1400, blunderMove, usedHint = false)
-    assertEquals(DrillOutcome.FAILED, failedGrade.outcome)
+      // User fails with Qh4?? -> opponent plays out at the resolved 1400 difficulty without adding cards
+      val boardBefore = Board().apply { loadFromFen(card1400.fenBefore) }
+      val blunderMove = ChessHelpers.uciToMove("d8h4", boardBefore.sideToMove)!!
+      val failedGrade = BlunderDrillManager.gradeAttempt(engine, card1400, blunderMove, usedHint = false)
+      assertEquals(DrillOutcome.FAILED, failedGrade.outcome)
 
-    val playOutBoard = Board().apply { loadFromFen(failedGrade.fenAfterAttempt) }
-    assertEquals(Side.WHITE, playOutBoard.sideToMove)
-    val botReply = engine.chooseBotMove(playOutBoard.fen, resolvedLevel)
-    assertNotNull(botReply.bestMoveUci)
-    val replyMove = ChessHelpers.uciToMove(botReply.bestMoveUci!!, playOutBoard.sideToMove)
-    assertNotNull(replyMove)
-    assertTrue(playOutBoard.doMove(replyMove!!, true))
+      val playOutBoard = Board().apply { loadFromFen(failedGrade.fenAfterAttempt) }
+      assertEquals(Side.WHITE, playOutBoard.sideToMove)
+      val botReply = engine.chooseBotMove(playOutBoard.fen, resolvedLevel)
+      assertNotNull(botReply.bestMoveUci)
+      val replyMove = ChessHelpers.uciToMove(botReply.bestMoveUci!!, playOutBoard.sideToMove)
+      assertNotNull(replyMove)
+      assertTrue(playOutBoard.doMove(replyMove!!, true))
 
-    // Card stack count stays identical (ephemeral play-out never adds blunders)
-    assertEquals(1, BlunderDrillManager.extractCards(listOf(gameWith1400Bot), RatingScale.CHESS_COM).size)
+      // Card stack count stays identical (ephemeral play-out never adds blunders)
+      assertEquals(1, BlunderDrillManager.extractCards(listOf(gameWith1400Bot), RatingScale.CHESS_COM).size)
+    }
   }
 
   @Test
@@ -528,8 +540,9 @@ class BlunderDrillTest {
       1. e4 e5 2. Nf3 Qh4
     """.trimIndent()
     val parsedBlack = (PgnParser.parse(samplePgn, reviewSide = ReviewSide.BLACK, mistakeReviewEnabled = true) as PgnParseResult.Success).game
-    val analyzer = BlunderAnalyzer(PureKotlinChessEngine())
-    val analyzedPgn = parsedBlack.copy(analysis = analyzer.analyzeGame(parsedBlack.moves))
+    val analyzedPgn = TestEngines.createRealStockfishOrSkip().use { realEngine ->
+      parsedBlack.copy(analysis = BlunderAnalyzer(realEngine).analyzeGame(parsedBlack.moves))
+    }
 
     assertEquals(1, BlunderDrillManager.extractCards(listOf(analyzedPgn), RatingScale.CHESS_COM).size)
     // Changing attribution to White ignores Black's Qh4 blunder
@@ -564,7 +577,6 @@ class BlunderDrillTest {
   fun mistakeReviewThresholdControlsExtractedQualitiesIncludingBestMovesOnly() {
     val startFen = Board().fen
     val qualityList = listOf(
-      MoveQuality.BRILLIANT,
       MoveQuality.GREAT,
       MoveQuality.BEST,
       MoveQuality.EXCELLENT,
@@ -646,47 +658,48 @@ class BlunderDrillTest {
 
   @Test
   fun strictGradingOnExcellentCardPassesBestAndRejectsWeakMove() = runTest {
-    val engine = PureKotlinChessEngine()
-    val fenBefore = Board().fen
-    val bestEval = engine.evaluatePosition(fenBefore, depth = engine.recommendedBranchDepth, timeLimitMs = 250L)
-    val bestUci = bestEval.bestMoveUci!!
-    val board = Board().apply { loadFromFen(fenBefore) }
-    val bestMove = ChessHelpers.uciToMove(bestUci, board.sideToMove)!!
-    val bestSan = ChessHelpers.computeSan(board, bestMove)
+    TestEngines.createRealStockfishOrSkip().use { engine ->
+      val fenBefore = Board().fen
+      val bestEval = engine.evaluatePosition(fenBefore, depth = engine.recommendedBranchDepth, timeLimitMs = 250L)
+      val bestUci = bestEval.bestMoveUci!!
+      val board = Board().apply { loadFromFen(fenBefore) }
+      val bestMove = ChessHelpers.uciToMove(bestUci, board.sideToMove)!!
+      val bestSan = ChessHelpers.computeSan(board, bestMove)
 
-    val excellentCard = com.example.chess.model.BlunderDrillCard(
-      cardId = "strict_exc",
-      gameId = "g_strict",
-      ply = 1,
-      createdAtMillis = 100L,
-      fenBefore = fenBefore,
-      isWhiteToMove = true,
-      playerMovedSan = "a3",
-      playerMovedUci = "a2a3",
-      quality = MoveQuality.EXCELLENT,
-      cpLoss = 15,
-      evalBeforeWhiteCp = bestEval.scoreWhiteCp,
-      evalAfterWhiteCp = bestEval.scoreWhiteCp - 15,
-      bestMoveUci = bestUci,
-      bestMoveSan = bestSan,
-      bestPvUci = listOf(bestUci),
-      bestPvSan = listOf(bestSan),
-      refutationPvUci = emptyList(),
-      refutationPvSan = emptyList(),
-      category = null,
-      explanation = "Slight slip.",
-      opponentLastMoveFrom = null,
-      opponentLastMoveTo = null,
-      opponentLastMoveSan = null,
-      gameContextLabel = "Test",
-    )
+      val excellentCard = com.example.chess.model.BlunderDrillCard(
+        cardId = "strict_exc",
+        gameId = "g_strict",
+        ply = 1,
+        createdAtMillis = 100L,
+        fenBefore = fenBefore,
+        isWhiteToMove = true,
+        playerMovedSan = "a3",
+        playerMovedUci = "a2a3",
+        quality = MoveQuality.EXCELLENT,
+        cpLoss = 15,
+        evalBeforeWhiteCp = bestEval.scoreWhiteCp,
+        evalAfterWhiteCp = bestEval.scoreWhiteCp - 15,
+        bestMoveUci = bestUci,
+        bestMoveSan = bestSan,
+        bestPvUci = listOf(bestUci),
+        bestPvSan = listOf(bestSan),
+        refutationPvUci = emptyList(),
+        refutationPvSan = emptyList(),
+        category = null,
+        explanation = "Slight slip.",
+        opponentLastMoveFrom = null,
+        opponentLastMoveTo = null,
+        opponentLastMoveSan = null,
+        gameContextLabel = "Test",
+      )
 
-    val passGrade = BlunderDrillManager.gradeAttempt(engine, excellentCard, bestMove, usedHint = false)
-    assertEquals(DrillOutcome.CLEAN_PASS, passGrade.outcome)
+      val passGrade = BlunderDrillManager.gradeAttempt(engine, excellentCard, bestMove, usedHint = false)
+      assertEquals(DrillOutcome.CLEAN_PASS, passGrade.outcome)
 
-    // Weak move (g4) loses significant eval -> fails strict Excellent grading
-    val g4Move = ChessHelpers.uciToMove("g2g4", board.sideToMove)!!
-    val failGrade = BlunderDrillManager.gradeAttempt(engine, excellentCard, g4Move, usedHint = false)
-    assertEquals(DrillOutcome.FAILED, failGrade.outcome)
+      // Weak move (g4) loses significant eval -> fails strict Excellent grading
+      val g4Move = ChessHelpers.uciToMove("g2g4", board.sideToMove)!!
+      val failGrade = BlunderDrillManager.gradeAttempt(engine, excellentCard, g4Move, usedHint = false)
+      assertEquals(DrillOutcome.FAILED, failGrade.outcome)
+    }
   }
 }

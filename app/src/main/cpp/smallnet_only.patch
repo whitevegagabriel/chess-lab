@@ -1,0 +1,42 @@
+--- a/src/evaluate.cpp
++++ b/src/evaluate.cpp
+@@ -60,6 +60,11 @@ Value Eval::evaluate(const Eval::NNUE::Networks&    networks,
+ 
+     assert(!pos.checkers());
+ 
++#if defined(STOCKFISH_SMALLNET_ONLY)
++    auto [psqt, positional] = networks.small.evaluate(pos, accumulators, &caches.small);
++    Value nnue              = (125 * psqt + 131 * positional) / 128;
++#else
+     bool smallNet           = use_smallnet(pos);
+     auto [psqt, positional] = smallNet ? networks.small.evaluate(pos, accumulators, &caches.small)
+                                        : networks.big.evaluate(pos, accumulators, &caches.big);
+@@ -74,6 +79,7 @@ Value Eval::evaluate(const Eval::NNUE::Networks&    networks,
+         smallNet                   = false;
+     }
++#endif
+ 
+     // Blend optimism and eval with nnue complexity
+     int nnueComplexity = std::abs(psqt - positional);
+--- a/src/engine.cpp
++++ b/src/engine.cpp
+@@ -252,13 +252,19 @@ void Engine::set_ponderhit(bool b) { threads.main_manager()->ponder = b; }
+ // network related
+ 
+ void Engine::verify_networks() const {
++#if !defined(STOCKFISH_SMALLNET_ONLY)
+     networks->big.verify(options["EvalFile"], onVerifyNetworks);
++#endif
+     networks->small.verify(options["EvalFileSmall"], onVerifyNetworks);
+ }
+ 
+ void Engine::load_networks() {
+     networks.modify_and_replicate([this](NN::Networks& networks_) {
++#if !defined(STOCKFISH_SMALLNET_ONLY)
+         networks_.big.load(binaryDirectory, options["EvalFile"]);
++#endif
+         networks_.small.load(binaryDirectory, options["EvalFileSmall"]);
+     });
+     threads.clear();
+     threads.ensure_network_replicated();
+ }

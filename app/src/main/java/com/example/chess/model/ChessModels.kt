@@ -1,7 +1,13 @@
 package com.example.chess.model
 
 import com.example.chess.ui.components.PieceColor
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlin.math.roundToInt
 
 @Serializable
@@ -142,9 +148,24 @@ enum class GameMode {
   IMPORTED_PGN,
 }
 
-@Serializable
+object MoveQualitySerializer : KSerializer<MoveQuality> {
+  override val descriptor: SerialDescriptor =
+    PrimitiveSerialDescriptor("com.example.chess.model.MoveQuality", PrimitiveKind.STRING)
+
+  override fun serialize(encoder: Encoder, value: MoveQuality) {
+    encoder.encodeString(value.name)
+  }
+
+  override fun deserialize(decoder: Decoder): MoveQuality {
+    val raw = decoder.decodeString().trim().uppercase()
+    if (raw == "BRILLIANT") return MoveQuality.GREAT
+    return MoveQuality.entries.firstOrNull { it.name == raw } ?: MoveQuality.GOOD
+  }
+}
+
+@Serializable(with = MoveQualitySerializer::class)
 enum class MoveQuality(val symbol: String, val label: String) {
-  BRILLIANT("!!", "Brilliant"),
+  BOOK("", "Book"),
   GREAT("!", "Great"),
   BEST("", "Best"),
   EXCELLENT("", "Excellent"),
@@ -156,7 +177,7 @@ enum class MoveQuality(val symbol: String, val label: String) {
 
   val badgeSymbol: String
     get() = when (this) {
-      BRILLIANT -> "!!"
+      BOOK -> "Bk"
       GREAT -> "!"
       BEST -> "★"
       EXCELLENT -> "✓"
@@ -171,7 +192,7 @@ enum class MoveQuality(val symbol: String, val label: String) {
     get() = this == BLUNDER || this == MISTAKE || this == MISS
 
   val isReviewHighlight: Boolean
-    get() = this == BRILLIANT || this == GREAT || this == INACCURACY || isMistakeOrWorse
+    get() = this == GREAT || this == INACCURACY || isMistakeOrWorse
 }
 
 @Serializable
@@ -203,7 +224,7 @@ enum class MistakeReviewThreshold(
   BELOW_BEST(
     title = "Best moves only",
     shortLabel = "Not ★",
-    subtitle = "Anything below ★ Best (! / !! / ★ pass) is reviewed",
+    subtitle = "Anything below ★ Best (Book / ! / ★ pass) is reviewed",
   );
 
   fun matches(quality: MoveQuality): Boolean = when (this) {
@@ -211,7 +232,7 @@ enum class MistakeReviewThreshold(
     MISTAKES -> quality == MoveQuality.MISTAKE || quality == MoveQuality.MISS || quality == MoveQuality.BLUNDER
     INACCURACIES -> quality == MoveQuality.INACCURACY || quality == MoveQuality.MISTAKE || quality == MoveQuality.MISS || quality == MoveQuality.BLUNDER
     BELOW_EXCELLENT -> quality == MoveQuality.GOOD || quality == MoveQuality.INACCURACY || quality == MoveQuality.MISTAKE || quality == MoveQuality.MISS || quality == MoveQuality.BLUNDER
-    BELOW_BEST -> quality != MoveQuality.BRILLIANT && quality != MoveQuality.GREAT && quality != MoveQuality.BEST
+    BELOW_BEST -> quality != MoveQuality.BOOK && quality != MoveQuality.GREAT && quality != MoveQuality.BEST
   }
 }
 
@@ -317,14 +338,14 @@ data class SavedGame(
       isHighlightedMove(it) && (it.quality == MoveQuality.MISTAKE || it.quality == MoveQuality.MISS)
     } ?: 0
 
-  val brilliantCount: Int
-    get() = analysis?.count { isHighlightedMove(it) && it.quality == MoveQuality.BRILLIANT } ?: 0
-
   val greatCount: Int
     get() = analysis?.count { isHighlightedMove(it) && it.quality == MoveQuality.GREAT } ?: 0
 
   val excellentCount: Int
     get() = analysis?.count { isHighlightedMove(it) && it.quality == MoveQuality.EXCELLENT } ?: 0
+
+  val bookCount: Int
+    get() = analysis?.count { isHighlightedMove(it) && it.quality == MoveQuality.BOOK } ?: 0
 
   fun reviewMistakeCount(threshold: MistakeReviewThreshold = MistakeReviewThreshold.MISTAKES): Int =
     analysis?.count { isHighlightedMove(it) && threshold.matches(it.quality) } ?: 0

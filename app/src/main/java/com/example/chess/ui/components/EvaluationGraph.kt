@@ -43,11 +43,11 @@ fun EvaluationGraph(
   selectedPly: Int,
   onSelectPly: (Int) -> Unit,
   modifier: Modifier = Modifier,
+  showMoveRatings: Boolean = true,
   highlightMove: (AnalyzedMove) -> Boolean = { true },
 ) {
   val style = KnightLabTheme.style
   val highlightedMoves = analyzedMoves.filter(highlightMove)
-  val brilliants = highlightedMoves.count { it.quality == MoveQuality.BRILLIANT }
   val greats = highlightedMoves.count { it.quality == MoveQuality.GREAT }
   val blunders = highlightedMoves.count { it.quality == MoveQuality.BLUNDER }
   val mistakes = highlightedMoves.count { it.quality == MoveQuality.MISTAKE || it.quality == MoveQuality.MISS }
@@ -73,19 +73,18 @@ fun EvaluationGraph(
           style = MaterialTheme.typography.labelLarge,
           color = style.textPrimary,
         )
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          if (brilliants > 0) {
-            LegendDot(color = style.evalBrilliant, label = "$brilliants !!")
+        if (showMoveRatings) {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            if (greats > 0) {
+              LegendDot(color = style.evalGreat, label = "$greats !")
+            }
+            LegendDot(color = style.evalBlunder, label = if (blunders > 0) "$blunders ??" else "??")
+            LegendDot(color = style.evalMistake, label = if (mistakes > 0) "$mistakes ?" else "?")
+            LegendDot(color = style.evalInaccuracy, label = if (inaccuracies > 0) "$inaccuracies ?!" else "?!")
           }
-          if (greats > 0) {
-            LegendDot(color = style.evalGreat, label = "$greats !")
-          }
-          LegendDot(color = style.evalBlunder, label = if (blunders > 0) "$blunders ??" else "??")
-          LegendDot(color = style.evalMistake, label = if (mistakes > 0) "$mistakes ?" else "?")
-          LegendDot(color = style.evalInaccuracy, label = if (inaccuracies > 0) "$inaccuracies ?!" else "?!")
         }
       }
 
@@ -234,26 +233,27 @@ fun EvaluationGraph(
             center = Offset(selX, selY),
           )
 
-          highlightedMoves.forEach { move ->
-            val markerColor = when (move.quality) {
-              MoveQuality.BRILLIANT -> style.evalBrilliant
-              MoveQuality.GREAT -> style.evalGreat
-              MoveQuality.BLUNDER -> style.evalBlunder
-              MoveQuality.MISTAKE -> style.evalMistake
-              MoveQuality.MISS -> style.evalMiss
-              MoveQuality.INACCURACY -> style.evalInaccuracy
-              else -> null
-            }
-            if (markerColor != null && move.ply in 1 until count) {
-              val mx = xForIndex(move.ply)
-              val my = yForCp(evalPointsCp[move.ply])
-              val radius = if (move.quality == MoveQuality.BLUNDER || move.quality == MoveQuality.BRILLIANT) {
-                4.4.dp.toPx()
-              } else {
-                3.4.dp.toPx()
+          if (showMoveRatings) {
+            highlightedMoves.forEach { move ->
+              val markerColor = when (move.quality) {
+                MoveQuality.GREAT -> style.evalGreat
+                MoveQuality.BLUNDER -> style.evalBlunder
+                MoveQuality.MISTAKE -> style.evalMistake
+                MoveQuality.MISS -> style.evalMiss
+                MoveQuality.INACCURACY -> style.evalInaccuracy
+                else -> null
               }
-              drawCircle(color = style.background, radius = radius + 1.3.dp.toPx(), center = Offset(mx, my))
-              drawCircle(color = markerColor, radius = radius, center = Offset(mx, my))
+              if (markerColor != null && move.ply in 1 until count) {
+                val mx = xForIndex(move.ply)
+                val my = yForCp(evalPointsCp[move.ply])
+                val radius = if (move.quality == MoveQuality.BLUNDER || move.quality == MoveQuality.GREAT) {
+                  4.4.dp.toPx()
+                } else {
+                  3.4.dp.toPx()
+                }
+                drawCircle(color = style.background, radius = radius + 1.3.dp.toPx(), center = Offset(mx, my))
+                drawCircle(color = markerColor, radius = radius, center = Offset(mx, my))
+              }
             }
           }
         }

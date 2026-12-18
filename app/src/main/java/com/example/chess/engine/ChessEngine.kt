@@ -5,14 +5,14 @@ import com.example.chess.model.BotDifficultyCatalog
 import com.example.chess.model.DifficultyPreset
 
 /**
- * Clean UCI-compatible engine abstraction backed by native Stockfish 17.1 NNUE
- * on Android devices, with a pure-Kotlin fallback for headless JVM unit tests.
+ * Clean UCI-compatible engine abstraction backed by real Stockfish 17.1 NNUE
+ * (JNI on Android, UCI subprocess on Desktop JVM, explicit gap errors on unwired targets).
  */
 interface ChessEngine {
-  val supportsMultiPv: Boolean get() = false
-  val recommendedAnalysisDepth: Int get() = 3
-  val recommendedAnalysisTimeMs: Long get() = 320L
-  val recommendedBranchDepth: Int get() = 2
+  val supportsMultiPv: Boolean get() = true
+  val recommendedAnalysisDepth: Int get() = 12
+  val recommendedAnalysisTimeMs: Long get() = 340L
+  val recommendedBranchDepth: Int get() = 11
 
   suspend fun findBestMove(
     fen: String,

@@ -125,12 +125,15 @@ data class GameUiState(
   val blackCaptured: List<PieceType> = emptyList(),
   val whiteMaterialDiff: Int = 0,
   val boardTransitionMode: BoardTransitionMode = BoardTransitionMode.NONE,
+  val engineError: String? = null,
 )
 
 @Composable
 fun GameScreen(
   state: GameUiState,
   hapticsEnabled: Boolean = true,
+  showBestLines: Boolean = true,
+  showMoveRatings: Boolean = true,
   ratingScale: RatingScale = RatingScale.CHESS_COM,
   mistakeReviewThreshold: MistakeReviewThreshold = MistakeReviewThreshold.MISTAKES,
   designLanguage: DesignLanguage = DesignLanguage.MATERIAL_EXPRESSIVE,
@@ -140,6 +143,8 @@ fun GameScreen(
   royalPrototype: RoyalPrototype = RoyalPrototype.TACTILE,
   hasSampleData: Boolean = false,
   onToggleHaptics: (Boolean) -> Unit = {},
+  onToggleShowBestLines: (Boolean) -> Unit = {},
+  onToggleShowMoveRatings: (Boolean) -> Unit = {},
   onSelectRatingScale: (RatingScale) -> Unit = {},
   onSelectMistakeReviewThreshold: (MistakeReviewThreshold) -> Unit = {},
   onSelectDesignLanguage: (DesignLanguage) -> Unit = {},
@@ -346,6 +351,26 @@ fun GameScreen(
             imageVector = Icons.Outlined.Settings,
             contentDescription = "Settings",
             tint = style.textSecondary,
+          )
+        }
+      }
+
+      // Explicit engine unavailability banner (zero silent fallback)
+      if (state.engineError != null) {
+        Surface(
+          color = style.evalBlunder.copy(alpha = 0.16f),
+          shape = RoundedCornerShape(10.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .border(1.dp, style.evalBlunder.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+            .testTag("game_engine_error_banner"),
+        ) {
+          Text(
+            text = state.engineError,
+            style = MaterialTheme.typography.bodySmall,
+            color = style.textPrimary,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
           )
         }
       }
@@ -606,6 +631,8 @@ fun GameScreen(
   if (showSettingsDialog) {
     SettingsDialog(
       hapticsEnabled = hapticsEnabled,
+      showBestLines = showBestLines,
+      showMoveRatings = showMoveRatings,
       ratingScale = ratingScale,
       mistakeReviewThreshold = mistakeReviewThreshold,
       designLanguage = designLanguage,
@@ -615,6 +642,8 @@ fun GameScreen(
       royalPrototype = royalPrototype,
       hasSampleData = hasSampleData,
       onToggleHaptics = onToggleHaptics,
+      onToggleShowBestLines = onToggleShowBestLines,
+      onToggleShowMoveRatings = onToggleShowMoveRatings,
       onSelectRatingScale = onSelectRatingScale,
       onSelectMistakeReviewThreshold = onSelectMistakeReviewThreshold,
       onSelectDesignLanguage = onSelectDesignLanguage,

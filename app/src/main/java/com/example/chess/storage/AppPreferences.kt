@@ -19,6 +19,18 @@ class AppPreferences(context: Context) {
     prefs.edit().putBoolean(KEY_HAPTICS_ENABLED, enabled).apply()
   }
 
+  fun isShowBestLines(): Boolean = prefs.getBoolean(KEY_SHOW_BEST_LINES, true)
+
+  fun setShowBestLines(enabled: Boolean) {
+    prefs.edit().putBoolean(KEY_SHOW_BEST_LINES, enabled).apply()
+  }
+
+  fun isShowMoveRatings(): Boolean = prefs.getBoolean(KEY_SHOW_MOVE_RATINGS, true)
+
+  fun setShowMoveRatings(enabled: Boolean) {
+    prefs.edit().putBoolean(KEY_SHOW_MOVE_RATINGS, enabled).apply()
+  }
+
   fun getRatingScale(): RatingScale {
     val raw = prefs.getString(KEY_RATING_SCALE, RatingScale.CHESS_COM.name)
     return runCatching { RatingScale.valueOf(raw ?: RatingScale.CHESS_COM.name) }
@@ -125,6 +137,8 @@ class AppPreferences(context: Context) {
   private companion object {
     const val PREFS_NAME = "knightlab_prefs"
     const val KEY_HAPTICS_ENABLED = "haptics_enabled"
+    const val KEY_SHOW_BEST_LINES = "show_best_lines"
+    const val KEY_SHOW_MOVE_RATINGS = "show_move_ratings"
     const val KEY_RATING_SCALE = "rating_scale"
     const val KEY_BOT_BASE_ELO = "bot_base_elo"
     const val KEY_DESIGN_LANGUAGE = "design_language"

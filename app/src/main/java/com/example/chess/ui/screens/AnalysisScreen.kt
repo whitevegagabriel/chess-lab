@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import com.example.chess.engine.BlunderDrillManager
 import com.example.chess.model.AnalyzedMove
 import com.example.chess.model.BlendColorScheme
+import com.example.chess.model.BlunderCategory
 import com.example.chess.model.BotDifficultyCatalog
 import com.example.chess.model.DesignLanguage
 import com.example.chess.model.GameMode
@@ -83,6 +84,7 @@ import com.example.chess.model.RatingScale
 import com.example.chess.model.ReviewSide
 import com.example.chess.model.RoyalPrototype
 import com.example.chess.model.ThemeBrightness
+import com.example.chess.engine.ChessHelpers
 import com.example.chess.ui.components.BoardArrow
 import com.example.chess.ui.components.BoardTransitionMode
 import com.example.chess.ui.components.ChessBoardView
@@ -105,9 +107,15 @@ import com.example.chess.ui.components.rememberWaterDropletState
 import com.example.chess.ui.components.themedChipShape
 import com.example.chess.ui.components.themedControlShape
 import com.example.chess.ui.components.waterDropletContainer
+import com.example.ui.theme.ArrowBestGreen
+import com.example.ui.theme.ArrowBlunderRed
 import com.example.ui.theme.KnightLabStyle
 import com.example.ui.theme.KnightLabTheme
 import com.example.ui.theme.contrastInkOn
+import com.github.bhlangonijr.chesslib.Board
+import com.github.bhlangonijr.chesslib.Piece
+import com.github.bhlangonijr.chesslib.Side
+import com.github.bhlangonijr.chesslib.Square
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.exp
@@ -129,17 +137,26 @@ data class AnalysisUiState(
   val progressCompleted: Int = 0,
   val progressTotal: Int = 1,
   val selectedPly: Int = 0,
-  val refutationStep: Int = 0,
   val flipped: Boolean = false,
   val displayPieces: Map<Int, UiPiece> = emptyMap(),
   val lastMoveFrom: Int? = null,
   val lastMoveTo: Int? = null,
   val checkSquare: Int? = null,
   val arrows: List<BoardArrow> = emptyList(),
+  val showBestLines: Boolean = true,
+  val showMoveRatings: Boolean = true,
   val isExploring: Boolean = false,
+  val isPreviewLine: Boolean = false,
   val branchBasePly: Int = 0,
-  val branchBaseRefutationStep: Int = 0,
+  val isRetryingMistake: Boolean = false,
+  val showRetryHint: Boolean = false,
+  val retryTargetPly: Int = 0,
+  val retryTargetMoveSan: String? = null,
+  val retryTargetBestMoveUci: String? = null,
+  val retryTargetBestMoveSan: String? = null,
+  val retryTargetCategory: BlunderCategory? = null,
   val explorationMoves: List<MoveRecord> = emptyList(),
+  val explorationAnalyzedMoves: List<AnalyzedMove> = emptyList(),
   val explorationPly: Int = 0,
   val explorationEvalWhiteCp: Int? = null,
   val explorationBestMoveUci: String? = null,
@@ -156,11 +173,150 @@ data class AnalysisUiState(
   val badgeSquare: Int? = null,
   val badgeQuality: MoveQuality? = null,
   val pulseHighlightSquares: Set<Int> = emptySet(),
-  val isAutoPlayingFollowUp: Boolean = false,
   val isFastForwarding: Boolean = false,
   val fastForwardStepDurationMs: Int = 205,
   val boardTransitionMode: BoardTransitionMode = BoardTransitionMode.NONE,
 ) {
+  val isRetryingAtCurrentPly: Boolean
+    get() = isExploring && isRetryingMistake && explorationPly == retryTargetPly
+
+  fun clearBoardInteraction(): AnalysisUiState = copy(
+    selectedSquare = null,
+    legalTargets = emptySet(),
+    pendingPromotion = null,
+  )
+
+  fun withMainPly(
+    targetPly: Int,
+    transitionMode: BoardTransitionMode,
+    fastForwarding: Boolean = false,
+    fastForwardStepDurationMs: Int = this.fastForwardStepDurationMs,
+  ): AnalysisUiState = copy(
+    selectedPly = targetPly.coerceIn(0, moves.size),
+    isFastForwarding = fastForwarding,
+    fastForwardStepDurationMs = fastForwardStepDurationMs,
+    isExploring = false,
+    isPreviewLine = false,
+    branchBasePly = 0,
+    isRetryingMistake = false,
+    showRetryHint = false,
+    retryTargetPly = 0,
+    retryTargetMoveSan = null,
+    retryTargetBestMoveUci = null,
+    retryTargetBestMoveSan = null,
+    retryTargetCategory = null,
+    explorationMoves = emptyList(),
+    explorationAnalyzedMoves = emptyList(),
+    explorationPly = 0,
+    explorationEvalWhiteCp = null,
+    explorationBestMoveUci = null,
+    explorationBestMoveSan = null,
+    explorationStatusNote = null,
+    isEvaluatingBranch = false,
+    selectedSquare = null,
+    legalTargets = emptySet(),
+    pendingPromotion = null,
+    boardTransitionMode = transitionMode,
+  )
+
+  fun withBranchPly(
+    targetExplorationPly: Int,
+    transitionMode: BoardTransitionMode,
+  ): AnalysisUiState {
+    val clamped = targetExplorationPly.coerceIn(0, explorationMoves.size)
+    return copy(
+      explorationPly = clamped,
+      showRetryHint = if (clamped == explorationPly) showRetryHint else false,
+      explorationBestMoveUci = if (isPreviewLine) explorationMoves.getOrNull(clamped)?.uci else explorationBestMoveUci,
+      explorationBestMoveSan = if (isPreviewLine) explorationMoves.getOrNull(clamped)?.san else explorationBestMoveSan,
+      selectedSquare = null,
+      legalTargets = emptySet(),
+      pendingPromotion = null,
+      boardTransitionMode = transitionMode,
+    )
+  }
+
+  fun withRetryTarget(
+    basePly: Int,
+    targetExplorationPly: Int,
+    failedMoveSan: String?,
+    bestMoveUci: String?,
+    bestMoveSan: String?,
+    category: BlunderCategory?,
+    evalBeforeWhiteCp: Int?,
+    trimmedMoves: List<MoveRecord> = emptyList(),
+    trimmedEvaluations: List<AnalyzedMove> = emptyList(),
+  ): AnalysisUiState {
+    val clampedBase = basePly.coerceIn(0, moves.size)
+    val clampedBranchPly = targetExplorationPly.coerceIn(0, trimmedMoves.size)
+    return copy(
+      isFastForwarding = false,
+      isExploring = true,
+      isPreviewLine = false,
+      branchBasePly = clampedBase,
+      isRetryingMistake = true,
+      showRetryHint = false,
+      retryTargetPly = clampedBranchPly,
+      retryTargetMoveSan = failedMoveSan,
+      retryTargetBestMoveUci = bestMoveUci,
+      retryTargetBestMoveSan = bestMoveSan,
+      retryTargetCategory = category,
+      explorationMoves = trimmedMoves,
+      explorationAnalyzedMoves = trimmedEvaluations,
+      explorationPly = clampedBranchPly,
+      explorationEvalWhiteCp = evalBeforeWhiteCp,
+      explorationBestMoveUci = bestMoveUci,
+      explorationBestMoveSan = bestMoveSan,
+      explorationStatusNote = null,
+      isEvaluatingBranch = false,
+      selectedSquare = null,
+      legalTargets = emptySet(),
+      pendingPromotion = null,
+      boardTransitionMode = BoardTransitionMode.JUMP_GLIDE,
+    )
+  }
+
+  fun withPreviewLine(
+    basePly: Int,
+    lineMoves: List<MoveRecord>,
+    evalAfterWhiteCp: Int,
+    outcomeLabel: String? = null,
+  ): AnalysisUiState {
+    if (lineMoves.isEmpty()) return this
+    val clampedBase = basePly.coerceIn(0, moves.size)
+    return copy(
+      isFastForwarding = false,
+      isExploring = true,
+      isPreviewLine = true,
+      branchBasePly = clampedBase,
+      isRetryingMistake = false,
+      showRetryHint = false,
+      retryTargetPly = 0,
+      retryTargetMoveSan = null,
+      retryTargetBestMoveUci = null,
+      retryTargetBestMoveSan = null,
+      retryTargetCategory = null,
+      explorationMoves = lineMoves,
+      explorationAnalyzedMoves = emptyList(),
+      explorationPly = 1,
+      explorationEvalWhiteCp = evalAfterWhiteCp,
+      explorationBestMoveUci = lineMoves.getOrNull(1)?.uci,
+      explorationBestMoveSan = lineMoves.getOrNull(1)?.san,
+      explorationStatusNote = outcomeLabel,
+      isEvaluatingBranch = false,
+      selectedSquare = null,
+      legalTargets = emptySet(),
+      pendingPromotion = null,
+      boardTransitionMode = BoardTransitionMode.FORWARD_MOVE,
+    )
+  }
+
+  fun shouldOfferShowLine(analyzed: AnalyzedMove): Boolean {
+    if (!showMoveRatings) return false
+    if (analyzed.quality == MoveQuality.MISS) return analyzed.bestPvUci.isNotEmpty()
+    return isSuboptimalForCoaching(analyzed) && analyzed.refutationPvUci.isNotEmpty()
+  }
+
   fun isBlunderHighlighted(move: AnalyzedMove): Boolean = when (mode) {
     GameMode.VS_BOT -> move.isWhiteMove == (playerSide == PieceColor.WHITE)
     GameMode.LOCAL_PASS_AND_PLAY -> true
@@ -174,12 +330,136 @@ data class AnalysisUiState(
   fun isNotableReviewMove(move: AnalyzedMove): Boolean =
     (isBlunderHighlighted(move) && move.quality.isReviewHighlight) ||
       (move.ply == moves.size && move.san.endsWith("#"))
+
+  fun resolveBoardBadgeQuality(analyzed: AnalyzedMove?): MoveQuality? {
+    if (!showMoveRatings || isFastForwarding) return null
+    return analyzed?.quality?.takeIf { it != MoveQuality.GOOD && it.badgeSymbol.isNotEmpty() }
+  }
+
+  fun resolvePulseHighlightSquares(analyzed: AnalyzedMove?): Set<Int> {
+    if (isFastForwarding || !showMoveRatings || analyzed == null) return emptySet()
+    val isConcreteTactic = isSuboptimalForCoaching(analyzed) &&
+      analyzed.category != null &&
+      analyzed.category != BlunderCategory.POSITIONAL
+    return if (analyzed.quality == MoveQuality.GREAT || isConcreteTactic) {
+      analyzed.targetHintSquares.toSet()
+    } else {
+      emptySet()
+    }
+  }
+
+  fun isSuboptimalForCoaching(analyzed: AnalyzedMove?): Boolean =
+    analyzed != null && (analyzed.quality.isMistakeOrWorse || analyzed.quality == MoveQuality.INACCURACY)
+
+  private fun resolveArrows(candidates: AnalysisLineCandidates): List<BoardArrow> {
+    if (isFastForwarding || !showBestLines) return emptyList()
+    val showJudgement = showMoveRatings && candidates.isSuboptimal
+    return buildList {
+      if (showJudgement) {
+        parseBoardArrow(candidates.missedBestMoveUci, ArrowBestGreen)?.let(::add)
+      }
+      val replyColor = if (showJudgement) ArrowBlunderRed else ArrowBestGreen
+      parseBoardArrow(candidates.currentPositionBestUci, replyColor)?.let(::add)
+    }
+  }
+
+  fun resolveMainBoardArrows(analyzed: AnalyzedMove?): List<BoardArrow> {
+    if (analyzed == null) return emptyList()
+    return resolveArrows(
+      AnalysisLineCandidates(
+        currentPositionBestUci = analyzed.refutationPvUci.firstOrNull(),
+        missedBestMoveUci = analyzed.bestMoveUci,
+        isSuboptimal = isSuboptimalForCoaching(analyzed),
+      ),
+    )
+  }
+
+  fun resolveExplorationBoardArrows(activeBranchAnalyzed: AnalyzedMove?): List<BoardArrow> {
+    // Retry attempt is an isolated mode: its Hint toggle controls the arrow
+    // independently of the user's saved Lines toggle so hints can evolve freely.
+    if (isRetryingAtCurrentPly) {
+      if (isFastForwarding || !showRetryHint) return emptyList()
+      return listOfNotNull(parseBoardArrow(retryTargetBestMoveUci ?: explorationBestMoveUci, ArrowBestGreen))
+    }
+    return resolveArrows(
+      AnalysisLineCandidates(
+        currentPositionBestUci = activeBranchAnalyzed?.refutationPvUci?.firstOrNull() ?: explorationBestMoveUci,
+        missedBestMoveUci = activeBranchAnalyzed?.bestMoveUci,
+        isSuboptimal = isSuboptimalForCoaching(activeBranchAnalyzed),
+      ),
+    )
+  }
+}
+
+private data class AnalysisLineCandidates(
+  val currentPositionBestUci: String? = null,
+  val missedBestMoveUci: String? = null,
+  val isSuboptimal: Boolean = false,
+)
+
+private fun parseBoardArrow(uci: String?, color: Color): BoardArrow? {
+  if (uci == null || uci.length < 4) return null
+  val from = ChessHelpers.uciSquareToIndex(uci.substring(0, 2)) ?: return null
+  val to = ChessHelpers.uciSquareToIndex(uci.substring(2, 4)) ?: return null
+  return BoardArrow(from, to, color)
+}
+
+internal fun trimPreviewLineToPayoff(records: List<MoveRecord>): List<MoveRecord> {
+  if (records.isEmpty()) return emptyList()
+  val mateIdx = records.indexOfFirst { it.san.endsWith('#') }
+  if (mateIdx >= 0) return records.take(mateIdx + 1)
+  val lastForcingIdx = records.indexOfLast {
+    it.san.contains('x') || it.san.contains('=') || it.san.contains('+')
+  }
+  return if (lastForcingIdx >= 0) {
+    records.take(lastForcingIdx + 1)
+  } else {
+    records.take(2)
+  }
+}
+
+internal fun summarizePreviewLineOutcome(records: List<MoveRecord>): String? {
+  if (records.isEmpty()) return null
+  if (records.last().san.endsWith('#')) return "Checkmate"
+  val startFen = records.first().fenBefore
+  val endFen = records.last().fenAfter
+  if (startFen.isBlank() || endFen.isBlank()) return null
+  val startBoard = Board()
+  val endBoard = Board()
+  if (runCatching { startBoard.loadFromFen(startFen) }.isFailure) return null
+  if (runCatching { endBoard.loadFromFen(endFen) }.isFailure) return null
+  val leadingSide = if (records.first().isWhiteMove) Side.WHITE else Side.BLACK
+  val deltaCp = boardMaterialFor(endBoard, leadingSide) - boardMaterialFor(startBoard, leadingSide)
+  return when {
+    deltaCp >= 800 -> "Wins Queen"
+    deltaCp >= 450 -> "Wins Rook"
+    deltaCp >= 270 -> "Wins piece"
+    deltaCp >= 150 -> "Wins exchange"
+    deltaCp >= 80 -> "Wins pawn"
+    deltaCp <= -80 -> null
+    records.any { it.san.contains('x') } -> "Even trade"
+    else -> null
+  }
+}
+
+private fun boardMaterialFor(board: Board, side: Side): Int {
+  var total = 0
+  for (sq in Square.entries) {
+    if (sq == Square.NONE) continue
+    val piece = board.getPiece(sq)
+    if (piece == Piece.NONE || piece.pieceType == com.github.bhlangonijr.chesslib.PieceType.KING) continue
+    val value = ChessHelpers.pieceValueCp(piece.pieceType)
+    if (piece.pieceSide == side) total += value else total -= value
+  }
+  return total
 }
 
 @Composable
 fun AnalysisScreen(
   state: AnalysisUiState,
   hapticsEnabled: Boolean = true,
+  showBestLines: Boolean = true,
+  showMoveRatings: Boolean = true,
   ratingScale: RatingScale = RatingScale.CHESS_COM,
   mistakeReviewThreshold: MistakeReviewThreshold = MistakeReviewThreshold.MISTAKES,
   designLanguage: DesignLanguage = DesignLanguage.MATERIAL_EXPRESSIVE,
@@ -189,6 +469,9 @@ fun AnalysisScreen(
   royalPrototype: RoyalPrototype = RoyalPrototype.TACTILE,
   hasSampleData: Boolean = false,
   onToggleHaptics: (Boolean) -> Unit = {},
+  onToggleShowBestLines: (Boolean) -> Unit = {},
+  onToggleShowMoveRatings: (Boolean) -> Unit = {},
+  onToggleRetryHint: (Boolean) -> Unit = {},
   onSelectRatingScale: (RatingScale) -> Unit = {},
   onSelectMistakeReviewThreshold: (MistakeReviewThreshold) -> Unit = {},
   onSelectDesignLanguage: (DesignLanguage) -> Unit = {},
@@ -203,10 +486,9 @@ fun AnalysisScreen(
   onSelectPly: (Int) -> Unit,
   onPrevBlunder: () -> Unit,
   onNextBlunder: () -> Unit,
-  onPlayRefutationStep: () -> Unit,
-  onToggleAutoPlayFollowUp: () -> Unit = {},
   onRetrySelectedMove: () -> Unit = {},
-  onResetRefutation: () -> Unit,
+  onRetryBranchMove: () -> Unit = {},
+  onShowLine: () -> Unit = {},
   onStepBack: () -> Unit = {},
   onStepForward: () -> Unit = {},
   onSquareTap: (Int) -> Unit = {},
@@ -233,8 +515,8 @@ fun AnalysisScreen(
   val notableReviewPlies = state.analyzedMoves.filter {
     state.isNotableReviewMove(it)
   }.map { it.ply }
-  val hasPrevNotable = !state.isExploring && notableReviewPlies.any { it < activeMainPly }
-  val hasNextNotable = !state.isExploring && (state.isFastForwarding || notableReviewPlies.any { it > activeMainPly })
+  val hasPrevNotable = state.showMoveRatings && !state.isExploring && notableReviewPlies.any { it < activeMainPly }
+  val hasNextNotable = state.showMoveRatings && !state.isExploring && (state.isFastForwarding || notableReviewPlies.any { it > activeMainPly })
   val boardBadge = if (state.badgeSquare != null && state.badgeQuality != null && state.badgeQuality.badgeSymbol.isNotEmpty()) {
     SquareQualityBadge(
       square = state.badgeSquare,
@@ -255,17 +537,12 @@ fun AnalysisScreen(
   val evalText = formatEvalCp(currentEvalCp)
 
   val canStepBack = if (state.isExploring) {
-    state.explorationPly > 0 || state.branchBasePly > 0 || state.branchBaseRefutationStep > 0
-  } else if (state.refutationStep > 0) {
-    true
+    state.explorationPly > 0 || state.branchBasePly > 0
   } else {
     state.selectedPly > 0
   }
   val canStepForward = if (state.isExploring) {
     state.explorationPly < state.explorationMoves.size
-  } else if (state.refutationStep > 0) {
-    val refLen = selectedAnalyzed?.refutationPvUci?.size ?: 0
-    state.refutationStep < refLen
   } else {
     state.selectedPly < state.moves.size
   }
@@ -388,10 +665,9 @@ fun AnalysisScreen(
         onStepForward = onStepForward,
         onPrevBlunder = onPrevBlunder,
         onNextBlunder = onNextBlunder,
-        onPlayRefutationStep = onPlayRefutationStep,
-        onToggleAutoPlayFollowUp = onToggleAutoPlayFollowUp,
         onRetrySelectedMove = onRetrySelectedMove,
-        onResetRefutation = onResetRefutation,
+        onRetryBranchMove = onRetryBranchMove,
+        onShowLine = onShowLine,
         onSquareTap = onSquareTap,
         onDragMove = onDragMove,
         onSelectExplorationPly = onSelectExplorationPly,
@@ -399,6 +675,9 @@ fun AnalysisScreen(
         onRetryAnalysis = onRetryAnalysis,
         onDrillGameMistakes = onDrillGameMistakes,
         onToggleMistakeReview = onToggleMistakeReview,
+        onToggleShowBestLines = onToggleShowBestLines,
+        onToggleShowMoveRatings = onToggleShowMoveRatings,
+        onToggleRetryHint = onToggleRetryHint,
         onSelectReviewSides = onSelectReviewSides,
         modifier = Modifier
           .fillMaxWidth()
@@ -473,6 +752,8 @@ fun AnalysisScreen(
   if (showSettingsDialog) {
     SettingsDialog(
       hapticsEnabled = hapticsEnabled,
+      showBestLines = showBestLines,
+      showMoveRatings = showMoveRatings,
       ratingScale = ratingScale,
       mistakeReviewThreshold = mistakeReviewThreshold,
       designLanguage = designLanguage,
@@ -482,6 +763,8 @@ fun AnalysisScreen(
       royalPrototype = royalPrototype,
       hasSampleData = hasSampleData,
       onToggleHaptics = onToggleHaptics,
+      onToggleShowBestLines = onToggleShowBestLines,
+      onToggleShowMoveRatings = onToggleShowMoveRatings,
       onSelectRatingScale = onSelectRatingScale,
       onSelectMistakeReviewThreshold = onSelectMistakeReviewThreshold,
       onSelectDesignLanguage = onSelectDesignLanguage,
@@ -578,33 +861,35 @@ internal fun GameReportSummaryCard(
         .padding(12.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      if (state.whiteAccuracy != null || state.blackAccuracy != null) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          AccuracySideChip(
-            sideLabel = "White",
-            accuracy = state.whiteAccuracy,
-            tileColor = style.evalBarWhite,
-            modifier = Modifier.weight(1f),
-          )
-          AccuracySideChip(
-            sideLabel = "Black",
-            accuracy = state.blackAccuracy,
-            tileColor = style.evalBarBlack,
-            modifier = Modifier.weight(1f),
-          )
+      if (state.showMoveRatings) {
+        if (state.whiteAccuracy != null || state.blackAccuracy != null) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            AccuracySideChip(
+              sideLabel = "White",
+              accuracy = state.whiteAccuracy,
+              tileColor = style.evalBarWhite,
+              modifier = Modifier.weight(1f),
+            )
+            AccuracySideChip(
+              sideLabel = "Black",
+              accuracy = state.blackAccuracy,
+              tileColor = style.evalBarBlack,
+              modifier = Modifier.weight(1f),
+            )
+          }
         }
+
+        QualityStatPillFlow(
+          highlighted = highlighted,
+          onJumpQuality = ::jumpNextQuality,
+        )
+
+        HorizontalDivider(thickness = 1.dp, color = style.hairline)
       }
-
-      QualityStatPillFlow(
-        highlighted = highlighted,
-        onJumpQuality = ::jumpNextQuality,
-      )
-
-      HorizontalDivider(thickness = 1.dp, color = style.hairline)
 
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -765,7 +1050,7 @@ internal fun QualityStatPillFlow(
   onJumpQuality: ((MoveQuality) -> Boolean) -> Unit,
 ) {
   val style = KnightLabTheme.style
-  val brilliants = highlighted.count { it.quality == MoveQuality.BRILLIANT }
+  val books = highlighted.count { it.quality == MoveQuality.BOOK }
   val greats = highlighted.count { it.quality == MoveQuality.GREAT }
   val bests = highlighted.count { it.quality == MoveQuality.BEST }
   val excellents = highlighted.count { it.quality == MoveQuality.EXCELLENT }
@@ -778,13 +1063,13 @@ internal fun QualityStatPillFlow(
     verticalArrangement = Arrangement.spacedBy(6.dp),
     modifier = Modifier.fillMaxWidth(),
   ) {
-    if (brilliants > 0) {
+    if (books > 0) {
       ReportStatPill(
-        symbol = "!!",
-        label = "Brilliant",
-        count = brilliants,
-        accent = style.evalBrilliant,
-        onClick = { onJumpQuality { it == MoveQuality.BRILLIANT } },
+        symbol = "Bk",
+        label = "Book",
+        count = books,
+        accent = style.evalBook,
+        onClick = { onJumpQuality { it == MoveQuality.BOOK } },
       )
     }
     if (greats > 0) {
@@ -880,7 +1165,7 @@ internal fun AccuracySideChip(
       )
     }
     Text(
-      text = if (accuracy != null) "$accuracy%" else "—",
+      text = if (accuracy != null) "$accuracy%" else "--",
       style = MaterialTheme.typography.titleMedium.copy(
         fontFamily = style.monoFontFamily,
         fontWeight = FontWeight.Bold,
@@ -1035,7 +1320,7 @@ internal fun ExplorationScenarioCard(
       }
 
       if (state.explorationMoves.isNotEmpty()) {
-        val baseMainPly = state.branchBasePly + state.branchBaseRefutationStep
+        val baseMainPly = state.branchBasePly
         LazyRow(
           state = listState,
           horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1050,6 +1335,14 @@ internal fun ExplorationScenarioCard(
             val absolutePly = baseMainPly + idx + 1
             val moveNum = (absolutePly + 1) / 2
             val isSelected = state.explorationPly == idx + 1
+            val analyzedBranchMove = state.explorationAnalyzedMoves.firstOrNull { it.ply == idx + 1 }
+            val qualityBadge = if (state.showMoveRatings) {
+              analyzedBranchMove?.quality?.takeIf {
+                it != MoveQuality.GOOD && it.badgeSymbol.isNotEmpty()
+              }
+            } else {
+              null
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
               if (move.isWhiteMove) {
                 Text(
@@ -1066,78 +1359,84 @@ internal fun ExplorationScenarioCard(
                   modifier = Modifier.padding(end = 2.dp),
                 )
               }
-              Text(
-                text = move.san,
-                style = MaterialTheme.typography.labelMedium.copy(
-                  fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                ),
-                color = if (isSelected) style.onAccentPrimary else style.textPrimary,
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                   .clip(RoundedCornerShape(style.chipRadius))
                   .background(if (isSelected) style.accentPrimary else Color.Transparent)
                   .clickable { onSelectExplorationPly(idx + 1) }
                   .padding(horizontal = 6.dp, vertical = 3.dp)
                   .testTag("exploration_move_${idx + 1}"),
-              )
+              ) {
+                Text(
+                  text = move.san,
+                  style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                  ),
+                  color = if (isSelected) style.onAccentPrimary else style.textPrimary,
+                )
+                if (qualityBadge != null) {
+                  Text(
+                    text = qualityBadge.badgeSymbol,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                      fontFamily = style.monoFontFamily,
+                      fontWeight = FontWeight.ExtraBold,
+                    ),
+                    color = if (isSelected) style.onAccentPrimary else qualityBadgeColor(qualityBadge, style),
+                  )
+                }
+              }
             }
           }
         }
       }
 
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        if (state.isEvaluatingBranch) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            CircularProgressIndicator(
-              modifier = Modifier.size(14.dp),
-              strokeWidth = 2.dp,
+      val evalCp = state.explorationEvalWhiteCp
+      val showEvalChip = state.showMoveRatings && evalCp != null
+      if (state.isEvaluatingBranch || state.explorationStatusNote != null || showEvalChip) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          if (state.isEvaluatingBranch) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(14.dp),
+                strokeWidth = 2.dp,
+                color = style.accentPrimary,
+              )
+              Text(
+                text = "Evaluating...",
+                style = MaterialTheme.typography.labelMedium,
+                color = style.textSecondary,
+              )
+            }
+          } else if (state.explorationStatusNote != null) {
+            Text(
+              text = state.explorationStatusNote,
+              style = MaterialTheme.typography.labelLarge,
               color = style.accentPrimary,
             )
-            Text(
-              text = "Evaluating...",
-              style = MaterialTheme.typography.labelMedium,
-              color = style.textSecondary,
-            )
+          } else {
+            Spacer(modifier = Modifier.width(1.dp))
           }
-        } else if (state.explorationStatusNote != null) {
-          Text(
-            text = state.explorationStatusNote,
-            style = MaterialTheme.typography.labelLarge,
-            color = style.accentPrimary,
-          )
-        } else if (state.explorationBestMoveSan != null) {
-          Surface(
-            color = style.evalBest.copy(alpha = 0.16f),
-            shape = RoundedCornerShape(style.chipRadius),
-          ) {
-            Text(
-              text = "Best reply: ${state.explorationBestMoveSan}",
-              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-              color = style.evalBest,
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            )
-          }
-        } else {
-          Spacer(modifier = Modifier.width(1.dp))
-        }
 
-        val evalCp = state.explorationEvalWhiteCp
-        if (evalCp != null) {
-          ThemedLcdWell(contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp)) {
-            Text(
-              text = formatEvalCp(evalCp),
-              style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.Bold,
-                fontFeatureSettings = "tnum",
-              ),
-              color = style.lcdText,
-            )
+          if (showEvalChip && evalCp != null) {
+            ThemedLcdWell(contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp)) {
+              Text(
+                text = formatEvalCp(evalCp),
+                style = MaterialTheme.typography.labelMedium.copy(
+                  fontWeight = FontWeight.Bold,
+                  fontFeatureSettings = "tnum",
+                ),
+                color = style.lcdText,
+              )
+            }
           }
         }
       }
@@ -1146,7 +1445,7 @@ internal fun ExplorationScenarioCard(
 }
 
 internal fun qualityBadgeColor(quality: MoveQuality, style: KnightLabStyle): Color = when (quality) {
-  MoveQuality.BRILLIANT -> style.evalBrilliant
+  MoveQuality.BOOK -> style.evalBook
   MoveQuality.GREAT -> style.evalGreat
   MoveQuality.BEST -> style.evalBest
   MoveQuality.EXCELLENT -> style.evalExcellent

@@ -41,13 +41,16 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.FastRewind
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.outlined.Timeline
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,6 +59,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,8 +73,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
@@ -78,6 +91,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.chess.model.AnalyzedMove
@@ -125,10 +139,9 @@ internal fun PeekAndPullAnalysisLayout(
   onStepForward: () -> Unit,
   onPrevBlunder: () -> Unit,
   onNextBlunder: () -> Unit,
-  onPlayRefutationStep: () -> Unit,
-  onToggleAutoPlayFollowUp: () -> Unit,
   onRetrySelectedMove: () -> Unit,
-  onResetRefutation: () -> Unit,
+  onRetryBranchMove: () -> Unit,
+  onShowLine: () -> Unit,
   onSquareTap: (Int) -> Unit,
   onDragMove: (Int, Int) -> Unit,
   onSelectExplorationPly: (Int) -> Unit,
@@ -136,6 +149,9 @@ internal fun PeekAndPullAnalysisLayout(
   onRetryAnalysis: () -> Unit,
   onDrillGameMistakes: () -> Unit,
   onToggleMistakeReview: (Boolean) -> Unit,
+  onToggleShowBestLines: (Boolean) -> Unit,
+  onToggleShowMoveRatings: (Boolean) -> Unit,
+  onToggleRetryHint: (Boolean) -> Unit,
   onSelectReviewSides: (ReviewSide) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -146,11 +162,11 @@ internal fun PeekAndPullAnalysisLayout(
   var detent by remember { mutableStateOf(ReviewSheetDetent.PEEK) }
   var dragOffsetPx by remember { mutableFloatStateOf(0f) }
   var measuredPeekHeightPx by remember { mutableIntStateOf(0) }
-  var isBoardPieceTransitioning by remember { mutableStateOf(false) }
 
-  BackHandler(enabled = !state.isExploring && (state.refutationStep > 0 || state.isAutoPlayingFollowUp)) {
-    onResetRefutation()
-  }
+  val rootVelocityTracker = remember { VelocityTracker() }
+  var activePointerRootY by remember { mutableFloatStateOf(0f) }
+  var activePointerIdValue by remember { mutableStateOf<Long?>(null) }
+
   BackHandler(enabled = state.isExploring) {
     onExitExploration()
   }
@@ -158,22 +174,49 @@ internal fun PeekAndPullAnalysisLayout(
     detent = ReviewSheetDetent.PEEK
   }
 
-  BoxWithConstraints(modifier = modifier.fillMaxSize().clipToBounds()) {
+  BoxWithConstraints(
+    modifier = modifier
+      .fillMaxSize()
+      .clipToBounds()
+      .pointerInput(Unit) {
+        awaitPointerEventScope {
+          while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val activeId = activePointerIdValue
+            val tracked = event.changes.firstOrNull { it.id.value == activeId }
+              ?: event.changes.firstOrNull { it.pressed }
+              ?: event.changes.firstOrNull()
+            if (tracked != null) {
+              if (tracked.changedToDownIgnoreConsumed()) {
+                activePointerIdValue = tracked.id.value
+                rootVelocityTracker.resetTracking()
+                activePointerRootY = tracked.position.y
+                rootVelocityTracker.addPosition(tracked.uptimeMillis, Offset(0f, tracked.position.y))
+              } else if (tracked.pressed) {
+                activePointerRootY = tracked.position.y
+                rootVelocityTracker.addPosition(tracked.uptimeMillis, Offset(0f, tracked.position.y))
+              } else if (tracked.changedToUpIgnoreConsumed()) {
+                activePointerRootY = tracked.position.y
+                rootVelocityTracker.addPosition(tracked.uptimeMillis, Offset(0f, tracked.position.y))
+                activePointerIdValue = null
+              }
+            }
+          }
+        }
+      },
+  ) {
     val totalHeight = maxHeight
+    val dockedBarHeight = 50.dp
+    val sheetRegionHeight = (totalHeight - dockedBarHeight).coerceAtLeast(240.dp)
     val minPeekHeight = 108.dp
-    val maxPeekCap = (totalHeight * 0.42f).coerceAtLeast(180.dp)
+    val maxPeekCap = (sheetRegionHeight * 0.42f).coerceAtLeast(180.dp)
     val measuredPeekDp = if (measuredPeekHeightPx > 0) {
       with(density) { measuredPeekHeightPx.toDp() }.coerceIn(minPeekHeight, maxPeekCap)
     } else {
       118.dp
     }
-    val fullHeight = (totalHeight * 0.90f).coerceAtLeast(measuredPeekDp + 180.dp)
-
-    val restingBottomReserveDp by animateDpAsState(
-      targetValue = measuredPeekDp,
-      animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = Spring.DampingRatioNoBouncy),
-      label = "restingPeekReserve",
-    )
+    val fixedReserveDp = 148.dp.coerceIn(minPeekHeight, maxPeekCap)
+    val fullHeight = (sheetRegionHeight * 0.90f).coerceAtLeast(measuredPeekDp + 160.dp)
 
     val targetSheetHeight = when (detent) {
       ReviewSheetDetent.PEEK -> measuredPeekDp
@@ -190,144 +233,211 @@ internal fun PeekAndPullAnalysisLayout(
       label = "peekSheetHeight",
     )
 
-    // Resting calm canvas above collapsed Peek sheet
-    Column(
-      modifier = Modifier
-        .fillMaxSize()
-        .padding(bottom = restingBottomReserveDp + 4.dp),
-    ) {
-      MoveHistoryStrip(
-        moves = state.moves,
-        selectedPly = activeMainPly,
-        qualitiesByPly = state.analyzedMoves
-          .filter { state.isBlunderHighlighted(it) }
-          .associate { it.ply to it.quality },
-        onSelectPly = onSelectPly,
-      )
-
-      // Edge Vertical Eval Bar + Chessboard
-      BoxWithConstraints(
-        modifier = Modifier
-          .fillMaxWidth()
-          .weight(1f)
-          .padding(horizontal = 6.dp, vertical = 4.dp),
-        contentAlignment = Alignment.Center,
-      ) {
-        val evalBarWidth = 22.dp
-        val spacing = 6.dp
-        val boardSize = minOf(maxWidth - evalBarWidth - spacing, maxHeight)
-        Row(
-          modifier = Modifier.height(boardSize),
-          horizontalArrangement = Arrangement.spacedBy(spacing),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          VerticalThemedEvalBar(
-            evalWhiteCp = currentEvalCp,
-            evalText = evalText,
-            flipped = state.flipped,
-            modifier = Modifier
-              .width(evalBarWidth)
-              .fillMaxHeight(),
-          )
-          PrototypeBoard(
-            state = state,
-            boardBadge = boardBadge,
-            onPieceTransitionChanged = { isBoardPieceTransitioning = it },
-            onSquareTap = onSquareTap,
-            onDragMove = onDragMove,
-            modifier = Modifier.size(boardSize),
-          )
-        }
-      }
-
-      val isInFollowUp = !state.isExploring &&
-        selectedAnalyzed != null &&
-        selectedAnalyzed.refutationPvUci.isNotEmpty() &&
-        (state.refutationStep > 0 || state.isAutoPlayingFollowUp)
-
-      CompactSingleRowTransportBar(
-        totalPlies = state.moves.size,
-        isFastForwarding = state.isFastForwarding,
-        isInFollowUp = isInFollowUp,
-        canJumpStart = canJumpStart,
-        canStepBack = canStepBack,
-        canStepForward = canStepForward,
-        canJumpEnd = canJumpEnd,
-        hasPrevNotable = hasPrevNotable,
-        hasNextNotable = hasNextNotable,
-        onSelectPly = onSelectPly,
-        onStepBack = onStepBack,
-        onStepForward = onStepForward,
-        onPrevBlunder = onPrevBlunder,
-        onNextBlunder = onNextBlunder,
-      )
-    }
-
-    // Continuous scrim proportional to how far above baseline the sheet currently is
-    val heightSpanDp = (fullHeight - restingBottomReserveDp).coerceAtLeast(1.dp)
-    val expansionFraction = ((liveSheetHeight - restingBottomReserveDp) / heightSpanDp).coerceIn(0f, 1f)
+    val heightSpanDp = (fullHeight - measuredPeekDp).coerceAtLeast(1.dp)
+    val expansionFraction = ((liveSheetHeight - measuredPeekDp) / heightSpanDp).coerceIn(0f, 1f)
     val scrimAlpha = expansionFraction * 0.52f
-    if (scrimAlpha > 0.002f) {
+
+    Column(modifier = Modifier.fillMaxSize()) {
       Box(
         modifier = Modifier
-          .fillMaxSize()
-          .background(Color.Black.copy(alpha = scrimAlpha))
-          .then(
-            if (detent != ReviewSheetDetent.PEEK) {
-              Modifier.clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
+          .weight(1f)
+          .fillMaxWidth()
+          .clipToBounds(),
+      ) {
+        // Resting calm canvas above fixed sheet reserve so board and docked bar never shift
+        Column(
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(bottom = fixedReserveDp + 4.dp),
+        ) {
+          MoveHistoryStrip(
+            moves = state.moves,
+            selectedPly = activeMainPly,
+            qualitiesByPly = if (state.showMoveRatings) {
+              state.analyzedMoves
+                .filter { state.isBlunderHighlighted(it) }
+                .associate { it.ply to it.quality }
+            } else {
+              emptyMap()
+            },
+            onSelectPly = onSelectPly,
+          )
+
+          BoxWithConstraints(
+            modifier = Modifier
+              .fillMaxWidth()
+              .weight(1f)
+              .padding(horizontal = 6.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            val evalBarWidth = 22.dp
+            val spacing = 6.dp
+            val boardSize = if (state.showMoveRatings) {
+              minOf(maxWidth - evalBarWidth - spacing, maxHeight)
+            } else {
+              minOf(maxWidth, maxHeight)
+            }
+            if (state.showMoveRatings) {
+              Row(
+                modifier = Modifier.height(boardSize),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalAlignment = Alignment.CenterVertically,
               ) {
-                detent = ReviewSheetDetent.PEEK
+                VerticalThemedEvalBar(
+                  evalWhiteCp = currentEvalCp,
+                  evalText = evalText,
+                  flipped = state.flipped,
+                  modifier = Modifier
+                    .width(evalBarWidth)
+                    .fillMaxHeight(),
+                )
+                PrototypeBoard(
+                  state = state,
+                  boardBadge = boardBadge,
+                  onSquareTap = onSquareTap,
+                  onDragMove = onDragMove,
+                  modifier = Modifier.size(boardSize),
+                )
               }
             } else {
-              Modifier
-            },
-          ),
-      )
-    }
+              PrototypeBoard(
+                state = state,
+                boardBadge = boardBadge,
+                onSquareTap = onSquareTap,
+                onDragMove = onDragMove,
+                modifier = Modifier.size(boardSize),
+              )
+            }
+          }
+        }
 
-    // Swipe-only 2-stage (Peek ↔ Full) bottom sheet — Coach Squircle lives directly inside
+        // Continuous scrim proportional to how far above baseline the sheet currently is
+        if (scrimAlpha > 0.002f) {
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .background(Color.Black.copy(alpha = scrimAlpha))
+              .then(
+                if (detent != ReviewSheetDetent.PEEK) {
+                  Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                  ) {
+                    detent = ReviewSheetDetent.PEEK
+                  }
+                } else {
+                  Modifier
+                },
+              ),
+          )
+        }
+
+    // Swipe-only 2-stage (Peek / Full) bottom sheet. Coach Squircle lives directly inside
     val sheetShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
 
+    val currentDetent by rememberUpdatedState(detent)
     val currentPeekDp by rememberUpdatedState(measuredPeekDp)
     val currentFullDp by rememberUpdatedState(fullHeight)
     val currentTargetHeightDp by rememberUpdatedState(targetSheetHeight)
+    val currentLiveHeightDp by rememberUpdatedState(liveSheetHeight)
 
-    val velocityTracker = remember { VelocityTracker() }
+    fun resolveDetentAfterDrag(velocityY: Float, currentHeightPx: Float) {
+      val peekPx = with(density) { currentPeekDp.toPx() }
+      val fullPx = with(density) { currentFullDp.toPx() }
+      val travelPx = (fullPx - peekPx).coerceAtLeast(1f)
+      val progress = ((currentHeightPx - peekPx) / travelPx).coerceIn(0f, 1f)
+      val flickThresholdPxPerSec = with(density) { 150.dp.toPx() }
+
+      detent = if (currentDetent == ReviewSheetDetent.PEEK) {
+        when {
+          velocityY <= -flickThresholdPxPerSec -> ReviewSheetDetent.FULL
+          velocityY >= flickThresholdPxPerSec -> ReviewSheetDetent.PEEK
+          progress >= 0.18f -> ReviewSheetDetent.FULL
+          else -> ReviewSheetDetent.PEEK
+        }
+      } else {
+        when {
+          velocityY >= flickThresholdPxPerSec -> ReviewSheetDetent.PEEK
+          velocityY <= -flickThresholdPxPerSec -> ReviewSheetDetent.FULL
+          progress <= 0.82f -> ReviewSheetDetent.PEEK
+          else -> ReviewSheetDetent.FULL
+        }
+      }
+      dragOffsetPx = 0f
+    }
+
+    var dragStartRootY by remember { mutableFloatStateOf(0f) }
+    var dragStartSheetPx by remember { mutableFloatStateOf(0f) }
+
     val swipeGestureModifier = Modifier.pointerInput(Unit) {
       detectVerticalDragGestures(
         onDragStart = {
-          velocityTracker.resetTracking()
+          dragStartRootY = activePointerRootY
+          dragStartSheetPx = with(density) { currentLiveHeightDp.toPx() }
         },
         onDragCancel = {
           dragOffsetPx = 0f
         },
-        onVerticalDrag = { change, dragAmount ->
+        onVerticalDrag = { change, _ ->
           change.consume()
-          velocityTracker.addPosition(change.uptimeMillis, change.position)
           val minPx = with(density) { currentPeekDp.toPx() }
           val maxPx = with(density) { currentFullDp.toPx() }
           val basePx = with(density) { currentTargetHeightDp.toPx() }
-          val clampedSheetPx = (basePx - (dragOffsetPx + dragAmount)).coerceIn(minPx, maxPx)
+          val totalDeltaY = activePointerRootY - dragStartRootY
+          val clampedSheetPx = (dragStartSheetPx - totalDeltaY).coerceIn(minPx, maxPx)
           dragOffsetPx = basePx - clampedSheetPx
         },
         onDragEnd = {
-          val velocityY = velocityTracker.calculateVelocity().y
-          val peekPx = with(density) { currentPeekDp.toPx() }
-          val fullPx = with(density) { currentFullDp.toPx() }
+          val velocityY = rootVelocityTracker.calculateVelocity().y
           val currentPx = with(density) { (currentTargetHeightDp + (-dragOffsetPx).toDp()).toPx() }
-          val projectedPx = (currentPx - velocityY * 0.14f).coerceIn(peekPx, fullPx)
-
-          detent = when {
-            velocityY < -650f -> ReviewSheetDetent.FULL
-            velocityY > 650f -> ReviewSheetDetent.PEEK
-            projectedPx >= (peekPx + fullPx) * 0.5f -> ReviewSheetDetent.FULL
-            else -> ReviewSheetDetent.PEEK
-          }
-          dragOffsetPx = 0f
+          resolveDetentAfterDrag(velocityY = velocityY, currentHeightPx = currentPx)
         },
       )
+    }
+
+    val bodyScrollState = rememberScrollState()
+    var bodyPullingSheet by remember { mutableStateOf(false) }
+    var bodyPullStartRootY by remember { mutableFloatStateOf(0f) }
+    var bodyPullStartOffset by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(detent) {
+      if (detent == ReviewSheetDetent.PEEK && bodyScrollState.value > 0) {
+        bodyScrollState.scrollTo(0)
+      }
+    }
+    val bodyNestedScroll = remember(bodyScrollState) {
+      object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+          if (source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
+          val peekPx = with(density) { currentPeekDp.toPx() }
+          val fullPx = with(density) { currentFullDp.toPx() }
+          val maxPullDownPx = (fullPx - peekPx).coerceAtLeast(0f)
+
+          if (!bodyPullingSheet && available.y > 0f && bodyScrollState.value == 0) {
+            bodyPullingSheet = true
+            bodyPullStartRootY = activePointerRootY - available.y
+            bodyPullStartOffset = dragOffsetPx
+          }
+          if (bodyPullingSheet) {
+            val next = (bodyPullStartOffset + (activePointerRootY - bodyPullStartRootY)).coerceIn(0f, maxPullDownPx)
+            dragOffsetPx = next
+            if (next <= 0f && available.y < 0f) {
+              bodyPullingSheet = false
+              return Offset.Zero
+            }
+            return Offset(0f, available.y)
+          }
+          return Offset.Zero
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+          if (!bodyPullingSheet && dragOffsetPx <= 0f) return Velocity.Zero
+          bodyPullingSheet = false
+          val velocityY = rootVelocityTracker.calculateVelocity().y
+          val currentPx = with(density) { (currentTargetHeightDp + (-dragOffsetPx).toDp()).toPx() }
+          resolveDetentAfterDrag(velocityY = velocityY, currentHeightPx = currentPx)
+          return available
+        }
+      }
     }
 
     val isExpandedOrDragging = detent != ReviewSheetDetent.PEEK || dragOffsetPx < -1f
@@ -336,18 +446,26 @@ internal fun PeekAndPullAnalysisLayout(
     } else {
       22.dp
     }
+    val activeBranchAnalyzed = if (state.isExploring && state.explorationPly > 0) {
+      state.explorationAnalyzedMoves.firstOrNull { it.ply == state.explorationPly }
+    } else {
+      null
+    }
     val squircleBorderColor = when {
       state.analysisError != null -> style.evalBlunder.copy(alpha = 0.55f)
-      selectedAnalyzed != null && selectedAnalyzed.quality != MoveQuality.GOOD -> {
+      state.showMoveRatings && state.isExploring && activeBranchAnalyzed != null && activeBranchAnalyzed.quality != MoveQuality.GOOD -> {
+        qualityBadgeColor(activeBranchAnalyzed.quality, style).copy(alpha = if (style.isDark) 0.55f else 0.42f)
+      }
+      state.showMoveRatings && !state.isExploring && selectedAnalyzed != null && selectedAnalyzed.quality != MoveQuality.GOOD -> {
         qualityBadgeColor(selectedAnalyzed.quality, style).copy(alpha = if (style.isDark) 0.55f else 0.42f)
       }
       else -> style.outline
     }
 
+    // Only hide the sheet when stepping through more than one move in a run (fast-forward)
     val hideSheetForTransition = detent == ReviewSheetDetent.PEEK &&
       dragOffsetPx == 0f &&
-      !state.isAutoPlayingFollowUp &&
-      (state.isFastForwarding || isBoardPieceTransitioning)
+      state.isFastForwarding
     val sheetHideProgress by animateFloatAsState(
       targetValue = if (hideSheetForTransition) 1f else 0f,
       animationSpec = if (hideSheetForTransition) {
@@ -372,7 +490,7 @@ internal fun PeekAndPullAnalysisLayout(
           translationY = (liveSheetHeight + 24.dp).toPx() * sheetHideProgress
           alpha = if (sheetHideProgress >= 0.99f) 0f else 1f
         }
-        .then(if (detent == ReviewSheetDetent.PEEK) swipeGestureModifier else Modifier)
+        .then(swipeGestureModifier)
         .testTag("peek_pull_sheet"),
     ) {
       Column(modifier = Modifier.fillMaxWidth()) {
@@ -387,7 +505,6 @@ internal fun PeekAndPullAnalysisLayout(
                 Modifier
               },
             )
-            .then(if (detent != ReviewSheetDetent.PEEK) swipeGestureModifier else Modifier)
             .onSizeChanged { size ->
               if (detent == ReviewSheetDetent.PEEK && dragOffsetPx == 0f && size.height > 0) {
                 if (abs(size.height - measuredPeekHeightPx) > 2) {
@@ -395,17 +512,27 @@ internal fun PeekAndPullAnalysisLayout(
                 }
               }
             }
-            .padding(start = 12.dp, end = 12.dp, top = 7.dp, bottom = if (isExpandedOrDragging) 6.dp else 10.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = if (isExpandedOrDragging) 6.dp else 10.dp),
         ) {
           Box(
             modifier = Modifier
               .align(Alignment.CenterHorizontally)
-              .width(36.dp)
-              .height(4.dp)
               .clip(CircleShape)
-              .background(style.outline),
-          )
-          Spacer(modifier = Modifier.height(7.dp))
+              .clickable {
+                detent = if (detent == ReviewSheetDetent.PEEK) ReviewSheetDetent.FULL else ReviewSheetDetent.PEEK
+              }
+              .padding(horizontal = 24.dp, vertical = 5.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            Box(
+              modifier = Modifier
+                .width(36.dp)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(style.outline),
+            )
+          }
+          Spacer(modifier = Modifier.height(4.dp))
 
           ThemedPanel(
             recessed = true,
@@ -450,161 +577,30 @@ internal fun PeekAndPullAnalysisLayout(
                 }
 
                 state.isExploring -> {
-                  Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                  ) {
-                    Row(
+                  val actionChipShape = themedChipShape(style, isM3)
+                  if (activeBranchAnalyzed != null) {
+                    val qColor = qualityBadgeColor(activeBranchAnalyzed.quality, style)
+                    val absPly = state.branchBasePly + activeBranchAnalyzed.ply
+                    val moveNum = (absPly + 1) / 2
+                    val prefix = if (activeBranchAnalyzed.isWhiteMove) "$moveNum. " else "$moveNum... "
+                    val isBranchSuboptimal = state.isSuboptimalForCoaching(activeBranchAnalyzed)
+                    val hasBranchBest = state.showMoveRatings &&
+                      state.showBestLines &&
+                      isBranchSuboptimal &&
+                      activeBranchAnalyzed.bestMoveSan != null
+                    val oppBestReplySan = activeBranchAnalyzed.refutationPvSan.firstOrNull()
+                      ?: state.explorationBestMoveSan
+
+                    Column(
                       modifier = Modifier.fillMaxWidth(),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                      verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                      Icon(
-                        imageVector = Icons.Outlined.Science,
-                        contentDescription = null,
-                        tint = style.accentPrimary,
-                        modifier = Modifier.size(18.dp),
-                      )
-                      val scenarioTitle = if (state.branchBaseRefutationStep > 0) {
-                        "Follow-up branch • ${state.explorationMoves.size} moves"
-                      } else {
-                        "Scenario • ${state.explorationMoves.size} moves"
-                      }
-                      Text(
-                        text = scenarioTitle,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = style.textPrimary,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                      )
-                      ThemedLcdWell(contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp)) {
-                        Text(
-                          text = evalText,
-                          style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum",
-                          ),
-                          color = style.lcdText,
-                        )
-                      }
-                      if (!isExpandedOrDragging) {
-                        val exitShape = themedControlShape(style, isM3)
-                        Surface(
-                          color = style.surfaceElevated,
-                          shape = exitShape,
-                          border = BorderStroke(1.dp, style.outline),
-                          modifier = Modifier
-                            .clip(exitShape)
-                            .clickable(onClick = onExitExploration)
-                            .testTag("peek_exit_exploration_button"),
-                        ) {
-                          Text(
-                            text = "Exit",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = style.textPrimary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                          )
-                        }
-                      }
-                    }
-                    Text(
-                      text = state.explorationBestMoveSan?.let { "Best reply: $it" }
-                        ?: state.explorationStatusNote
-                        ?: "Swipe up to inspect scenario line",
-                      style = MaterialTheme.typography.bodyMedium,
-                      color = style.accentPrimary,
-                    )
-                  }
-                }
-
-                selectedAnalyzed != null -> {
-                  val qColor = qualityBadgeColor(selectedAnalyzed.quality, style)
-                  val moveNum = (selectedAnalyzed.ply + 1) / 2
-                  val prefix = if (selectedAnalyzed.isWhiteMove) "$moveNum. " else "$moveNum... "
-                  val isSuboptimal = selectedAnalyzed.quality.isMistakeOrWorse ||
-                    selectedAnalyzed.quality == MoveQuality.INACCURACY
-                  val hasRefutation = selectedAnalyzed.refutationPvUci.isNotEmpty() && isSuboptimal
-                  val hasBestSuggestion = selectedAnalyzed.bestMoveSan != null && isSuboptimal
-                  val hasFollowUpDetails = hasBestSuggestion || hasRefutation || isSuboptimal
-
-                  val isInFollowUp = hasRefutation && (state.refutationStep > 0 || state.isAutoPlayingFollowUp)
-                  val atFollowUpEnd = hasRefutation && state.refutationStep >= selectedAnalyzed.refutationPvUci.size
-
-                  Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                  ) {
-                    if (isInFollowUp) {
-                      val currentRefSan = selectedAnalyzed.refutationPvSan.getOrNull((state.refutationStep - 1).coerceAtLeast(0))
-                      val exitShape = themedControlShape(style, isM3)
                       Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                       ) {
-                        Surface(
-                          color = style.accentSecondary.copy(alpha = if (style.isDark) 0.24f else 0.16f),
-                          shape = themedChipShape(style, isM3),
-                        ) {
-                          Text(
-                            text = "${state.refutationStep}/${selectedAnalyzed.refutationPvUci.size}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                              fontWeight = FontWeight.ExtraBold,
-                              fontFeatureSettings = "tnum",
-                            ),
-                            color = style.accentSecondary,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                          )
-                        }
-                        Text(
-                          text = if (state.refutationStep > 0 && currentRefSan != null) {
-                            "Follow-up • $currentRefSan"
-                          } else {
-                            "Follow-up"
-                          },
-                          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                          color = style.textPrimary,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                          modifier = Modifier.weight(1f),
-                        )
-                        Surface(
-                          color = style.surfaceElevated,
-                          shape = exitShape,
-                          border = BorderStroke(1.dp, style.outline),
-                          modifier = Modifier
-                            .clip(exitShape)
-                            .clickable(onClick = onResetRefutation)
-                            .testTag("exit_follow_up_button"),
-                        ) {
-                          Text(
-                            text = "Exit",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = style.textPrimary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                          )
-                        }
-                      }
-
-                      Text(
-                        text = when {
-                          state.isAutoPlayingFollowUp -> "Playing follow-up… Tap board to test a defense"
-                          atFollowUpEnd -> "End of follow-up • Tap board to explore or < to step back"
-                          else -> "Tap > to step next move, or move any piece on board"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = style.textSecondary,
-                        modifier = Modifier.testTag("peek_full_coach_quote"),
-                      )
-                    } else {
-                      // Line 1 inside squircle: "x is y" + eval delta
-                      Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                      ) {
-                        if (selectedAnalyzed.quality.badgeSymbol.isNotEmpty()) {
+                        if (state.showMoveRatings && activeBranchAnalyzed.quality.badgeSymbol.isNotEmpty()) {
                           Box(
                             modifier = Modifier
                               .size(26.dp)
@@ -613,7 +609,7 @@ internal fun PeekAndPullAnalysisLayout(
                             contentAlignment = Alignment.Center,
                           ) {
                             Text(
-                              text = selectedAnalyzed.quality.badgeSymbol,
+                              text = activeBranchAnalyzed.quality.badgeSymbol,
                               style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = style.monoFontFamily,
                                 fontWeight = FontWeight.ExtraBold,
@@ -623,51 +619,110 @@ internal fun PeekAndPullAnalysisLayout(
                           }
                         }
                         Text(
-                          text = "$prefix${selectedAnalyzed.san} is ${selectedAnalyzed.quality.label}",
+                          text = if (state.showMoveRatings) {
+                            "$prefix${activeBranchAnalyzed.san} is ${activeBranchAnalyzed.quality.label}"
+                          } else {
+                            "$prefix${activeBranchAnalyzed.san}"
+                          },
                           style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                           color = style.textPrimary,
                           maxLines = 1,
                           overflow = TextOverflow.Ellipsis,
                           modifier = Modifier.weight(1f),
                         )
-                        ThemedLcdWell(contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp)) {
+                        if (state.showMoveRatings) {
+                          ThemedLcdWell(contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp)) {
+                            Text(
+                              text = "${formatEvalCp(activeBranchAnalyzed.evalBeforeWhiteCp)} → ${formatEvalCp(activeBranchAnalyzed.evalAfterWhiteCp)}",
+                              style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum",
+                              ),
+                              color = style.lcdText,
+                            )
+                          }
+                        }
+                        if (!isExpandedOrDragging) {
+                          val exitShape = themedControlShape(style, isM3)
+                          Box(
+                            modifier = Modifier
+                              .minimumInteractiveComponentSize()
+                              .clip(exitShape)
+                              .background(style.surfaceElevated)
+                              .border(1.dp, style.outline, exitShape)
+                              .clickable(onClick = onExitExploration)
+                              .testTag("peek_exit_exploration_button"),
+                            contentAlignment = Alignment.Center,
+                          ) {
+                            Text(
+                              text = "Exit",
+                              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                              color = style.textPrimary,
+                              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                          }
+                        }
+                      }
+
+                      if (state.showMoveRatings) {
+                        if (activeBranchAnalyzed.explanation.isNotBlank()) {
                           Text(
-                            text = "${formatEvalCp(selectedAnalyzed.evalBeforeWhiteCp)} → ${formatEvalCp(selectedAnalyzed.evalAfterWhiteCp)}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                              fontWeight = FontWeight.Bold,
-                              fontFeatureSettings = "tnum",
-                            ),
-                            color = style.lcdText,
+                            text = activeBranchAnalyzed.explanation,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = style.textPrimary,
+                            modifier = Modifier.testTag("peek_full_coach_quote"),
+                          )
+                        } else if (state.explorationStatusNote != null) {
+                          Text(
+                            text = state.explorationStatusNote,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = style.accentPrimary,
                           )
                         }
                       }
 
-                      // Line 2 inside squircle: full coach quote (if applicable)
-                      if (selectedAnalyzed.explanation.isNotBlank()) {
-                        Text(
-                          text = selectedAnalyzed.explanation,
-                          style = MaterialTheme.typography.bodyMedium,
-                          color = style.textPrimary,
-                          modifier = Modifier.testTag("peek_full_coach_quote"),
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                      ) {
+                        if (state.showMoveRatings && isBranchSuboptimal) {
+                          AnalysisCompactActionPill(
+                            label = "Retry",
+                            icon = Icons.Outlined.Replay,
+                            accent = style.accentPrimary,
+                            shape = actionChipShape,
+                            onClick = {
+                              detent = ReviewSheetDetent.PEEK
+                              onRetryBranchMove()
+                            },
+                            modifier = Modifier.testTag("retry_branch_move_button"),
+                          )
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        AnalysisLinesAndRatingsTogglePair(
+                          showBestLines = state.showBestLines,
+                          showMoveRatings = state.showMoveRatings,
+                          onToggleBestLines = { onToggleShowBestLines(!state.showBestLines) },
+                          onToggleMoveRatings = { onToggleShowMoveRatings(!state.showMoveRatings) },
+                          shape = actionChipShape,
                         )
                       }
-                    }
 
-                    // Expanded tactical controls live inside the squircle (also kept handy at Peek during active follow-up)
-                    val showFollowUpControls = (isExpandedOrDragging && hasFollowUpDetails) || isInFollowUp
-                    if (showFollowUpControls) {
-                      HorizontalDivider(
-                        thickness = 1.dp,
-                        color = style.hairline,
-                        modifier = Modifier.padding(top = 2.dp),
-                      )
-                      val chipShape = themedChipShape(style, isM3)
-                      if (isExpandedOrDragging && (hasBestSuggestion || selectedAnalyzed.category != null)) {
+                      val showExpandedBranchRatingDetails = state.showMoveRatings &&
+                        (activeBranchAnalyzed.category != null || hasBranchBest || (isBranchSuboptimal && state.showBestLines && oppBestReplySan != null))
+                      if (isExpandedOrDragging && showExpandedBranchRatingDetails) {
+                        HorizontalDivider(
+                          thickness = 1.dp,
+                          color = style.hairline,
+                          modifier = Modifier.padding(top = 2.dp),
+                        )
+                        val chipShape = themedChipShape(style, isM3)
                         FlowRow(
                           horizontalArrangement = Arrangement.spacedBy(6.dp),
                           verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                          selectedAnalyzed.category?.let { cat ->
+                          activeBranchAnalyzed.category?.let { cat ->
                             Surface(
                               color = qColor.copy(alpha = if (style.isDark) 0.20f else 0.14f),
                               shape = chipShape,
@@ -681,134 +736,373 @@ internal fun PeekAndPullAnalysisLayout(
                               )
                             }
                           }
-                          if (hasBestSuggestion) {
+                          if (hasBranchBest) {
                             Surface(
                               color = style.evalBest.copy(alpha = 0.16f),
                               shape = chipShape,
                               modifier = Modifier.align(Alignment.CenterVertically),
                             ) {
                               Text(
-                                text = "Best: ${selectedAnalyzed.bestMoveSan}",
+                                text = "Best: ${activeBranchAnalyzed.bestMoveSan}",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = style.evalBest,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                               )
                             }
-                            if (selectedAnalyzed.bestPvSan.size > 1) {
+                            if (activeBranchAnalyzed.bestPvSan.size > 1) {
                               Text(
-                                text = selectedAnalyzed.bestPvSan.joinToString(" "),
+                                text = activeBranchAnalyzed.bestPvSan.joinToString(" "),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = style.textMuted,
                                 modifier = Modifier.align(Alignment.CenterVertically),
                               )
                             }
                           }
+                          if (isBranchSuboptimal && state.showBestLines && oppBestReplySan != null) {
+                            Surface(
+                              color = style.evalBlunder.copy(alpha = 0.14f),
+                              shape = chipShape,
+                              modifier = Modifier.align(Alignment.CenterVertically),
+                            ) {
+                              Text(
+                                text = "Opp best: $oppBestReplySan",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = style.evalBlunder,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                              )
+                            }
+                          }
                         }
                       }
-
-                      if (isExpandedOrDragging && hasRefutation && selectedAnalyzed.refutationPvSan.isNotEmpty()) {
-                        Text(
-                          text = "Follow-up: ${selectedAnalyzed.refutationPvSan.joinToString(" ")}",
-                          style = MaterialTheme.typography.labelMedium,
-                          color = style.accentPrimary,
+                    }
+                  } else {
+                    val showRetryPrompt = state.showMoveRatings && state.isRetryingAtCurrentPly
+                    Column(
+                      modifier = Modifier.fillMaxWidth(),
+                      verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                      ) {
+                        Icon(
+                          imageVector = if (showRetryPrompt) Icons.Outlined.Replay else Icons.Outlined.Science,
+                          contentDescription = null,
+                          tint = style.accentPrimary,
+                          modifier = Modifier.size(18.dp),
                         )
+                        val scenarioTitle = when {
+                          showRetryPrompt -> {
+                            val nextMoveNum = (state.branchBasePly / 2) + 1
+                            val sideDots = if (state.branchBasePly % 2 == 0) "." else "..."
+                            val targetSan = state.retryTargetMoveSan?.let { " $it" } ?: ""
+                            "Retry $nextMoveNum$sideDots$targetSan"
+                          }
+                          state.isPreviewLine -> state.explorationStatusNote?.let { "Line • $it" }
+                            ?: "Line • ${state.explorationMoves.size} ${if (state.explorationMoves.size == 1) "move" else "moves"}"
+                          else -> "Scenario • ${state.explorationMoves.size} moves"
+                        }
+                        Text(
+                          text = scenarioTitle,
+                          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                          color = style.textPrimary,
+                          modifier = Modifier.weight(1f),
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                        if (state.showMoveRatings) {
+                          ThemedLcdWell(contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp)) {
+                            Text(
+                              text = evalText,
+                              style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum",
+                              ),
+                              color = style.lcdText,
+                            )
+                          }
+                        }
+                        if (!isExpandedOrDragging) {
+                          val exitShape = themedControlShape(style, isM3)
+                          Box(
+                            modifier = Modifier
+                              .minimumInteractiveComponentSize()
+                              .clip(exitShape)
+                              .background(style.surfaceElevated)
+                              .border(1.dp, style.outline, exitShape)
+                              .clickable(onClick = onExitExploration)
+                              .testTag("peek_exit_exploration_button"),
+                            contentAlignment = Alignment.Center,
+                          ) {
+                            Text(
+                              text = "Exit",
+                              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                              color = style.textPrimary,
+                              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                          }
+                        }
+                      }
+                      if (state.isPreviewLine && state.explorationMoves.isNotEmpty()) {
+                        FlowRow(
+                          modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("preview_line_moves"),
+                          horizontalArrangement = Arrangement.spacedBy(6.dp),
+                          verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                          state.explorationMoves.forEachIndexed { idx, moveRec ->
+                            val targetPly = idx + 1
+                            val isActive = state.explorationPly == targetPly
+                            Surface(
+                              onClick = { onSelectExplorationPly(targetPly) },
+                              shape = actionChipShape,
+                              color = if (isActive) {
+                                style.evalBest.copy(alpha = if (style.isDark) 0.22f else 0.16f)
+                              } else {
+                                style.surfaceElevated
+                              },
+                              border = BorderStroke(
+                                1.dp,
+                                if (isActive) style.evalBest.copy(alpha = 0.65f) else style.outline,
+                              ),
+                              modifier = Modifier.minimumInteractiveComponentSize(),
+                            ) {
+                              Text(
+                                text = moveRec.san,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                  fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                color = if (isActive) style.evalBest else style.textPrimary,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                              )
+                            }
+                          }
+                        }
+                      } else {
+                        val hintLine = when {
+                          state.isEvaluatingBranch -> "Evaluating conditional move..."
+                          showRetryPrompt -> state.explorationStatusNote
+                          state.explorationStatusNote != null -> state.explorationStatusNote
+                          state.showMoveRatings -> "Swipe up to inspect scenario line"
+                          else -> null
+                        }
+                        if (hintLine != null) {
+                          Text(
+                            text = hintLine,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = style.accentPrimary,
+                            modifier = Modifier.testTag("analysis_retry_prompt_text"),
+                          )
+                        }
                       }
 
                       Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                       ) {
-                        if (hasRefutation) {
-                          val refBtnBg = if (state.isAutoPlayingFollowUp) style.accentPrimary else style.accentSecondary
-                          val refBtnInk = contrastInkOn(refBtnBg)
-                          ThemedPrimaryButton(
-                            onClick = {
-                              if (state.refutationStep == 0 && !state.isAutoPlayingFollowUp) {
-                                // Step-first: reveal only the first reply and leave user in control
-                                if (detent != ReviewSheetDetent.PEEK) {
-                                  detent = ReviewSheetDetent.PEEK
-                                }
-                                onPlayRefutationStep()
-                              } else {
-                                if (!state.isAutoPlayingFollowUp && detent != ReviewSheetDetent.PEEK) {
-                                  detent = ReviewSheetDetent.PEEK
-                                }
-                                onToggleAutoPlayFollowUp()
-                              }
-                            },
-                            accentColor = refBtnBg,
-                            height = 40.dp,
-                            modifier = Modifier.testTag("play_refutation_button"),
-                          ) {
-                            Icon(
-                              imageVector = when {
-                                state.isAutoPlayingFollowUp -> Icons.Outlined.Pause
-                                atFollowUpEnd -> Icons.Outlined.Replay
-                                else -> Icons.Outlined.PlayArrow
-                              },
-                              contentDescription = null,
-                              tint = refBtnInk,
-                              modifier = Modifier.size(17.dp),
-                            )
-                            Text(
-                              text = when {
-                                state.refutationStep == 0 -> "Show Follow-Up"
-                                state.isAutoPlayingFollowUp -> "Pause"
-                                atFollowUpEnd -> "Replay"
-                                else -> "Play"
-                              },
-                              style = MaterialTheme.typography.labelLarge,
-                              color = refBtnInk,
-                              maxLines = 1,
-                              softWrap = false,
-                            )
-                          }
-                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        AnalysisLinesAndRatingsTogglePair(
+                          showBestLines = state.showBestLines,
+                          showMoveRatings = state.showMoveRatings,
+                          isRetrying = state.isRetryingAtCurrentPly,
+                          showRetryHint = state.showRetryHint,
+                          onToggleBestLines = { onToggleShowBestLines(!state.showBestLines) },
+                          onToggleMoveRatings = { onToggleShowMoveRatings(!state.showMoveRatings) },
+                          onToggleRetryHint = { onToggleRetryHint(!state.showRetryHint) },
+                          shape = actionChipShape,
+                        )
+                      }
+                    }
+                  }
+                }
 
-                        if (hasRefutation && state.refutationStep > 0 && !state.isAutoPlayingFollowUp && !atFollowUpEnd) {
-                          OutlinedButton(
-                            onClick = onPlayRefutationStep,
-                            shape = themedControlShape(style, isM3),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = style.textPrimary),
-                            border = BorderStroke(1.dp, style.outline),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
-                            modifier = Modifier.height(40.dp),
-                          ) {
-                            Text(
-                              text = "+1",
-                              style = MaterialTheme.typography.labelMedium,
-                              maxLines = 1,
-                              softWrap = false,
-                            )
-                          }
-                        }
+                selectedAnalyzed != null -> {
+                  val qColor = qualityBadgeColor(selectedAnalyzed.quality, style)
+                  val moveNum = (selectedAnalyzed.ply + 1) / 2
+                  val prefix = if (selectedAnalyzed.isWhiteMove) "$moveNum. " else "$moveNum... "
+                  val isSuboptimal = state.isSuboptimalForCoaching(selectedAnalyzed)
+                  val oppBestSan = selectedAnalyzed.refutationPvSan.firstOrNull()
+                  val hasBestSuggestion = state.showMoveRatings &&
+                    state.showBestLines &&
+                    isSuboptimal &&
+                    selectedAnalyzed.bestMoveSan != null
+                  val hasOppBest = state.showMoveRatings &&
+                    state.showBestLines &&
+                    isSuboptimal &&
+                    oppBestSan != null
+                  val chipShape = themedChipShape(style, isM3)
 
-                        if (isExpandedOrDragging && isSuboptimal) {
-                          OutlinedButton(
+                  Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    // Line 1 inside squircle: "x is y" (or neutral move) + eval delta
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      if (state.showMoveRatings && selectedAnalyzed.quality.badgeSymbol.isNotEmpty()) {
+                        Box(
+                          modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(qColor),
+                          contentAlignment = Alignment.Center,
+                        ) {
+                          Text(
+                            text = selectedAnalyzed.quality.badgeSymbol,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                              fontFamily = style.monoFontFamily,
+                              fontWeight = FontWeight.ExtraBold,
+                            ),
+                            color = contrastInkOn(qColor),
+                          )
+                        }
+                      }
+                      Text(
+                        text = if (state.showMoveRatings) {
+                          "$prefix${selectedAnalyzed.san} is ${selectedAnalyzed.quality.label}"
+                        } else {
+                          "$prefix${selectedAnalyzed.san}"
+                        },
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = style.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                      )
+                      if (state.showMoveRatings) {
+                        ThemedLcdWell(contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp)) {
+                          Text(
+                            text = "${formatEvalCp(selectedAnalyzed.evalBeforeWhiteCp)} → ${formatEvalCp(selectedAnalyzed.evalAfterWhiteCp)}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                              fontWeight = FontWeight.Bold,
+                              fontFeatureSettings = "tnum",
+                            ),
+                            color = style.lcdText,
+                          )
+                        }
+                      }
+                    }
+
+                    // Line 2 inside squircle: coach quote
+                    if (state.showMoveRatings && selectedAnalyzed.explanation.isNotBlank()) {
+                      Text(
+                        text = selectedAnalyzed.explanation,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = style.textPrimary,
+                        modifier = Modifier.testTag("peek_full_coach_quote"),
+                      )
+                    }
+
+                    val canShowLine = state.shouldOfferShowLine(selectedAnalyzed)
+                    FlowRow(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                      Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                      ) {
+                        if (state.showMoveRatings && isSuboptimal) {
+                          AnalysisCompactActionPill(
+                            label = "Retry",
+                            icon = Icons.Outlined.Replay,
+                            accent = style.accentPrimary,
+                            shape = chipShape,
                             onClick = {
                               detent = ReviewSheetDetent.PEEK
                               onRetrySelectedMove()
                             },
-                            shape = themedControlShape(style, isM3),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = style.textPrimary),
-                            border = BorderStroke(1.dp, style.outline),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
-                            modifier = Modifier
-                              .height(40.dp)
-                              .testTag("retry_move_button"),
+                            modifier = Modifier.testTag("retry_move_button"),
+                          )
+                        }
+                        if (canShowLine) {
+                          AnalysisCompactActionPill(
+                            label = "Show line",
+                            icon = Icons.Outlined.PlayArrow,
+                            accent = style.evalBest,
+                            shape = chipShape,
+                            onClick = {
+                              detent = ReviewSheetDetent.PEEK
+                              onShowLine()
+                            },
+                            modifier = Modifier.testTag("show_line_button"),
+                          )
+                        }
+                      }
+                      AnalysisLinesAndRatingsTogglePair(
+                        showBestLines = state.showBestLines,
+                        showMoveRatings = state.showMoveRatings,
+                        onToggleBestLines = { onToggleShowBestLines(!state.showBestLines) },
+                        onToggleMoveRatings = { onToggleShowMoveRatings(!state.showMoveRatings) },
+                        shape = chipShape,
+                      )
+                    }
+
+                    val showExpandedRatingChips = state.showMoveRatings &&
+                      (selectedAnalyzed.category != null || hasBestSuggestion || hasOppBest)
+                    if (isExpandedOrDragging && showExpandedRatingChips) {
+                      HorizontalDivider(
+                        thickness = 1.dp,
+                        color = style.hairline,
+                        modifier = Modifier.padding(top = 2.dp),
+                      )
+                      FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                      ) {
+                        selectedAnalyzed.category?.let { cat ->
+                          Surface(
+                            color = qColor.copy(alpha = if (style.isDark) 0.20f else 0.14f),
+                            shape = chipShape,
+                            modifier = Modifier.align(Alignment.CenterVertically),
                           ) {
-                            Icon(
-                              imageVector = Icons.Outlined.Replay,
-                              contentDescription = null,
-                              modifier = Modifier.size(15.dp),
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                              text = "Retry",
-                              style = MaterialTheme.typography.labelMedium,
-                              maxLines = 1,
-                              softWrap = false,
+                              text = cat.label,
+                              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                              color = qColor,
+                              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                          }
+                        }
+                        if (hasBestSuggestion) {
+                          Surface(
+                            color = style.evalBest.copy(alpha = 0.16f),
+                            shape = chipShape,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                          ) {
+                            Text(
+                              text = "Best: ${selectedAnalyzed.bestMoveSan}",
+                              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                              color = style.evalBest,
+                              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                          }
+                          if (selectedAnalyzed.bestPvSan.size > 1) {
+                            Text(
+                              text = selectedAnalyzed.bestPvSan.joinToString(" "),
+                              style = MaterialTheme.typography.labelSmall,
+                              color = style.textMuted,
+                              modifier = Modifier.align(Alignment.CenterVertically),
+                            )
+                          }
+                        }
+                        if (hasOppBest) {
+                          Surface(
+                            color = style.evalBlunder.copy(alpha = 0.15f),
+                            shape = chipShape,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                          ) {
+                            Text(
+                              text = "Opp best: $oppBestSan",
+                              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                              color = style.evalBlunder,
+                              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             )
                           }
                         }
@@ -849,7 +1143,7 @@ internal fun PeekAndPullAnalysisLayout(
                 else -> {
                   Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                   ) {
                     Row(
                       modifier = Modifier.fillMaxWidth(),
@@ -861,7 +1155,7 @@ internal fun PeekAndPullAnalysisLayout(
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = style.textPrimary,
                       )
-                      if (state.whiteAccuracy != null && state.blackAccuracy != null) {
+                      if (state.showMoveRatings && state.whiteAccuracy != null && state.blackAccuracy != null) {
                         ThemedLcdWell(contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp)) {
                           Text(
                             text = "W ${state.whiteAccuracy}% • B ${state.blackAccuracy}%",
@@ -879,6 +1173,19 @@ internal fun PeekAndPullAnalysisLayout(
                       style = MaterialTheme.typography.bodyMedium,
                       color = style.textSecondary,
                     )
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Spacer(modifier = Modifier.weight(1f))
+                      AnalysisLinesAndRatingsTogglePair(
+                        showBestLines = state.showBestLines,
+                        showMoveRatings = state.showMoveRatings,
+                        onToggleBestLines = { onToggleShowBestLines(!state.showBestLines) },
+                        onToggleMoveRatings = { onToggleShowMoveRatings(!state.showMoveRatings) },
+                        shape = themedChipShape(style, isM3),
+                      )
+                    }
                   }
                 }
               }
@@ -891,7 +1198,8 @@ internal fun PeekAndPullAnalysisLayout(
             modifier = Modifier
               .fillMaxWidth()
               .weight(1f)
-              .verticalScroll(rememberScrollState())
+              .nestedScroll(bodyNestedScroll)
+              .verticalScroll(bodyScrollState)
               .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
@@ -924,6 +1232,7 @@ internal fun PeekAndPullAnalysisLayout(
             EvaluationGraph(
               analyzedMoves = state.analyzedMoves,
               selectedPly = activeMainPly,
+              showMoveRatings = state.showMoveRatings,
               onSelectPly = { ply ->
                 detent = ReviewSheetDetent.PEEK
                 onSelectPly(ply)
@@ -934,6 +1243,24 @@ internal fun PeekAndPullAnalysisLayout(
         }
       }
     }
+      }
+
+      CompactSingleRowTransportBar(
+        totalPlies = state.moves.size,
+        isFastForwarding = state.isFastForwarding,
+        canJumpStart = canJumpStart,
+        canStepBack = canStepBack,
+        canStepForward = canStepForward,
+        canJumpEnd = canJumpEnd,
+        hasPrevNotable = hasPrevNotable,
+        hasNextNotable = hasNextNotable,
+        onSelectPly = onSelectPly,
+        onStepBack = onStepBack,
+        onStepForward = onStepForward,
+        onPrevBlunder = onPrevBlunder,
+        onNextBlunder = onNextBlunder,
+      )
+    }
   }
 }
 
@@ -941,7 +1268,6 @@ internal fun PeekAndPullAnalysisLayout(
 private fun PrototypeBoard(
   state: AnalysisUiState,
   boardBadge: SquareQualityBadge?,
-  onPieceTransitionChanged: (Boolean) -> Unit,
   onSquareTap: (Int) -> Unit,
   onDragMove: (Int, Int) -> Unit,
   modifier: Modifier = Modifier,
@@ -966,7 +1292,6 @@ private fun PrototypeBoard(
     pulseHighlightSquares = state.pulseHighlightSquares,
     transitionMode = state.boardTransitionMode,
     moveAnimDurationOverrideMs = if (state.isFastForwarding) state.fastForwardStepDurationMs else null,
-    onPieceTransitionChanged = onPieceTransitionChanged,
     onSquareTap = onSquareTap,
     onDragMove = onDragMove,
     modifier = modifier,
@@ -977,7 +1302,6 @@ private fun PrototypeBoard(
 private fun CompactSingleRowTransportBar(
   totalPlies: Int,
   isFastForwarding: Boolean,
-  isInFollowUp: Boolean,
   canJumpStart: Boolean,
   canStepBack: Boolean,
   canStepForward: Boolean,
@@ -989,13 +1313,14 @@ private fun CompactSingleRowTransportBar(
   onStepForward: () -> Unit,
   onPrevBlunder: () -> Unit,
   onNextBlunder: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val controlShape = themedControlShape(style, isM3)
 
   Column(
-    modifier = Modifier
+    modifier = modifier
       .fillMaxWidth()
       .background(if (isM3) style.surface else style.surfaceRecessed),
   ) {
@@ -1044,23 +1369,12 @@ private fun CompactSingleRowTransportBar(
         modifier = Modifier
           .weight(1f)
           .height(44.dp)
-          .then(
-            if (isInFollowUp && canStepBack) {
-              Modifier.background(style.accentSecondary.copy(alpha = 0.14f), controlShape)
-            } else {
-              Modifier
-            },
-          )
           .testTag("analysis_prev_ply"),
       ) {
         Icon(
           Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-          contentDescription = if (isInFollowUp) "Previous Follow-Up Move" else "Previous Move",
-          tint = when {
-            !canStepBack -> style.textMuted.copy(alpha = 0.45f)
-            isInFollowUp -> style.accentSecondary
-            else -> style.textPrimary
-          },
+          contentDescription = "Previous Move",
+          tint = if (canStepBack) style.textPrimary else style.textMuted.copy(alpha = 0.45f),
         )
       }
 
@@ -1070,23 +1384,12 @@ private fun CompactSingleRowTransportBar(
         modifier = Modifier
           .weight(1f)
           .height(44.dp)
-          .then(
-            if (isInFollowUp && canStepForward) {
-              Modifier.background(style.accentSecondary.copy(alpha = 0.14f), controlShape)
-            } else {
-              Modifier
-            },
-          )
           .testTag("analysis_next_ply"),
       ) {
         Icon(
           Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-          contentDescription = if (isInFollowUp) "Next Follow-Up Move" else "Next Move",
-          tint = when {
-            !canStepForward -> style.textMuted.copy(alpha = 0.45f)
-            isInFollowUp -> style.accentSecondary
-            else -> style.textPrimary
-          },
+          contentDescription = "Next Move",
+          tint = if (canStepForward) style.textPrimary else style.textMuted.copy(alpha = 0.45f),
         )
       }
 
@@ -1193,3 +1496,146 @@ internal fun VerticalThemedEvalBar(
     }
   }
 }
+
+@Composable
+private fun AnalysisCompactActionPill(
+  label: String,
+  icon: ImageVector,
+  accent: Color,
+  shape: Shape,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val style = KnightLabTheme.style
+  Surface(
+    onClick = onClick,
+    shape = shape,
+    color = accent.copy(alpha = if (style.isDark) 0.18f else 0.12f),
+    border = BorderStroke(1.dp, accent.copy(alpha = 0.50f)),
+    modifier = modifier.minimumInteractiveComponentSize(),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = accent,
+        modifier = Modifier.size(15.dp),
+      )
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+        color = accent,
+        maxLines = 1,
+      )
+    }
+  }
+}
+
+@Composable
+private fun AnalysisLinesAndRatingsTogglePair(
+  showBestLines: Boolean,
+  showMoveRatings: Boolean,
+  isRetrying: Boolean = false,
+  showRetryHint: Boolean = false,
+  onToggleBestLines: () -> Unit,
+  onToggleMoveRatings: () -> Unit,
+  onToggleRetryHint: () -> Unit = {},
+  shape: Shape,
+  modifier: Modifier = Modifier,
+) {
+  val style = KnightLabTheme.style
+  Row(
+    modifier = modifier,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    if (isRetrying) {
+      AnalysisCardTogglePill(
+        label = if (showRetryHint) "Hint On" else "Hint Off",
+        active = showRetryHint,
+        activeAccent = style.evalBest,
+        icon = Icons.Outlined.Lightbulb,
+        contentDescription = if (showRetryHint) "Hide hint" else "Show hint",
+        shape = shape,
+        onClick = onToggleRetryHint,
+        modifier = Modifier.testTag("analysis_retry_hint_toggle"),
+      )
+    } else {
+      AnalysisCardTogglePill(
+        label = if (showBestLines) "Lines On" else "Lines Off",
+        active = showBestLines,
+        activeAccent = style.evalBest,
+        icon = Icons.Outlined.Timeline,
+        contentDescription = if (showBestLines) "Hide board lines" else "Show board lines",
+        shape = shape,
+        onClick = onToggleBestLines,
+        modifier = Modifier.testTag("analysis_best_lines_toggle"),
+      )
+    }
+    AnalysisCardTogglePill(
+      label = if (showMoveRatings) "Ratings On" else "Ratings Off",
+      active = showMoveRatings,
+      activeAccent = style.accentPrimary,
+      icon = if (showMoveRatings) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+      contentDescription = if (showMoveRatings) "Hide move ratings" else "Show move ratings",
+      shape = shape,
+      onClick = onToggleMoveRatings,
+      modifier = Modifier.testTag("analysis_move_ratings_toggle"),
+    )
+  }
+}
+
+@Composable
+private fun AnalysisCardTogglePill(
+  label: String,
+  active: Boolean,
+  activeAccent: Color,
+  icon: ImageVector,
+  contentDescription: String,
+  shape: Shape,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val style = KnightLabTheme.style
+  val containerColor = if (active) {
+    activeAccent.copy(alpha = if (style.isDark) 0.18f else 0.12f)
+  } else {
+    style.surfaceElevated
+  }
+  val contentColor = if (active) activeAccent else style.textSecondary
+  val borderColor = if (active) activeAccent.copy(alpha = 0.50f) else style.outline
+  Surface(
+    onClick = onClick,
+    shape = shape,
+    color = containerColor,
+    border = BorderStroke(1.dp, borderColor),
+    modifier = modifier.minimumInteractiveComponentSize(),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = contentDescription,
+        tint = contentColor,
+        modifier = Modifier.size(14.dp),
+      )
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+        color = contentColor,
+        maxLines = 1,
+        softWrap = false,
+      )
+    }
+  }
+}
+
+
+
