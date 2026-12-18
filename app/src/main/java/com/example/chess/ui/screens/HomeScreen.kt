@@ -109,6 +109,7 @@ import com.example.chess.model.SavedGame
 import com.example.chess.model.SideChoice
 import com.example.chess.model.ThemeBrightness
 import com.example.chess.model.TimeControl
+import com.example.chess.ui.components.ChessLabLogo
 import com.example.chess.ui.components.ChessPieceIcon
 import com.example.chess.ui.components.KnightLabBackdrop
 import com.example.chess.ui.components.PieceColor
@@ -715,12 +716,11 @@ private fun HomeTopBar(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      ChessPieceIcon(
-        piece = UiPiece(PieceType.KNIGHT, PieceColor.WHITE),
-        modifier = Modifier.size(if (isM3) 32.dp else 28.dp),
+      ChessLabLogo(
+        modifier = Modifier.size(if (isM3) 34.dp else 30.dp),
       )
       Text(
-        text = "KnightLab",
+        text = "Chess Lab",
         style = if (isM3) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
         color = style.textPrimary,
         modifier = Modifier.weight(1f),

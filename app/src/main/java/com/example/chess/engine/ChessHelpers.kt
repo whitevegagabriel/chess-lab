@@ -211,11 +211,11 @@ object ChessHelpers {
     result: String,
     whiteName: String,
     blackName: String,
-    eventName: String = "KnightLab Offline Game",
+    eventName: String = "Chess Lab Offline Game",
   ): String {
     val sb = StringBuilder()
     sb.appendLine("[Event \"$eventName\"]")
-    sb.appendLine("[Site \"KnightLab Android\"]")
+    sb.appendLine("[Site \"Chess Lab Android\"]")
     sb.appendLine("[White \"$whiteName\"]")
     sb.appendLine("[Black \"$blackName\"]")
     sb.appendLine("[Result \"$result\"]")

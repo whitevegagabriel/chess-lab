@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "KnightLab"
+rootProject.name = "Chess Lab"
 
 include(":app")

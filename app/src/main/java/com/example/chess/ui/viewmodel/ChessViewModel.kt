@@ -1100,12 +1100,12 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     val whiteName = when {
       state.mode == GameMode.LOCAL_PASS_AND_PLAY -> "White (Local)"
       state.playerSide == PieceColor.WHITE -> "You"
-      else -> "KnightLab (${scale.formatRating(state.botLevel.baseRating)})"
+      else -> "Chess Lab (${scale.formatRating(state.botLevel.baseRating)})"
     }
     val blackName = when {
       state.mode == GameMode.LOCAL_PASS_AND_PLAY -> "Black (Local)"
       state.playerSide == PieceColor.BLACK -> "You"
-      else -> "KnightLab (${scale.formatRating(state.botLevel.baseRating)})"
+      else -> "Chess Lab (${scale.formatRating(state.botLevel.baseRating)})"
     }
 
     val pgn = ChessHelpers.buildPgn(

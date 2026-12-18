@@ -1203,7 +1203,7 @@ fun SettingsDialog(
                   runCatching {
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                       type = "text/plain"
-                      putExtra(Intent.EXTRA_SUBJECT, "KnightLab Failure Logs")
+                      putExtra(Intent.EXTRA_SUBJECT, "Chess Lab Failure Logs")
                       putExtra(Intent.EXTRA_TEXT, failureLogsText)
                     }
                     context.startActivity(Intent.createChooser(shareIntent, "Share failure logs"))

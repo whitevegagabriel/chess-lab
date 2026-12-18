@@ -1,5 +1,5 @@
 {
-  "name": "KnightLab",
+  "name": "Chess Lab",
   "description": "100% offline chess app with pure-Kotlin engine, local pass-and-play, and post-game blunder analysis.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

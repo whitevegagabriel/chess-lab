@@ -1,8 +1,98 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/chess_knight_icon_1796059847703"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Scaled and optically centered around visual midpoint (54,50) to match sheet proportions inside 72dp crop -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.68"
+        android:scaleY="0.68"
+        android:translateY="2.7">
+
+        <!-- Clipped flask interior: subtle glass tint + 4x2 checkered liquid + meniscus -->
+        <group>
+            <clip-path
+                android:pathData="M44.5,34.0 L63.5,34.0 L63.5,46.0 L80.5,73.5 Q83.2,78.2 79.2,81.8 Q77.0,83.0 73.8,83.0 L34.2,83.0 Q31.0,83.0 28.8,81.8 Q24.8,78.2 27.5,73.5 L44.5,46.0 Z" />
+
+            <!-- Subtle glass interior tint -->
+            <path
+                android:fillColor="#151A26"
+                android:pathData="M20,30H88V88H20Z" />
+
+            <!-- Row 0 (y: 59.5 .. 71.75) -->
+            <path android:fillColor="#6BA8FF" android:pathData="M24,59.5H39V71.75H24Z" />
+            <path android:fillColor="#282D38" android:pathData="M39,59.5H54V71.75H39Z" />
+            <path android:fillColor="#6BA8FF" android:pathData="M54,59.5H69V71.75H54Z" />
+            <path android:fillColor="#282D38" android:pathData="M69,59.5H84V71.75H69Z" />
+
+            <!-- Row 1 (y: 71.75 .. 84.0) -->
+            <path android:fillColor="#282D38" android:pathData="M24,71.75H39V84H24Z" />
+            <path android:fillColor="#6BA8FF" android:pathData="M39,71.75H54V84H39Z" />
+            <path android:fillColor="#282D38" android:pathData="M54,71.75H69V84H54Z" />
+            <path android:fillColor="#6BA8FF" android:pathData="M69,71.75H84V84H69Z" />
+
+            <!-- Meniscus rule -->
+            <path
+                android:pathData="M22,59.5L86,59.5"
+                android:strokeWidth="2.2"
+                android:strokeColor="#F5F8FF" />
+        </group>
+
+        <!-- Flask outer stroke -->
+        <path
+            android:pathData="M44.5,34.0 L63.5,34.0 L63.5,46.0 L80.5,73.5 Q83.2,78.2 79.2,81.8 Q77.0,83.0 73.8,83.0 L34.2,83.0 Q31.0,83.0 28.8,81.8 Q24.8,78.2 27.5,73.5 L44.5,46.0 Z"
+            android:strokeWidth="4.0"
+            android:strokeColor="#F5F8FF"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+
+        <!-- Flared flask lip pill -->
+        <path
+            android:fillColor="#070C18"
+            android:pathData="M40.5,29.0H67.5A3,3 0 0 1 70.5,32.0A3,3 0 0 1 67.5,35.0H40.5A3,3 0 0 1 37.5,32.0A3,3 0 0 1 40.5,29.0Z"
+            android:strokeWidth="4.0"
+            android:strokeColor="#F5F8FF"
+            android:strokeLineJoin="round" />
+
+        <!-- Subtle glass reflection streak -->
+        <path
+            android:pathData="M46.0,51.0L36.0,67.5"
+            android:strokeWidth="2.0"
+            android:strokeColor="#4A4E59"
+            android:strokeLineCap="round" />
+
+        <!-- Neck bubble 1: (48.5, 52.0, r=3.2) -->
+        <path
+            android:fillColor="#6BA8FF"
+            android:pathData="M48.5,48.8A3.2,3.2 0 1 0 48.5,55.2A3.2,3.2 0 1 0 48.5,48.8Z"
+            android:strokeWidth="2.2"
+            android:strokeColor="#F5F8FF" />
+
+        <!-- Neck bubble 2: (57.8, 43.4, r=3.8) -->
+        <path
+            android:fillColor="#6BA8FF"
+            android:pathData="M57.8,39.6A3.8,3.8 0 1 0 57.8,47.2A3.8,3.8 0 1 0 57.8,39.6Z"
+            android:strokeWidth="2.2"
+            android:strokeColor="#F5F8FF" />
+
+        <!-- Top floating bubble: (51.8, 20.4, r=4.4) -->
+        <path
+            android:fillColor="#6BA8FF"
+            android:pathData="M51.8,16.0A4.4,4.4 0 1 0 51.8,24.8A4.4,4.4 0 1 0 51.8,16.0Z"
+            android:strokeWidth="2.4"
+            android:strokeColor="#F5F8FF" />
+
+        <!-- Specular glint on top bubble -->
+        <path
+            android:fillColor="#070C18"
+            android:pathData="M50.3,17.7A1.2,1.2 0 1 0 50.3,20.1A1.2,1.2 0 1 0 50.3,17.7Z" />
+
+        <!-- Small satellite bubble: (62.0, 23.6, r=2.2) -->
+        <path
+            android:fillColor="#6BA8FF"
+            android:pathData="M62.0,21.4A2.2,2.2 0 1 0 62.0,25.8A2.2,2.2 0 1 0 62.0,21.4Z" />
+    </group>
+</vector>
