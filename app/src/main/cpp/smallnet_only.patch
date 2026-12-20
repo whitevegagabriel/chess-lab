@@ -41,3 +41,34 @@ diff --git a/src/engine.cpp b/src/engine.cpp
          networks_.small.load(binaryDirectory, options["EvalFileSmall"]);
      });
      threads.clear();
+diff --git a/src/nnue/nnue_accumulator.h b/src/nnue/nnue_accumulator.h
+--- aa/src/nnue/nnue_accumulator.h
++++ bb/src/nnue/nnue_accumulator.h
+@@ -107,7 +107,9 @@ struct AccumulatorCaches {
+ 
+     template<typename Networks>
+     void clear(const Networks& networks) {
++#if !defined(STOCKFISH_SMALLNET_ONLY)
+         big.clear(networks.big);
++#endif
+         small.clear(networks.small);
+     }
+ 
+diff --git a/src/nnue/nnue_accumulator.cpp b/src/nnue/nnue_accumulator.cpp
+--- aa/src/nnue/nnue_accumulator.cpp
++++ bb/src/nnue/nnue_accumulator.cpp
+@@ -84,12 +84,14 @@ void AccumulatorStack::reset(const Position&    rootPos,
+                              AccumulatorCaches& caches) noexcept {
+     m_current_idx = 1;
+ 
++#if !defined(STOCKFISH_SMALLNET_ONLY)
+     update_accumulator_refresh_cache<WHITE, TransformedFeatureDimensionsBig,
+                                      &AccumulatorState::accumulatorBig>(
+       *networks.big.featureTransformer, rootPos, m_accumulators[0], caches.big);
+     update_accumulator_refresh_cache<BLACK, TransformedFeatureDimensionsBig,
+                                      &AccumulatorState::accumulatorBig>(
+       *networks.big.featureTransformer, rootPos, m_accumulators[0], caches.big);
++#endif
+ 
+     update_accumulator_refresh_cache<WHITE, TransformedFeatureDimensionsSmall,
+                                      &AccumulatorState::accumulatorSmall>(

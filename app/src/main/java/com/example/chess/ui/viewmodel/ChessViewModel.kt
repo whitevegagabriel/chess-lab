@@ -143,7 +143,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
   private var drillProgressByCardId: Map<String, DrillCardProgress> = emptyMap()
   private val liveEvalTracker = LivePositionEvalTracker()
-  private val branchEvalCache = HashMap<String, EngineSearchResult>()
+  private val branchEvalCache = java.util.concurrent.ConcurrentHashMap<String, EngineSearchResult>()
   private var liveBoard = Board()
   private var moveRecords = mutableListOf<MoveRecord>()
   private var botJob: Job? = null

@@ -142,6 +142,12 @@ fun SettingsDialog(
   val mistakeScrollState = rememberScrollState()
   val failureLogsScrollState = rememberScrollState()
   val logEntryCount = remember(failureLogsText) { AppErrorLogger.countEntries(failureLogsText) }
+  androidx.compose.runtime.LaunchedEffect(context) {
+    failureLogsText = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+      AppErrorLogger.syncDiagnostics(context)
+      AppErrorLogger.readLogs(context)
+    }
+  }
 
   ThemedDialog(
     onDismissRequest = {

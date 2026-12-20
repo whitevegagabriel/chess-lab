@@ -456,6 +456,20 @@ echo "==> Applying $SMALLNET_PATCH_FILE (with git apply --check)..."
   git apply --check -p1 "$PATCH_PATH"
   git apply -p1 "$PATCH_PATH"
 )
+# Regression guard: ensure smallnet_only never dereferences unallocated networks.big during clear/reset.
+python3 - "$WORK_DIR/src" <<'PYEOF'
+import pathlib, sys
+src = pathlib.Path(sys.argv[1])
+acc_h = (src / "nnue/nnue_accumulator.h").read_text()
+acc_cpp = (src / "nnue/nnue_accumulator.cpp").read_text()
+assert "#if !defined(STOCKFISH_SMALLNET_ONLY)\n        big.clear(networks.big);\n#endif" in acc_h, (
+    "smallnet_only guard missing in nnue_accumulator.h AccumulatorCaches::clear"
+)
+assert "#if !defined(STOCKFISH_SMALLNET_ONLY)\n    update_accumulator_refresh_cache<WHITE, TransformedFeatureDimensionsBig," in acc_cpp, (
+    "smallnet_only guard missing in nnue_accumulator.cpp AccumulatorStack::reset"
+)
+print("[ok] Verified STOCKFISH_SMALLNET_ONLY guards in nnue_accumulator.{h,cpp}")
+PYEOF
 
 COMMON_FLAGS=(
   -O3

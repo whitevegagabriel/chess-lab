@@ -93,7 +93,12 @@ class StockfishChessEngine(
       val failureOrNull = withContext(Dispatchers.IO) {
         try {
           val nnueDir = nnueDirectoryProvider.ensureNnueDirectory()
-          val initialized = StockfishJni.nativeInit(nnueDir)
+          AppErrorLogger.markNativeOperationStart("nativeInit(dir=$nnueDir)")
+          val initialized = try {
+            StockfishJni.nativeInit(nnueDir)
+          } finally {
+            AppErrorLogger.markNativeOperationEnd()
+          }
           if (!initialized) {
             CrossPlatformGaps.androidNnueInitFailed(
               "StockfishJni.nativeInit returned false for directory $nnueDir",
@@ -365,6 +370,9 @@ class StockfishChessEngine(
         }
       }
       try {
+        AppErrorLogger.markNativeOperationStart(
+          "nativeSearch(d=$depth,t=$movetimeMs,mpv=$multiPv,lim=$limitStrength,fen=${fen.take(64)})",
+        )
         StockfishJni.nativeSearch(
           fen = fen,
           depth = depth,
@@ -375,6 +383,7 @@ class StockfishChessEngine(
           skillLevel = skillLevel,
         )
       } finally {
+        AppErrorLogger.markNativeOperationEnd()
         cancelHandle?.dispose()
       }
     }
@@ -400,6 +409,9 @@ class StockfishChessEngine(
         }
       }
       try {
+        AppErrorLogger.markNativeOperationStart(
+          "nativeSearchWithLimits(d=$depth,n=$nodes,t=$movetimeMs,mpv=$multiPv,ch=$clearHash,sm=${searchMoves ?: "all"},fen=${fen.take(48)})",
+        )
         StockfishJni.nativeSearchWithLimits(
           fen = fen,
           depth = depth,
@@ -413,6 +425,7 @@ class StockfishChessEngine(
           clearHash = clearHash,
         )
       } finally {
+        AppErrorLogger.markNativeOperationEnd()
         cancelHandle?.dispose()
       }
     }
