@@ -1,13 +1,11 @@
 package com.example.chess.storage
 
 import android.content.Context
-import com.example.chess.model.BlendColorScheme
 import com.example.chess.model.BotDifficultyCatalog
 import com.example.chess.model.DesignLanguage
 import com.example.chess.model.MaterialPalette
 import com.example.chess.model.MistakeReviewThreshold
 import com.example.chess.model.RatingScale
-import com.example.chess.model.RoyalPrototype
 import com.example.chess.model.ThemeBrightness
 
 class AppPreferences(context: Context) {
@@ -89,40 +87,6 @@ class AppPreferences(context: Context) {
     prefs.edit().putString(KEY_THEME_BRIGHTNESS, brightness.name).apply()
   }
 
-  fun getBlendColorScheme(): BlendColorScheme {
-    if (!prefs.getBoolean(KEY_ROYAL_FOCUS_ROLLOUT, false)) {
-      prefs.edit()
-        .putBoolean(KEY_ROYAL_FOCUS_ROLLOUT, true)
-        .putString(KEY_BLEND_COLOR_SCHEME, BlendColorScheme.COBALT_ROYAL.name)
-        .apply()
-      return BlendColorScheme.COBALT_ROYAL
-    }
-    val raw = prefs.getString(KEY_BLEND_COLOR_SCHEME, BlendColorScheme.COBALT_ROYAL.name)
-    val resolved = BlendColorScheme.fromStoredName(raw)
-    if (raw != resolved.name) {
-      prefs.edit().putString(KEY_BLEND_COLOR_SCHEME, resolved.name).apply()
-    }
-    return resolved
-  }
-
-  fun setBlendColorScheme(scheme: BlendColorScheme) {
-    prefs.edit()
-      .putBoolean(KEY_ROYAL_FOCUS_ROLLOUT, true)
-      .putString(KEY_BLEND_COLOR_SCHEME, scheme.name)
-      .apply()
-  }
-
-  fun getRoyalPrototype(): RoyalPrototype {
-    val raw = prefs.getString(KEY_ROYAL_PROTOTYPE, RoyalPrototype.TACTILE.name)
-    return runCatching {
-      RoyalPrototype.valueOf(raw ?: RoyalPrototype.TACTILE.name)
-    }.getOrDefault(RoyalPrototype.TACTILE)
-  }
-
-  fun setRoyalPrototype(prototype: RoyalPrototype) {
-    prefs.edit().putString(KEY_ROYAL_PROTOTYPE, prototype.name).apply()
-  }
-
   fun getMistakeReviewThreshold(): MistakeReviewThreshold {
     val raw = prefs.getString(KEY_MISTAKE_REVIEW_THRESHOLD, MistakeReviewThreshold.MISTAKES.name)
     return runCatching {
@@ -145,9 +109,6 @@ class AppPreferences(context: Context) {
     const val KEY_M3_EXPRESSIVE_ROLLOUT = "m3_expressive_rollout_v1"
     const val KEY_MATERIAL_PALETTE = "material_palette"
     const val KEY_THEME_BRIGHTNESS = "theme_brightness"
-    const val KEY_BLEND_COLOR_SCHEME = "blend_color_scheme"
-    const val KEY_ROYAL_FOCUS_ROLLOUT = "royal_focus_rollout_v1"
-    const val KEY_ROYAL_PROTOTYPE = "royal_prototype"
     const val KEY_MISTAKE_REVIEW_THRESHOLD = "mistake_review_threshold"
   }
 }

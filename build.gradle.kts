@@ -1,8 +1,35 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 plugins {
   alias(libs.plugins.android.application) apply false
+  alias(libs.plugins.kotlin.jvm) apply false
   alias(libs.plugins.kotlin.compose) apply false
+  alias(libs.plugins.kotlin.serialization) apply false
   alias(libs.plugins.google.devtools.ksp) apply false
   alias(libs.plugins.secrets) apply false
   alias(libs.plugins.google.services) apply false
+}
+
+tasks.register<Exec>("verifyStockfishBinaries") {
+  group = "verification"
+  description = "Verifies Android libstockfish.so binaries, NNUE asset SHA-256, JNI symbols, 16KB alignment, and build manifest."
+  workingDir = rootDir
+  commandLine("bash", "app/src/main/cpp/build_android_all.sh", "--verify-only")
+}
+
+tasks.register<Exec>("rebuildStockfish") {
+  group = "build"
+  description = "Rebuilds Android libstockfish.so binaries reproducibly from stockfish_build.lock (use -PforceStockfish=true, -PstockfishAbis=..., -PbuildLinuxSmallnet=true)."
+  workingDir = rootDir
+  val args = mutableListOf("bash", "app/src/main/cpp/build_android_all.sh")
+  if (providers.gradleProperty("forceStockfish").orNull == "true") {
+    args.add("--force")
+  }
+  providers.gradleProperty("stockfishAbis").orNull?.takeIf { it.isNotBlank() }?.let {
+    args.add("--abis")
+    args.add(it)
+  }
+  if (providers.gradleProperty("buildLinuxSmallnet").orNull == "true") {
+    args.add("--linux-smallnet")
+  }
+  commandLine(args)
 }

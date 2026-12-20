@@ -1,6 +1,7 @@
 package com.example.chess.storage
 
 import android.content.Context
+import com.example.chess.platform.PlatformLogger
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -23,6 +24,9 @@ object AppErrorLogger {
   fun install(context: Context) {
     val appCtx = context.applicationContext
     appContextRef.compareAndSet(null, appCtx)
+    PlatformLogger.setErrorHandler { tag, message, throwable ->
+      logError(tag = tag, message = message, throwable = throwable)
+    }
     if (!handlerInstalled.compareAndSet(false, true)) return
 
     val previousHandler = Thread.getDefaultUncaughtExceptionHandler()

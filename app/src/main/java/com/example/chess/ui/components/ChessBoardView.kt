@@ -63,7 +63,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.chess.model.DesignLanguage
-import com.example.chess.model.RoyalPrototype
 import com.example.ui.theme.KnightLabTheme
 import com.example.ui.theme.WizardPieceTokens
 import com.example.ui.theme.contrastInkOn
@@ -613,14 +612,10 @@ fun ChessBoardView(
   ) {
     val boardSideDp = minOf(maxWidth, maxHeight, 540.dp)
     val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
-    val isBlend = style.language == DesignLanguage.HARDWARE_GLASS
     val bezelPadding = when {
       isM3 -> 6.dp
       isWizard -> 5.dp
       isWater -> 5.dp
-      isBlend && style.royalPrototype == RoyalPrototype.TACTILE -> 4.dp
-      isBlend && style.royalPrototype == RoyalPrototype.GLASS -> 3.dp
-      isBlend -> 2.5.dp
       else -> 0.dp
     }
     val frameShape = RoundedCornerShape(
@@ -628,9 +623,6 @@ fun ChessBoardView(
         isM3 -> 20.dp
         isWizard -> 8.dp
         isWater -> 20.dp
-        isBlend && style.royalPrototype == RoyalPrototype.TACTILE -> 6.dp
-        isBlend && style.royalPrototype == RoyalPrototype.GLASS -> 12.dp
-        isBlend -> 8.dp
         else -> 0.dp
       },
     )
@@ -697,56 +689,6 @@ fun ChessBoardView(
               .border(1.5.dp, style.board.frameBorder, frameShape)
               .padding(bezelPadding)
               .border(1.dp, style.accentPrimary.copy(alpha = 0.65f))
-
-            isBlend && style.royalPrototype == RoyalPrototype.TACTILE -> Modifier
-              .background(style.surfaceRecessed)
-              .drawBehind {
-                // Machined recessed anodized board pocket: top/left inner shadow + bottom catchlight
-                drawLine(
-                  color = style.bevelHighlight,
-                  start = Offset.Zero,
-                  end = Offset(size.width, 0f),
-                  strokeWidth = 1.dp.toPx(),
-                )
-                drawRect(
-                  brush = Brush.verticalGradient(
-                    colors = listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent),
-                    startY = 0f,
-                    endY = 5.dp.toPx(),
-                  ),
-                )
-                drawLine(
-                  color = Color.White.copy(alpha = 0.10f),
-                  start = Offset(2.dp.toPx(), size.height - 1f),
-                  end = Offset(size.width - 2.dp.toPx(), size.height - 1f),
-                  strokeWidth = 1.dp.toPx(),
-                )
-              }
-              .border(1.dp, style.outline, frameShape)
-              .padding(bezelPadding)
-              .border(1.dp, Color.Black.copy(alpha = 0.72f))
-
-            isBlend && style.royalPrototype == RoyalPrototype.GLASS -> Modifier
-              .background(style.surface.copy(alpha = 0.55f))
-              .border(
-                width = 1.dp,
-                brush = Brush.linearGradient(
-                  colors = listOf(
-                    Color.White.copy(alpha = 0.55f),
-                    style.accentPrimaryLight.copy(alpha = 0.35f),
-                    Color.White.copy(alpha = 0.12f),
-                  ),
-                ),
-                shape = frameShape,
-              )
-              .padding(bezelPadding)
-              .clip(RoundedCornerShape(8.dp))
-
-            isBlend -> Modifier
-              .background(style.surfaceRecessed)
-              .border(1.dp, style.board.frameBorder, frameShape)
-              .padding(bezelPadding)
-              .border(1.dp, style.accentPrimary.copy(alpha = 0.32f))
 
             else -> Modifier.border(1.5.dp, style.board.frameBorder)
           },
@@ -1366,21 +1308,6 @@ fun ChessBoardView(
                 }
               }
 
-              if (isLastMove && isBlend && style.royalPrototype == RoyalPrototype.GLASS) {
-                drawRect(
-                  brush = Brush.radialGradient(
-                    colors = listOf(
-                      style.accentPrimary.copy(alpha = 0.24f),
-                      Color.Transparent,
-                    ),
-                    center = Offset(tl.x + squareSize / 2f, tl.y + squareSize / 2f),
-                    radius = (squareSize * 0.72f).coerceAtLeast(1f),
-                  ),
-                  topLeft = tl,
-                  size = Size(squareSize, squareSize),
-                )
-              }
-
               if (sq == selectedSquare) {
                 if (isWizard) {
                   val pulse = 0.72f + 0.28f * sin(wizardIdlePhase * 2.0 * PI).toFloat()
@@ -1413,47 +1340,6 @@ fun ChessBoardView(
                   drawLine(runeColor, Offset(l, b), Offset(l, b - arm), strokeW)
                   drawLine(runeColor, Offset(r, b), Offset(r - arm, b), strokeW)
                   drawLine(runeColor, Offset(r, b), Offset(r, b - arm), strokeW)
-                } else if (isBlend && style.royalPrototype == RoyalPrototype.GLASS) {
-                  drawRect(
-                    brush = Brush.radialGradient(
-                      colors = listOf(
-                        style.accentPrimaryLight.copy(alpha = 0.52f),
-                        boardTokens.selectedSquare,
-                      ),
-                      center = Offset(tl.x + squareSize / 2f, tl.y + squareSize / 2f),
-                      radius = (squareSize * 0.72f).coerceAtLeast(1f),
-                    ),
-                    topLeft = tl,
-                    size = Size(squareSize, squareSize),
-                  )
-                  drawRect(
-                    color = boardTokens.selectedHighlightBorder,
-                    topLeft = tl,
-                    size = Size(squareSize, squareSize),
-                    style = Stroke(width = 1.4.dp.toPx()),
-                  )
-                } else if (isBlend && style.royalPrototype == RoyalPrototype.TACTILE) {
-                  drawRect(
-                    color = boardTokens.selectedSquare.copy(alpha = 0.48f),
-                    topLeft = tl,
-                    size = Size(squareSize, squareSize),
-                  )
-                  // Precision Dieter Rams technical corner-bracket reticle inside selected square
-                  val padPx = 2.dp.toPx()
-                  val arm = squareSize * 0.22f
-                  val stroke = 2.dp.toPx()
-                  val l = tl.x + padPx
-                  val topY = tl.y + padPx
-                  val r = tl.x + squareSize - padPx
-                  val b = tl.y + squareSize - padPx
-                  drawLine(style.accentPrimary, Offset(l, topY), Offset(l + arm, topY), stroke)
-                  drawLine(style.accentPrimary, Offset(l, topY), Offset(l, topY + arm), stroke)
-                  drawLine(style.accentPrimary, Offset(r, topY), Offset(r - arm, topY), stroke)
-                  drawLine(style.accentPrimary, Offset(r, topY), Offset(r, topY + arm), stroke)
-                  drawLine(style.accentPrimary, Offset(l, b), Offset(l + arm, b), stroke)
-                  drawLine(style.accentPrimary, Offset(l, b), Offset(l, b - arm), stroke)
-                  drawLine(style.accentPrimary, Offset(r, b), Offset(r - arm, b), stroke)
-                  drawLine(style.accentPrimary, Offset(r, b), Offset(r, b - arm), stroke)
                 } else {
                   drawRect(
                     color = boardTokens.selectedSquare,
@@ -1581,19 +1467,6 @@ fun ChessBoardView(
                 path = sigil,
                 color = style.accentPrimaryLight.copy(alpha = 0.72f),
                 style = Stroke(width = 1.2.dp.toPx()),
-              )
-            } else if (isBlend && style.royalPrototype == RoyalPrototype.GLASS) {
-              // Optical sapphire ring + crisp center dot (contrast-safe on both light and dark tiles)
-              drawCircle(
-                color = boardTokens.legalRingColor(isLight = isLight, isLastMove = isLastMove),
-                radius = squareSize * 0.17f,
-                center = center,
-                style = Stroke(width = 2.dp.toPx()),
-              )
-              drawCircle(
-                color = boardTokens.legalDotColor(isLight = isLight, isLastMove = isLastMove),
-                radius = squareSize * 0.075f,
-                center = center,
               )
             } else {
               drawCircle(

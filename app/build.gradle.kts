@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.chess.knightlab.qzxvrm"
     minSdk = 26
     targetSdk = 36
-    versionCode = 27
-    versionName = "27.0"
+    versionCode = 30
+    versionName = "30.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -82,6 +82,7 @@ secrets {
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
 
 dependencies {
+  implementation(project(":chess-domain"))
   implementation(platform(libs.androidx.compose.bom))
   // implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)

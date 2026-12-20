@@ -17,7 +17,6 @@ import com.example.chess.engine.PgnParser
 import com.example.chess.engine.StockfishChessEngine
 import com.example.chess.platform.ChessEngineUnavailableException
 import com.example.chess.model.AnalyzedMove
-import com.example.chess.model.BlendColorScheme
 import com.example.chess.model.BlunderDrillCard
 import com.example.chess.model.BlunderDrillSummary
 import com.example.chess.model.BotDifficulty
@@ -32,7 +31,6 @@ import com.example.chess.model.MoveQuality
 import com.example.chess.model.MoveRecord
 import com.example.chess.model.RatingScale
 import com.example.chess.model.ReviewSide
-import com.example.chess.model.RoyalPrototype
 import com.example.chess.model.SavedGame
 import com.example.chess.model.SideChoice
 import com.example.chess.model.ThemeBrightness
@@ -51,6 +49,7 @@ import com.example.chess.ui.screens.BlunderDrillUiState
 import com.example.chess.ui.screens.DrillCardPhase
 import com.example.chess.ui.screens.GameUiState
 import com.example.chess.ui.screens.PendingPromotion
+import com.example.chess.ui.screens.formatGameOutcome
 import com.example.chess.ui.screens.summarizePreviewLineOutcome
 import com.example.chess.ui.screens.trimPreviewLineToPayoff
 import com.example.ui.theme.ArrowBestGreen
@@ -129,12 +128,6 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
   private val _designLanguage = MutableStateFlow(appPreferences.getDesignLanguage())
   val designLanguage: StateFlow<DesignLanguage> = _designLanguage.asStateFlow()
-
-  private val _blendColorScheme = MutableStateFlow(appPreferences.getBlendColorScheme())
-  val blendColorScheme: StateFlow<BlendColorScheme> = _blendColorScheme.asStateFlow()
-
-  private val _royalPrototype = MutableStateFlow(appPreferences.getRoyalPrototype())
-  val royalPrototype: StateFlow<RoyalPrototype> = _royalPrototype.asStateFlow()
 
   private val _materialPalette = MutableStateFlow(appPreferences.getMaterialPalette())
   val materialPalette: StateFlow<MaterialPalette> = _materialPalette.asStateFlow()
@@ -253,18 +246,6 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     emitHaptic(ChessHaptic.STEP)
   }
 
-  fun setBlendColorScheme(scheme: BlendColorScheme) {
-    appPreferences.setBlendColorScheme(scheme)
-    _blendColorScheme.value = scheme
-    emitHaptic(ChessHaptic.STEP)
-  }
-
-  fun setRoyalPrototype(prototype: RoyalPrototype) {
-    appPreferences.setRoyalPrototype(prototype)
-    _royalPrototype.value = prototype
-    emitHaptic(ChessHaptic.STEP)
-  }
-
   fun setMaterialPalette(palette: MaterialPalette) {
     appPreferences.setMaterialPalette(palette)
     _materialPalette.value = palette
@@ -376,9 +357,19 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
           current.analysisVersion >= BlunderAnalyzer.CURRENT_ANALYSIS_VERSION
         if (alreadyAnalyzed || current.moves.isEmpty()) continue
         try {
-          val evaluated = analyzer.analyzeGame(current.moves)
+          val sampleEvals = LinkedHashMap<String, EngineSearchResult>()
+          val evaluated = analyzer.analyzeGame(
+            moves = current.moves,
+            onPositionEvaluated = { fen, evalRes -> sampleEvals[fen] = evalRes },
+          )
           if (repository.loadGame(sampleId) == null) continue
-          repository.updateAnalysis(sampleId, evaluated, BlunderAnalyzer.CURRENT_ANALYSIS_VERSION)
+          repository.updateAnalysis(
+            gameId = sampleId,
+            analysis = evaluated,
+            analysisVersion = BlunderAnalyzer.CURRENT_ANALYSIS_VERSION,
+            analysisProfileId = engine.engineProfile.profileId,
+            positionEvals = sampleEvals,
+          )
           refreshSavedGames()
         } catch (ce: CancellationException) {
           throw ce
@@ -599,13 +590,6 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun startNewGame() {
-    botJob?.cancel()
-    clockJob?.cancel()
-    liveAnalysisJob?.cancel()
-    postGameAnalysisJob?.cancel()
-    liveAnalysisAbandonedGameId = null
-    gameSavedId = null
-
     val setup = _homeState.value
     val resolvedPlayerSide = if (setup.selectedMode == GameMode.LOCAL_PASS_AND_PLAY) {
       PieceColor.WHITE
@@ -616,28 +600,63 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         SideChoice.RANDOM -> if (Random.nextBoolean()) PieceColor.WHITE else PieceColor.BLACK
       }
     }
+    beginGame(
+      mode = setup.selectedMode,
+      botLevel = setup.selectedBotLevel,
+      playerSide = resolvedPlayerSide,
+      timeControl = setup.selectedTimeControl,
+    )
+  }
+
+  fun rematchCurrentGame() {
+    val current = _gameState.value
+    val nextPlayerSide = if (current.mode == GameMode.VS_BOT) {
+      if (current.playerSide == PieceColor.WHITE) PieceColor.BLACK else PieceColor.WHITE
+    } else {
+      PieceColor.WHITE
+    }
+    beginGame(
+      mode = current.mode,
+      botLevel = current.botLevel,
+      playerSide = nextPlayerSide,
+      timeControl = current.timeControl,
+    )
+  }
+
+  private fun beginGame(
+    mode: GameMode,
+    botLevel: BotDifficulty,
+    playerSide: PieceColor,
+    timeControl: TimeControl,
+  ) {
+    botJob?.cancel()
+    clockJob?.cancel()
+    liveAnalysisJob?.cancel()
+    postGameAnalysisJob?.cancel()
+    liveAnalysisAbandonedGameId = null
+    gameSavedId = null
 
     liveBoard = Board()
     moveRecords = mutableListOf()
-    val initialMs = setup.selectedTimeControl.initialSeconds * 1000L
+    val initialMs = timeControl.initialSeconds * 1000L
     val newId = UUID.randomUUID().toString().take(8)
     liveEvalTracker.reset(newId, liveBoard.fen)
 
     _gameState.value = GameUiState(
       gameId = newId,
-      mode = setup.selectedMode,
-      botLevel = setup.selectedBotLevel,
-      botDifficulty = setup.selectedBotLevel.nearestPreset,
-      playerSide = resolvedPlayerSide,
-      timeControl = setup.selectedTimeControl,
-      flipped = setup.selectedMode == GameMode.VS_BOT && resolvedPlayerSide == PieceColor.BLACK,
+      mode = mode,
+      botLevel = botLevel,
+      botDifficulty = botLevel.nearestPreset,
+      playerSide = playerSide,
+      timeControl = timeControl,
+      flipped = mode == GameMode.VS_BOT && playerSide == PieceColor.BLACK,
       pieces = ChessHelpers.boardToUiPieces(liveBoard),
       isWhiteTurn = true,
       whiteTimeRemainingMs = initialMs,
       blackTimeRemainingMs = initialMs,
     )
 
-    if (setup.selectedTimeControl != TimeControl.UNTIMED) {
+    if (timeControl != TimeControl.UNTIMED) {
       startClockLoop()
     }
 
@@ -650,7 +669,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    if (setup.selectedMode == GameMode.VS_BOT && resolvedPlayerSide == PieceColor.BLACK) {
+    if (mode == GameMode.VS_BOT && playerSide == PieceColor.BLACK) {
       triggerBotMove(waitForAnimation = false)
     } else {
       scheduleLiveAnalysisWorker()
@@ -1143,10 +1162,12 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       postGameAnalysisJob = viewModelScope.launch {
         saveJob.join()
         try {
+          val collectedEvals = LinkedHashMap<String, EngineSearchResult>(precomputed)
           val results = analyzer.analyzeGame(
             moves = saved.moves,
             precomputedEvals = precomputed,
             onPositionEvaluated = { fen, evalRes ->
+              collectedEvals[fen] = evalRes
               liveEvalTracker.recordIfValid(
                 gameId = saved.id,
                 fen = fen,
@@ -1156,7 +1177,13 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
               )
             },
           )
-          repository.updateAnalysis(saved.id, results, BlunderAnalyzer.CURRENT_ANALYSIS_VERSION)
+          repository.updateAnalysis(
+            gameId = saved.id,
+            analysis = results,
+            analysisVersion = BlunderAnalyzer.CURRENT_ANALYSIS_VERSION,
+            analysisProfileId = engine.engineProfile.profileId,
+            positionEvals = collectedEvals,
+          )
           refreshSavedGames()
         } catch (ce: CancellationException) {
           throw ce
@@ -1213,8 +1240,14 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     fastForwardJob?.cancel()
     branchEvalJob?.cancel()
     branchEvalCache.clear()
-    if (!forceReanalyze && precomputedEvals.isNotEmpty()) {
-      branchEvalCache.putAll(precomputedEvals)
+    if (!forceReanalyze) {
+      val seeded = BlunderAnalyzer.seedBaselineCache(game, engine.engineProfile.profileId)
+      if (seeded.isNotEmpty()) {
+        branchEvalCache.putAll(seeded)
+      }
+      if (precomputedEvals.isNotEmpty()) {
+        branchEvalCache.putAll(precomputedEvals)
+      }
     }
     activeAnalysisSavedGame = game
 
@@ -1235,7 +1268,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
     val isCacheCurrent = !forceReanalyze &&
       game.analysis != null &&
-      game.analysisVersion >= BlunderAnalyzer.CURRENT_ANALYSIS_VERSION
+      game.analysisVersion >= BlunderAnalyzer.CURRENT_ANALYSIS_VERSION &&
+      (game.analysisProfileId == null || game.analysisProfileId == engine.engineProfile.profileId)
     val cached = if (isCacheCurrent) game.analysis else null
 
     val preservedPly = if (forceReanalyze && _analysisState.value.gameId == game.id) {
@@ -1258,8 +1292,11 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         showBestLines = _showBestLines.value,
         showMoveRatings = _showMoveRatings.value,
         botBaseElo = baseElo,
+        whiteName = game.whiteName,
+        blackName = game.blackName,
         title = title,
-        resultSummary = "${game.result} • ${game.resultReason}",
+        result = game.result,
+        resultSummary = formatGameOutcome(game.result, game.resultReason),
         moves = game.moves,
         analyzedMoves = cached ?: emptyList(),
         isAnalyzing = cached == null && game.moves.isNotEmpty(),
@@ -1287,18 +1324,27 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
           val diskGame = repository.loadGame(game.id)
           val isDiskCacheCurrent = !forceReanalyze &&
             diskGame?.analysis != null &&
-            diskGame.analysisVersion >= BlunderAnalyzer.CURRENT_ANALYSIS_VERSION
+            diskGame.analysisVersion >= BlunderAnalyzer.CURRENT_ANALYSIS_VERSION &&
+            (diskGame.analysisProfileId == null || diskGame.analysisProfileId == engine.engineProfile.profileId)
           val diskCached = if (isDiskCacheCurrent) diskGame.analysis else null
           val results = if (diskCached != null) {
+            if (diskGame != null) {
+              branchEvalCache.putAll(
+                BlunderAnalyzer.seedBaselineCache(diskGame, engine.engineProfile.profileId),
+              )
+            }
             diskCached
           } else {
             if (diskGame == null) {
               repository.saveGame(game)
             }
+            val collectedEvals = LinkedHashMap<String, EngineSearchResult>(effectivePrecomputed)
             val evaluated = analyzer.analyzeGame(
               moves = game.moves,
               precomputedEvals = effectivePrecomputed,
               onPositionEvaluated = { fen, evalRes ->
+                collectedEvals[fen] = evalRes
+                branchEvalCache[fen] = evalRes
                 liveEvalTracker.recordIfValid(
                   gameId = game.id,
                   fen = fen,
@@ -1312,7 +1358,13 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(progressCompleted = completed, progressTotal = total)
               }
             }
-            repository.updateAnalysis(game.id, evaluated, BlunderAnalyzer.CURRENT_ANALYSIS_VERSION)
+            repository.updateAnalysis(
+              gameId = game.id,
+              analysis = evaluated,
+              analysisVersion = BlunderAnalyzer.CURRENT_ANALYSIS_VERSION,
+              analysisProfileId = engine.engineProfile.profileId,
+              positionEvals = collectedEvals,
+            )
             refreshSavedGames()
             evaluated
           }
@@ -1895,21 +1947,13 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       branchEvalCache[fen] = terminal
       return terminal
     }
-    val depth = engine.recommendedBranchDepth
-    val result = if (engine.supportsMultiPv) {
-      engine.evaluatePositionMultiPv(
-        fen = fen,
-        depth = depth,
-        timeLimitMs = 380L,
-        multiPv = 2,
-      )
-    } else {
-      engine.evaluatePosition(
-        fen = fen,
-        depth = depth,
-        timeLimitMs = 380L,
-      )
-    }
+    val result = engine.evaluatePositionWithProfile(
+      fen = fen,
+      profile = engine.engineProfile,
+      depthOverride = engine.recommendedBranchDepth,
+      multiPvOverride = if (engine.supportsMultiPv) 2 else 1,
+      timeLimitMsOverride = engine.engineProfile.safetyMovetimeMs,
+    )
     branchEvalCache[fen] = result
     return result
   }
@@ -2018,12 +2062,13 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         }
         val absIndex = (snapshot.branchBasePly + playedMove.ply - 1)
           .coerceAtLeast(0)
-        analyzer.classifySingleMove(
+        analyzer.classifyWithSameRootVerification(
           move = playedMove,
           beforeSearch = beforeSearch,
           afterSearch = afterSearch,
           moveIndexInGame = absIndex,
           openingBookEntry = null,
+          profile = engine.engineProfile,
         )
       } else {
         null
@@ -2175,15 +2220,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       } else {
         allCards
       }
-      val scopedTitle = gameId?.let { gid ->
-        val g = games.firstOrNull { it.id == gid }
-        when (g?.mode) {
-          GameMode.IMPORTED_PGN -> "${g.whiteName ?: "White"} vs ${g.blackName ?: "Black"}"
-          GameMode.LOCAL_PASS_AND_PLAY -> "Pass & Play Mistakes"
-          GameMode.VS_BOT -> "Game Mistakes"
-          null -> "Game Mistakes"
-        }
-      }
+      val scopedTitle: String? = null
       val sessionQueue = BlunderDrillManager.buildSessionQueue(
         allCards = allCards,
         progressByCardId = drillProgressByCardId,

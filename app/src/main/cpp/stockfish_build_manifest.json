@@ -1,0 +1,60 @@
+{
+  "lockfileVersion": 1,
+  "stockfishTag": "sf_17.1",
+  "stockfishTarballSha256": "0cfd9396438798cc68f5c0d5fa0bb458bb8ffff7de06add841aaeace86bec1f1",
+  "ndkVersion": "28.2.13676358",
+  "apiLevel": 26,
+  "nnueFilename": "nn-37f18f62d772.nnue",
+  "nnueSha256": "37f18f62d772f3107e1d6aaca3898c130c3c86f2ab63e6555fbbca20635a899d",
+  "patchSha256": "c5a0f40c717db62aa64b2e9bcc7f5716e00ede795ec5b444bf104d0bf3974045",
+  "jniWrapperSha256": "5aa2ae732a6ce1e98f990094f5f6b92f0ba3198781d6d0ca738a48813969eb87",
+  "buildScriptSha256": "39539eb9306a1c843718aae6d20735d5a49b236dae5b4e3826274b622d3847ba",
+  "expectedJniSymbols": [
+    "Java_com_example_chess_engine_StockfishJni_nativeInit",
+    "Java_com_example_chess_engine_StockfishJni_nativeNewGame",
+    "Java_com_example_chess_engine_StockfishJni_nativeStop",
+    "Java_com_example_chess_engine_StockfishJni_nativeSearch",
+    "Java_com_example_chess_engine_StockfishJni_nativeSearchWithLimits"
+  ],
+  "abis": {
+    "arm64-v8a": {
+      "sha256": "4a1449c7890acfa3acc370f14c5d423fdc19b691dfb0dc5fdc6e31a0db4f7d37",
+      "bytes": 1394960,
+      "elfMachine": "AArch64",
+      "minLoadAlign": "0x4000",
+      "neededLibs": [
+        "liblog.so",
+        "libm.so",
+        "libdl.so",
+        "libc.so"
+      ],
+      "jniSymbolsVerified": true
+    },
+    "armeabi-v7a": {
+      "sha256": "2db87878dfcc9b220821ddfac2937b0384e4dad229d42dfe2941956b8355d0f6",
+      "bytes": 966900,
+      "elfMachine": "ARM",
+      "minLoadAlign": "0x1000",
+      "neededLibs": [
+        "liblog.so",
+        "libm.so",
+        "libdl.so",
+        "libc.so"
+      ],
+      "jniSymbolsVerified": true
+    },
+    "x86_64": {
+      "sha256": "da2c676c730f127a5a047f41319b599de865cd40e0f016e95d46c286e49709ca",
+      "bytes": 1431384,
+      "elfMachine": "Advanced Micro Devices X86-64",
+      "minLoadAlign": "0x4000",
+      "neededLibs": [
+        "liblog.so",
+        "libm.so",
+        "libdl.so",
+        "libc.so"
+      ],
+      "jniSymbolsVerified": true
+    }
+  }
+}

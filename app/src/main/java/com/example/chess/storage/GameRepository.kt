@@ -1,6 +1,7 @@
 package com.example.chess.storage
 
 import android.content.Context
+import com.example.chess.engine.EngineSearchResult
 import com.example.chess.model.AnalyzedMove
 import com.example.chess.model.SavedGame
 import kotlinx.coroutines.Dispatchers
@@ -47,9 +48,16 @@ class GameRepository(private val context: Context) {
     gameId: String,
     analysis: List<AnalyzedMove>,
     analysisVersion: Int = com.example.chess.engine.BlunderAnalyzer.CURRENT_ANALYSIS_VERSION,
+    analysisProfileId: String? = null,
+    positionEvals: Map<String, EngineSearchResult>? = null,
   ): SavedGame? = withContext(Dispatchers.IO) {
     val existing = loadGame(gameId) ?: return@withContext null
-    val updated = existing.copy(analysis = analysis, analysisVersion = analysisVersion)
+    val updated = existing.copy(
+      analysis = analysis,
+      analysisVersion = analysisVersion,
+      analysisProfileId = analysisProfileId ?: existing.analysisProfileId,
+      positionEvals = positionEvals ?: existing.positionEvals,
+    )
     saveGame(updated)
     updated
   }

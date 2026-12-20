@@ -1,0 +1,16 @@
+# Pinned inputs for reproducible Stockfish Android JNI builds.
+# Consumed by app/src/main/cpp/build_android_all.sh and CI.
+
+STOCKFISH_TAG=sf_17.1
+STOCKFISH_TARBALL_URL=https://github.com/official-stockfish/Stockfish/archive/refs/tags/sf_17.1.tar.gz
+STOCKFISH_TARBALL_SHA256=0cfd9396438798cc68f5c0d5fa0bb458bb8ffff7de06add841aaeace86bec1f1
+
+NDK_VERSION=28.2.13676358
+ANDROID_API_LEVEL=26
+
+NNUE_FILENAME=nn-37f18f62d772.nnue
+NNUE_SHA256=37f18f62d772f3107e1d6aaca3898c130c3c86f2ab63e6555fbbca20635a899d
+
+SMALLNET_PATCH_FILE=smallnet_only.patch
+EXPECTED_JNI_SYMBOLS=Java_com_example_chess_engine_StockfishJni_nativeInit,Java_com_example_chess_engine_StockfishJni_nativeNewGame,Java_com_example_chess_engine_StockfishJni_nativeStop,Java_com_example_chess_engine_StockfishJni_nativeSearch,Java_com_example_chess_engine_StockfishJni_nativeSearchWithLimits
+DEFAULT_ABIS=x86_64,arm64-v8a,armeabi-v7a

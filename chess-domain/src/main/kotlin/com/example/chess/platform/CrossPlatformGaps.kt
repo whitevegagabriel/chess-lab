@@ -18,6 +18,8 @@ enum class PlatformCapability(val displayName: String) {
   KEY_VALUE_PREFERENCES("User Preferences Store"),
   SYSTEM_CLOCK("Cross-Platform Epoch Clock"),
   HAPTICS("Tactile Haptic Feedback"),
+  LOGGING("Structured Diagnostic Logger"),
+  PROCESS_EXECUTION("Subprocess / CLI Execution"),
 }
 
 /**
@@ -158,6 +160,86 @@ object CrossPlatformGaps {
       userMessage = "Real Stockfish executable was not found on this host.",
     )
 
+  fun iosLoggingNotYetWired(): CrossPlatformGapException = CrossPlatformGapException(
+    gap = CrossPlatformGapDescriptor(
+      target = PlatformTarget.IOS,
+      capability = PlatformCapability.LOGGING,
+      summary = "iOS structured logger handler is not wired yet",
+      dropInContract = "Install an os.Logger / NSLog handler via PlatformLogger.setErrorHandler",
+      blockingConstraint = "Requires iosMain platform binding (deferred while iOS target is unimplemented)",
+    ),
+  )
+
+  fun webWasmLoggingNotYetWired(): CrossPlatformGapException = CrossPlatformGapException(
+    gap = CrossPlatformGapDescriptor(
+      target = PlatformTarget.WEB_WASM,
+      capability = PlatformCapability.LOGGING,
+      summary = "Web/Wasm console logger handler is not wired yet",
+      dropInContract = "Install a console.error handler via PlatformLogger.setErrorHandler",
+      blockingConstraint = "Requires wasmJsMain platform binding (deferred while Web target is unimplemented)",
+    ),
+  )
+
+  fun missingLoggerStub(target: PlatformTarget): (tag: String, message: String, throwable: Throwable?) -> Unit =
+    { _, _, _ ->
+      when (target) {
+        PlatformTarget.IOS -> throw iosLoggingNotYetWired()
+        PlatformTarget.WEB_WASM -> throw webWasmLoggingNotYetWired()
+        else -> throw CrossPlatformGapException(
+          CrossPlatformGapDescriptor(
+            target = target,
+            capability = PlatformCapability.LOGGING,
+            summary = "Logger handler not wired for ${target.displayName}",
+            dropInContract = "Register platform logger via PlatformLogger.setErrorHandler",
+            blockingConstraint = "No platform handler installed",
+          ),
+        )
+      }
+    }
+
+  fun missingTextStoreStub(target: PlatformTarget): PlatformTextStore = object : PlatformTextStore {
+    private fun fail(): Nothing = throw CrossPlatformGapException(
+      CrossPlatformGapDescriptor(
+        target = target,
+        capability = PlatformCapability.LOCAL_STORAGE,
+        summary = "Persistent text/JSON artifact store is not wired yet for ${target.displayName}",
+        dropInContract = when (target) {
+          PlatformTarget.IOS -> "iosMain: back PlatformTextStore with NSFileManager Application Support directory"
+          PlatformTarget.WEB_WASM -> "wasmJsMain: back PlatformTextStore with IndexedDB / OPFS or browser file download"
+          PlatformTarget.ANDROID -> "androidMain: back PlatformTextStore with Context.filesDir"
+          PlatformTarget.DESKTOP_JVM -> "desktopMain: back PlatformTextStore with java.io.File under XDG / user data dir"
+        },
+        blockingConstraint = "Deferred while ${target.displayName} storage adapter is unimplemented",
+      ),
+    )
+
+    override fun readText(relativePath: String): String? = fail()
+    override fun writeText(relativePath: String, content: String) = fail()
+    override fun delete(relativePath: String): Boolean = fail()
+  }
+
+  fun searchMovesNotSupported(target: PlatformTarget, detail: String): CrossPlatformGapException =
+    CrossPlatformGapException(
+      gap = CrossPlatformGapDescriptor(
+        target = target,
+        capability = PlatformCapability.STOCKFISH_ENGINE,
+        summary = "Same-root UCI searchmoves tie-breaker is not yet supported on ${target.displayName}",
+        dropInContract = "Expose native searchmoves limit (UCI 'go ... searchmoves <m1> <m2>') and return ParsedPvLine list per candidate move",
+        blockingConstraint = detail,
+      ),
+    )
+
+  fun nodeLimitNotSupported(target: PlatformTarget, detail: String): CrossPlatformGapException =
+    CrossPlatformGapException(
+      gap = CrossPlatformGapDescriptor(
+        target = target,
+        capability = PlatformCapability.STOCKFISH_ENGINE,
+        summary = "Deterministic UCI node budget ('go nodes <N>') is not yet supported on ${target.displayName}",
+        dropInContract = "Expose native limits.nodes in engine driver so ratings are independent of device CPU speed",
+        blockingConstraint = detail,
+      ),
+    )
+
   /**
    * Drop-in factory entrypoint showing every target's real engine status.
    * Non-implemented KMP targets return a strict stub that fails explicitly with
@@ -179,4 +261,10 @@ object CrossPlatformGaps {
       override suspend fun chooseBotMove(fen: String, level: com.example.chess.model.BotDifficulty) = fail()
     }
   }
+}
+
+interface PlatformTextStore {
+  fun readText(relativePath: String): String?
+  fun writeText(relativePath: String, content: String)
+  fun delete(relativePath: String): Boolean
 }

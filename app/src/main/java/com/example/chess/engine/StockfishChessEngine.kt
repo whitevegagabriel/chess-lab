@@ -5,7 +5,9 @@ import android.os.Build
 import com.example.chess.model.BotDifficulty
 import com.example.chess.platform.AndroidNnueDirectoryProvider
 import com.example.chess.platform.ChessEngineUnavailableException
+import com.example.chess.platform.CrossPlatformGap
 import com.example.chess.platform.CrossPlatformGaps
+import com.example.chess.platform.PlatformCapability
 import com.example.chess.platform.PlatformNnueDirectoryProvider
 import com.example.chess.platform.PlatformTarget
 import com.example.chess.storage.AppErrorLogger
@@ -19,6 +21,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
+@CrossPlatformGap(
+  target = PlatformTarget.ANDROID,
+  capability = PlatformCapability.STOCKFISH_ENGINE,
+  dropInContract = "Ship full dual-net NNUE or a matching smallnet_only Linux/Desktop binary for bit-for-bit eval parity",
+  notes = "libstockfish.so (x86_64, arm64-v8a, armeabi-v7a) exposes nativeSearchWithLimits with limits.nodes, limits.searchmoves, and atomic search_clear; Android uses smallnet_only.patch (nn-37f18f62d772.nnue) while Desktop/CLI defaults to full dual-net.",
+)
 class StockfishChessEngine(
   private val nnueDirectoryProvider: PlatformNnueDirectoryProvider,
   private val random: Random = Random.Default,
@@ -57,9 +65,12 @@ class StockfishChessEngine(
   private var nativeReady: Boolean = false
 
   override val supportsMultiPv: Boolean get() = true
-  override val recommendedAnalysisDepth: Int get() = 12
-  override val recommendedAnalysisTimeMs: Long get() = 340L
-  override val recommendedBranchDepth: Int get() = 11
+  override val supportsNodeLimit: Boolean get() = true
+  override val supportsSearchMoves: Boolean get() = true
+  override val engineProfile: EngineProfileSpec get() = CrossPlatformEngineProfiles.ANDROID_SMALLNET_D12
+  override val recommendedAnalysisDepth: Int get() = engineProfile.depth
+  override val recommendedAnalysisTimeMs: Long get() = engineProfile.safetyMovetimeMs
+  override val recommendedBranchDepth: Int get() = engineProfile.depth
 
   private suspend fun ensureNativeReady() {
     if (nativeReady) return
@@ -152,6 +163,88 @@ class StockfishChessEngine(
     timeLimitMs = timeLimitMs,
     multiPv = multiPv.coerceIn(1, 6),
   )
+
+  override suspend fun evaluatePositionWithProfile(
+    fen: String,
+    profile: EngineProfileSpec,
+    multiPvOverride: Int?,
+    depthOverride: Int?,
+    nodesOverride: Long?,
+    timeLimitMsOverride: Long?,
+  ): EngineSearchResult {
+    ensureNativeReady()
+    return withContext(Dispatchers.Default) {
+      val board = Board().apply { loadFromFen(fen) }
+      val legalMoves = board.legalMoves()
+      if (legalMoves.isEmpty() || board.isDraw) {
+        return@withContext StockfishProtocol.terminalOrDrawResult(board)
+      }
+
+      val targetMultiPv = (multiPvOverride ?: profile.multiPv).coerceIn(1, legalMoves.size.coerceAtLeast(1))
+      val targetNodes = nodesOverride ?: if (profile.isNodeBounded) profile.nodes else null
+      val targetDepth = depthOverride ?: profile.depth
+      val targetTimeMs = timeLimitMsOverride ?: profile.safetyMovetimeMs
+
+      val raw = runNativeSearchWithLimitsLocked(
+        fen = fen,
+        depth = targetDepth.coerceIn(1, 30),
+        nodes = (targetNodes ?: 0L).coerceAtLeast(0L),
+        movetimeMs = targetTimeMs.toInt().coerceIn(30, 60_000),
+        multiPv = targetMultiPv,
+        limitStrength = false,
+        uciElo = 3190,
+        skillLevel = 20,
+        searchMoves = null,
+        clearHash = profile.clearHashPerPosition,
+      )
+      coroutineContext.ensureActive()
+      StockfishProtocol.parseWireSearchOutput(raw, board.sideToMove == Side.WHITE)
+        ?: throw CrossPlatformGaps.nativeSearchFailed(
+          target = PlatformTarget.ANDROID,
+          detail = "Empty nativeSearchWithLimits result for FEN $fen",
+        )
+    }
+  }
+
+  override suspend fun compareMovesSameRoot(
+    fen: String,
+    moveUcis: List<String>,
+    depth: Int,
+    nodes: Long?,
+    timeLimitMs: Long,
+  ): List<ParsedPvLine> {
+    val distinctMoves = moveUcis.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
+    if (distinctMoves.isEmpty()) return emptyList()
+
+    ensureNativeReady()
+    return withContext(Dispatchers.Default) {
+      val board = Board().apply { loadFromFen(fen) }
+      val legalMoves = board.legalMoves()
+      if (legalMoves.isEmpty() || board.isDraw) {
+        return@withContext emptyList()
+      }
+      val legalUcis = legalMoves.map { ChessHelpers.moveToUci(it).lowercase() }.toSet()
+      val candidateMoves = distinctMoves.filter { it in legalUcis }
+      if (candidateMoves.isEmpty()) {
+        return@withContext emptyList()
+      }
+
+      val raw = runNativeSearchWithLimitsLocked(
+        fen = fen,
+        depth = depth.coerceIn(1, 30),
+        nodes = (nodes ?: 0L).coerceAtLeast(0L),
+        movetimeMs = timeLimitMs.toInt().coerceIn(30, 60_000),
+        multiPv = candidateMoves.size.coerceIn(1, 32),
+        limitStrength = false,
+        uciElo = 3190,
+        skillLevel = 20,
+        searchMoves = candidateMoves.joinToString(" "),
+        clearHash = true,
+      )
+      coroutineContext.ensureActive()
+      StockfishProtocol.parseMultiPvWireOutput(raw, board.sideToMove == Side.WHITE)
+    }
+  }
 
   override suspend fun chooseBotMove(
     fen: String,
@@ -280,6 +373,44 @@ class StockfishChessEngine(
           limitStrength = limitStrength,
           uciElo = uciElo,
           skillLevel = skillLevel,
+        )
+      } finally {
+        cancelHandle?.dispose()
+      }
+    }
+  }
+
+  private suspend fun runNativeSearchWithLimitsLocked(
+    fen: String,
+    depth: Int,
+    nodes: Long,
+    movetimeMs: Int,
+    multiPv: Int,
+    limitStrength: Boolean,
+    uciElo: Int,
+    skillLevel: Int,
+    searchMoves: String?,
+    clearHash: Boolean,
+  ): String {
+    return engineMutex.withLock {
+      val job = kotlin.coroutines.coroutineContext[Job]
+      val cancelHandle = job?.invokeOnCompletion { cause ->
+        if (cause != null) {
+          StockfishJni.nativeStop()
+        }
+      }
+      try {
+        StockfishJni.nativeSearchWithLimits(
+          fen = fen,
+          depth = depth,
+          nodes = nodes,
+          movetimeMs = movetimeMs,
+          multiPv = multiPv,
+          limitStrength = limitStrength,
+          uciElo = uciElo,
+          skillLevel = skillLevel,
+          searchMoves = searchMoves,
+          clearHash = clearHash,
         )
       } finally {
         cancelHandle?.dispose()

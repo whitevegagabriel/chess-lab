@@ -2,10 +2,10 @@ package com.example.chess.engine
 
 import com.example.chess.model.GameMode
 import com.example.chess.model.MoveRecord
+import com.example.chess.model.PieceColor
 import com.example.chess.model.ReviewSide
 import com.example.chess.model.SavedGame
 import com.example.chess.model.TimeControl
-import com.example.chess.ui.components.PieceColor
 import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Piece
 import com.github.bhlangonijr.chesslib.PieceType
@@ -38,6 +38,19 @@ object PgnParser {
     }
     return white to black
   }
+
+  fun parseHeaders(rawInput: String): Map<String, String> {
+    val headers = LinkedHashMap<String, String>()
+    for (line in rawInput.trim().lines()) {
+      val cleanLine = line.trim()
+      if (cleanLine.isEmpty()) continue
+      val tagMatch = TAG_REGEX.matchEntire(cleanLine) ?: break
+      headers[tagMatch.groupValues[1]] = tagMatch.groupValues[2].replace("\\\"", "\"")
+    }
+    return headers
+  }
+
+  fun resolveMove(board: Board, token: String): Move? = resolveSanMove(board, token)
 
   fun parse(
     rawInput: String,

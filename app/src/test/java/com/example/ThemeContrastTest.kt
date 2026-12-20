@@ -4,18 +4,13 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import com.example.chess.model.BlendColorScheme
 import com.example.chess.model.DesignLanguage
 import com.example.chess.model.MaterialPalette
-import com.example.chess.model.RoyalPrototype
-import com.example.chess.model.SchemeFamily
-import com.example.chess.ui.components.BackdropBlurRenderer
 import com.example.ui.theme.BoardTokens
 import com.example.ui.theme.ChessPieceTokens
 import com.example.ui.theme.KnightLabStyle
 import com.example.ui.theme.WaterPieceTokens
 import com.example.ui.theme.WizardPieceTokens
-import com.example.ui.theme.blendStyleFor
 import com.example.ui.theme.contrastInkOn
 import com.example.ui.theme.contrastRatio
 import com.example.ui.theme.materialExpressiveStyleFor
@@ -169,83 +164,11 @@ class ThemeContrastTest {
   }
 
   @Test
-  fun focusedSchemesContainThreeCobaltAndThreeBrass() {
-    val cobalt = BlendColorScheme.entries.filter { it.family == SchemeFamily.COBALT }
-    val brass = BlendColorScheme.entries.filter { it.family == SchemeFamily.BRASS }
-    assertEquals(3, cobalt.size)
-    assertEquals(3, brass.size)
-    assertEquals(3, RoyalPrototype.entries.size)
+  fun designLanguagesDefaultAndMigrateLegacyAndRemovedNames() {
     assertEquals(DesignLanguage.MATERIAL_EXPRESSIVE, DesignLanguage.entries.first())
-    assertEquals(BlendColorScheme.BRASS_OLIVE, BlendColorScheme.fromStoredName("RACING_BRASS"))
-    assertEquals(BlendColorScheme.COBALT_ROYAL, BlendColorScheme.fromStoredName("COBALT_AMBER"))
-    assertEquals(BlendColorScheme.COBALT_ICE, BlendColorScheme.fromStoredName("TITANIUM_AMBER"))
     assertEquals(DesignLanguage.WATERMORPHISM, DesignLanguage.fromStoredName("GLASSMORPHISM"))
-  }
-
-  @Test
-  fun allCobaltAndBrassSchemesMeetStrongTextAndBoardContrastAcrossAllPrototypes() {
-    val failures = mutableListOf<String>()
-    BlendColorScheme.entries.forEach { scheme ->
-      RoyalPrototype.entries.forEach { prototype ->
-        val style = blendStyleFor(scheme, prototype)
-        val backdropWithGlow = style.ambientGlowA.compositeOver(style.background)
-        val opticalRibbonPeak = if (prototype == RoyalPrototype.TACTILE) {
-          backdropWithGlow
-        } else {
-          val intensity = if (prototype == RoyalPrototype.GLASS) 1f else 0.72f
-          val waveColor = style.accentPrimaryLight.copy(alpha = 0.38f * intensity)
-          waveColor.compositeOver(backdropWithGlow)
-        }
-        val surfaceBg = style.surface.compositeOver(backdropWithGlow)
-        val surfaceOverRibbon = style.surface.compositeOver(opticalRibbonPeak)
-        val elevatedBg = style.surfaceElevated.compositeOver(backdropWithGlow)
-        val recessedBg = style.surfaceRecessed.compositeOver(backdropWithGlow)
-        val recessedOverRibbon = style.surfaceRecessed.compositeOver(opticalRibbonPeak)
-        val dialogBg = style.dialogSurface.compositeOver(backdropWithGlow)
-        val lcdResolved = style.lcdBg.compositeOver(backdropWithGlow)
-        val tag = "${scheme.name}/${prototype.name}"
-
-        fun check(label: String, fg: Color, bg: Color, min: Double) {
-          val ratio = contrastRatio(fg, bg)
-          if (ratio < min) failures.add("$tag $label: ${"%.2f".format(ratio)} < $min")
-        }
-
-        check("textPrimary on surface", style.textPrimary, surfaceBg, 9.0)
-        check("textPrimary on ribbon-glass surface", style.textPrimary, surfaceOverRibbon, 7.0)
-        check("textSecondary on surface", style.textSecondary, surfaceBg, 5.5)
-        check("textSecondary on ribbon-glass surface", style.textSecondary, surfaceOverRibbon, 4.8)
-        check("textSecondary on elevated", style.textSecondary, elevatedBg, 5.0)
-        check("textMuted on surface", style.textMuted, surfaceBg, 4.5)
-        check("textMuted on recessed", style.textMuted, recessedBg, 4.5)
-        check("textMuted on ribbon-glass recessed", style.textMuted, recessedOverRibbon, 4.5)
-        check("textPrimary on dialogSurface", style.textPrimary, dialogBg, 9.0)
-        check("textSecondary on dialogSurface", style.textSecondary, dialogBg, 5.5)
-        check("onAccentPrimary on accentPrimary", style.onAccentPrimary, style.accentPrimary, 6.0)
-        check("lcdText on lcdBg", style.lcdText, lcdResolved, 8.0)
-        check("accentPrimary on surface", style.accentPrimary, surfaceBg, 4.5)
-        check("accentPrimary on ribbon-glass surface", style.accentPrimary, surfaceOverRibbon, 4.0)
-        check("accentPrimary on recessed", style.accentPrimary, recessedBg, 4.5)
-        check("evalGreat on surface", style.evalGreat, surfaceBg, 4.5)
-        check("evalBest on surface", style.evalBest, surfaceBg, 4.5)
-        check("evalExcellent on surface", style.evalExcellent, surfaceBg, 4.5)
-        check("evalBlunder on surface", style.evalBlunder, surfaceBg, 4.5)
-        check("evalMiss on surface", style.evalMiss, surfaceBg, 4.5)
-        check("evalMistake on surface", style.evalMistake, surfaceBg, 4.5)
-        check("evalInaccuracy on surface", style.evalInaccuracy, surfaceBg, 4.5)
-        check("accentSecondary button ink", contrastInkOn(style.accentSecondary), style.accentSecondary, 4.5)
-        check("accentBlue button ink", contrastInkOn(style.accentBlue), style.accentBlue, 4.5)
-        val badgeAlpha = if (style.isDark) 0.16f else 0.11f
-        val primaryPillBg = style.accentPrimary.copy(alpha = badgeAlpha).compositeOver(surfaceOverRibbon)
-        val bestPillBg = style.evalBest.copy(alpha = badgeAlpha).compositeOver(surfaceOverRibbon)
-        check("accentPrimary badge pill", style.accentPrimary, primaryPillBg, 3.8)
-        check("evalBest badge pill", style.evalBest, bestPillBg, 4.0)
-        if (style.surface == style.background) failures.add("$tag surface == background")
-        if (style.surface == style.surfaceRecessed) failures.add("$tag surface == surfaceRecessed")
-        assertBoardTokensContrast(tag, style.board)
-        assertPieceOnBoardContrast(tag, style.board)
-      }
-    }
-    assertTrue("Blend contrast failures:\n${failures.joinToString("\n")}", failures.isEmpty())
+    assertEquals(DesignLanguage.MATERIAL_EXPRESSIVE, DesignLanguage.fromStoredName("TACTILE_HARDWARE"))
+    assertEquals(DesignLanguage.MATERIAL_EXPRESSIVE, DesignLanguage.fromStoredName("HARDWARE_GLASS"))
   }
 
   @Test
@@ -342,7 +265,6 @@ class ThemeContrastTest {
   @Test
   fun standaloneDesignLanguagesMeetBoardAndInkContrast() {
     val standalone: List<KnightLabStyle> = listOf(
-      styleFor(DesignLanguage.TACTILE_HARDWARE),
       styleFor(DesignLanguage.FRUTIGER_AERO),
       styleFor(DesignLanguage.MID_2000S_UTILITARIAN),
       styleFor(DesignLanguage.WATERMORPHISM),
@@ -463,23 +385,5 @@ class ThemeContrastTest {
       val ink = contrastInkOn(bg)
       assertTrue("Ink $ink on $bg should meet AA 4.5:1", contrastRatio(ink, bg) >= 4.5)
     }
-  }
-
-  @Test
-  fun backdropBlurPixelPassHandlesValidAndZeroDimensionsSafely() {
-    // Zero-size & undersized buffers should no-op cleanly without crashing
-    BackdropBlurRenderer.blurPixelsInPlace(IntArray(0), 0, 0, radius = 5, passes = 3)
-    BackdropBlurRenderer.blurPixelsInPlace(IntArray(4), 4, 4, radius = 5, passes = 3)
-
-    val w = 16
-    val h = 16
-    val pixels = IntArray(w * h) { idx ->
-      if (idx % w < w / 2) 0xFF103060.toInt() else 0xFF60C0FF.toInt()
-    }
-    BackdropBlurRenderer.blurPixelsInPlace(pixels, w, h, radius = 3, passes = 2)
-    // Center seam pixel should be blended between left and right halves
-    val centerRight = pixels[(h / 2) * w + (w / 2)]
-    val red = (centerRight ushr 16) and 0xFF
-    assertTrue("Expected blurred pixel to mix red channel, got $red", red in 0x11..0x5F)
   }
 }

@@ -1,7 +1,9 @@
 package com.example.chess.engine
 
 import com.example.chess.model.BotDifficulty
+import com.example.chess.platform.CrossPlatformGap
 import com.example.chess.platform.CrossPlatformGaps
+import com.example.chess.platform.PlatformCapability
 import com.example.chess.platform.PlatformTarget
 import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Side
@@ -23,11 +25,20 @@ import kotlin.random.Random
  * Real Stockfish 17.1 NNUE engine driver over standard UCI stdin/stdout pipes.
  * Used for Desktop JVM targets and real-engine JVM unit/calibration tests.
  * Never falls back silently when the Stockfish binary is missing or exits unexpectedly.
+ * iOS and Web/Wasm cannot spawn subprocesses and must use CrossPlatformGaps.iosEngineNotYetWired()
+ * / CrossPlatformGaps.webWasmEngineNotYetWired() drop-in ChessEngine implementations instead.
  */
+@CrossPlatformGap(
+  target = PlatformTarget.DESKTOP_JVM,
+  capability = PlatformCapability.PROCESS_EXECUTION,
+  dropInContract = "Desktop JVM uses ProcessBuilder UCI pipes; iOS must use static cinterop ChessEngine; Web/Wasm must use Web Worker WASM ChessEngine",
+  notes = "Uses java.io.File and ProcessBuilder — not directly portable to Kotlin/Native (iOS) or Kotlin/Wasm (Web).",
+)
 class UciProcessChessEngine(
   private val binaryPath: String,
-  private val hashMb: Int = 32,
-  private val threads: Int = 1,
+  private val profile: EngineProfileSpec = CrossPlatformEngineProfiles.CANONICAL_FULL_D12,
+  private val hashMb: Int = profile.hashMb,
+  private val threads: Int = profile.threads,
   private val random: Random = Random.Default,
 ) : ChessEngine, Closeable {
 
@@ -76,9 +87,12 @@ class UciProcessChessEngine(
   private var cachedSkillLevel = -1
 
   override val supportsMultiPv: Boolean get() = true
-  override val recommendedAnalysisDepth: Int get() = 12
-  override val recommendedAnalysisTimeMs: Long get() = 340L
-  override val recommendedBranchDepth: Int get() = 11
+  override val supportsNodeLimit: Boolean get() = true
+  override val supportsSearchMoves: Boolean get() = true
+  override val engineProfile: EngineProfileSpec get() = profile
+  override val recommendedAnalysisDepth: Int get() = profile.depth
+  override val recommendedAnalysisTimeMs: Long get() = profile.safetyMovetimeMs
+  override val recommendedBranchDepth: Int get() = profile.depth
 
   private fun ensureProcessLocked() {
     val active = process
@@ -190,6 +204,99 @@ class UciProcessChessEngine(
     multiPv = multiPv.coerceIn(1, 6),
   )
 
+  suspend fun evaluateMultiPvLines(
+    fen: String,
+    depth: Int,
+    timeLimitMs: Long,
+    multiPv: Int,
+    nodes: Long? = null,
+    clearHash: Boolean = profile.clearHashPerPosition,
+    searchMoves: List<String> = emptyList(),
+  ): List<ParsedPvLine> = withContext(Dispatchers.IO) {
+    val board = Board().apply { loadFromFen(fen) }
+    val legalMoves = board.legalMoves()
+    if (legalMoves.isEmpty() || board.isDraw) {
+      return@withContext emptyList()
+    }
+    val clampedMultiPv = if (searchMoves.isNotEmpty()) {
+      searchMoves.size.coerceIn(1, legalMoves.size.coerceAtLeast(1))
+    } else {
+      multiPv.coerceIn(1, legalMoves.size.coerceAtLeast(1))
+    }
+    val (pvLines, _) = runUciSearchLocked(
+      fen = fen,
+      isWhiteToMove = board.sideToMove == Side.WHITE,
+      depth = depth.coerceIn(1, 30),
+      movetimeMs = timeLimitMs.toInt().coerceIn(30, 60_000),
+      multiPv = clampedMultiPv,
+      limitStrength = false,
+      uciElo = 3190,
+      skillLevel = 20,
+      nodes = nodes,
+      clearHash = clearHash,
+      searchMoves = searchMoves,
+    )
+    coroutineContext.ensureActive()
+    pvLines
+  }
+
+  override suspend fun evaluatePositionWithProfile(
+    fen: String,
+    profile: EngineProfileSpec,
+    multiPvOverride: Int?,
+    depthOverride: Int?,
+    nodesOverride: Long?,
+    timeLimitMsOverride: Long?,
+  ): EngineSearchResult = withContext(Dispatchers.IO) {
+    val board = Board().apply { loadFromFen(fen) }
+    val legalMoves = board.legalMoves()
+    if (legalMoves.isEmpty() || board.isDraw) {
+      return@withContext StockfishProtocol.terminalOrDrawResult(board)
+    }
+    val targetMultiPv = (multiPvOverride ?: profile.multiPv).coerceIn(1, legalMoves.size.coerceAtLeast(1))
+    val targetNodes = nodesOverride ?: if (profile.isNodeBounded) profile.nodes else null
+    val targetDepth = depthOverride ?: profile.depth
+    val targetTimeMs = timeLimitMsOverride ?: profile.safetyMovetimeMs
+    val (pvLines, bestMove) = runUciSearchLocked(
+      fen = fen,
+      isWhiteToMove = board.sideToMove == Side.WHITE,
+      depth = targetDepth.coerceIn(1, 30),
+      movetimeMs = targetTimeMs.toInt().coerceIn(30, 60_000),
+      multiPv = targetMultiPv,
+      limitStrength = false,
+      uciElo = 3190,
+      skillLevel = 20,
+      nodes = targetNodes,
+      clearHash = profile.clearHashPerPosition,
+    )
+    coroutineContext.ensureActive()
+    StockfishProtocol.assembleSearchResult(pvLines, bestMove)
+      ?: throw CrossPlatformGaps.nativeSearchFailed(
+        target = PlatformTarget.DESKTOP_JVM,
+        detail = "No PV lines returned for FEN $fen",
+      )
+  }
+
+  override suspend fun compareMovesSameRoot(
+    fen: String,
+    moveUcis: List<String>,
+    depth: Int,
+    nodes: Long?,
+    timeLimitMs: Long,
+  ): List<ParsedPvLine> {
+    val distinctMoves = moveUcis.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
+    if (distinctMoves.isEmpty()) return emptyList()
+    return evaluateMultiPvLines(
+      fen = fen,
+      depth = depth,
+      timeLimitMs = timeLimitMs,
+      multiPv = distinctMoves.size,
+      nodes = nodes,
+      clearHash = true,
+      searchMoves = distinctMoves,
+    )
+  }
+
   override suspend fun chooseBotMove(
     fen: String,
     level: BotDifficulty,
@@ -295,6 +402,9 @@ class UciProcessChessEngine(
     limitStrength: Boolean,
     uciElo: Int,
     skillLevel: Int,
+    nodes: Long? = null,
+    clearHash: Boolean = false,
+    searchMoves: List<String> = emptyList(),
   ): Pair<List<ParsedPvLine>, String?> {
     return mutex.withLock {
       ensureProcessLocked()
@@ -336,10 +446,27 @@ class UciProcessChessEngine(
           cachedSkillLevel = clampedSkill
           optionsUpdated = true
         }
+        if (clearHash) {
+          sendRaw("ucinewgame")
+          optionsUpdated = true
+        }
         if (optionsUpdated) waitReadyLocked()
 
         sendRaw("position fen $fen")
-        sendRaw("go depth $depth movetime $movetimeMs")
+        val goCmd = buildString {
+          append("go")
+          if (nodes != null && nodes > 0L) {
+            append(" nodes ").append(nodes)
+            if (movetimeMs > 0) append(" movetime ").append(movetimeMs)
+          } else {
+            append(" depth ").append(depth)
+            if (movetimeMs > 0) append(" movetime ").append(movetimeMs)
+          }
+          if (searchMoves.isNotEmpty()) {
+            append(" searchmoves ").append(searchMoves.joinToString(" "))
+          }
+        }
+        sendRaw(goCmd)
 
         val pvMap = LinkedHashMap<Int, ParsedPvLine>()
         val pvDepths = HashMap<Int, Int>()

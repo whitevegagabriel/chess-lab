@@ -1,6 +1,7 @@
---- a/src/evaluate.cpp
-+++ b/src/evaluate.cpp
-@@ -60,6 +60,11 @@ Value Eval::evaluate(const Eval::NNUE::Networks&    networks,
+diff --git a/src/evaluate.cpp b/src/evaluate.cpp
+--- aa/src/evaluate.cpp
++++ bb/src/evaluate.cpp
+@@ -60,6 +60,10 @@ Value Eval::evaluate(const Eval::NNUE::Networks&    networks,
  
      assert(!pos.checkers());
  
@@ -11,16 +12,18 @@
      bool smallNet           = use_smallnet(pos);
      auto [psqt, positional] = smallNet ? networks.small.evaluate(pos, accumulators, &caches.small)
                                         : networks.big.evaluate(pos, accumulators, &caches.big);
-@@ -74,6 +79,7 @@ Value Eval::evaluate(const Eval::NNUE::Networks&    networks,
+@@ -73,6 +77,7 @@ Value Eval::evaluate(const Eval::NNUE::Networks&    networks,
+         nnue                       = (125 * psqt + 131 * positional) / 128;
          smallNet                   = false;
      }
 +#endif
  
      // Blend optimism and eval with nnue complexity
      int nnueComplexity = std::abs(psqt - positional);
---- a/src/engine.cpp
-+++ b/src/engine.cpp
-@@ -252,13 +252,19 @@ void Engine::set_ponderhit(bool b) { threads.main_manager()->ponder = b; }
+diff --git a/src/engine.cpp b/src/engine.cpp
+--- aa/src/engine.cpp
++++ bb/src/engine.cpp
+@@ -252,13 +252,17 @@ void Engine::set_ponderhit(bool b) { threads.main_manager()->ponder = b; }
  // network related
  
  void Engine::verify_networks() const {
@@ -38,5 +41,3 @@
          networks_.small.load(binaryDirectory, options["EvalFileSmall"]);
      });
      threads.clear();
-     threads.ensure_network_replicated();
- }

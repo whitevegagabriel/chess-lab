@@ -4,7 +4,8 @@ import com.example.chess.model.AnalyzedMove
 import com.example.chess.model.BlunderCategory
 import com.example.chess.model.MoveQuality
 import com.example.chess.model.MoveRecord
-import com.example.chess.storage.AppErrorLogger
+import com.example.chess.model.SavedGame
+import com.example.chess.platform.PlatformLogger
 import com.github.bhlangonijr.chesslib.Bitboard
 import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Piece
@@ -80,11 +81,47 @@ class BlunderAnalyzer(
 ) {
 
   companion object {
-    const val CURRENT_ANALYSIS_VERSION = 10
-    const val ANALYSIS_DEPTH = 3
-    const val ANALYSIS_TIME_LIMIT_MS = 320L
+    const val CURRENT_ANALYSIS_VERSION = 11
+    const val ANALYSIS_DEPTH = 12
+    const val ANALYSIS_TIME_LIMIT_MS = 5_000L
     const val MAX_STEP_RETRIES = 2
     const val BOOK_MAX_EP_LOSS = 0.085
+
+    /**
+     * Builds a unified baseline eval cache from a SavedGame so the branch explorer
+     * grades moves against the exact evaluations produced during Game Review.
+     */
+    fun seedBaselineCache(
+      game: SavedGame,
+      expectedProfileId: String? = null,
+    ): Map<String, EngineSearchResult> {
+      val stored = game.positionEvals
+      if (!stored.isNullOrEmpty() && (expectedProfileId == null || game.analysisProfileId == expectedProfileId)) {
+        return stored
+      }
+      val analysis = game.analysis ?: return emptyMap()
+      val seeded = LinkedHashMap<String, EngineSearchResult>(analysis.size + 1)
+      for (m in analysis) {
+        if (m.fenBefore !in seeded) {
+          seeded[m.fenBefore] = EngineSearchResult(
+            bestMoveUci = m.bestMoveUci,
+            scoreWhiteCp = m.evalBeforeWhiteCp,
+            scoreSideToMoveCp = if (m.isWhiteMove) m.evalBeforeWhiteCp else -m.evalBeforeWhiteCp,
+            pvUci = m.bestPvUci,
+          )
+        }
+        if (m.fenAfter !in seeded) {
+          val afterIsWhite = !m.isWhiteMove
+          seeded[m.fenAfter] = EngineSearchResult(
+            bestMoveUci = m.refutationPvUci.firstOrNull(),
+            scoreWhiteCp = m.evalAfterWhiteCp,
+            scoreSideToMoveCp = if (afterIsWhite) m.evalAfterWhiteCp else -m.evalAfterWhiteCp,
+            pvUci = m.refutationPvUci,
+          )
+        }
+      }
+      return seeded
+    }
 
     fun winProbWhite(whiteCp: Int): Double = when {
       whiteCp >= 9000 -> 1.0
@@ -189,7 +226,7 @@ class BlunderAnalyzer(
           }
         }
       }
-      AppErrorLogger.logError("Analyzer", "Position evaluation failed after ${maxRetries + 1} attempts", lastError)
+      PlatformLogger.logError("Analyzer", "Position evaluation failed after ${maxRetries + 1} attempts", lastError)
       throw lastError ?: IllegalStateException("Analysis step failed")
     }
   }
@@ -198,13 +235,23 @@ class BlunderAnalyzer(
     moves: List<MoveRecord>,
     precomputedEvals: Map<String, EngineSearchResult> = emptyMap(),
     onPositionEvaluated: (fen: String, result: EngineSearchResult) -> Unit = { _, _ -> },
+    depthOverride: Int? = null,
+    timeLimitMsOverride: Long? = null,
+    multiPvOverride: Int? = null,
+    profileOverride: EngineProfileSpec? = null,
     onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
   ): List<AnalyzedMove> = withContext(Dispatchers.Default) {
     if (moves.isEmpty()) return@withContext emptyList()
 
-    val analysisDepth = engine.recommendedAnalysisDepth
-    val analysisTimeMs = engine.recommendedAnalysisTimeMs
-    val multiPvCount = if (engine.supportsMultiPv) 2 else 1
+    val baseProfile = profileOverride ?: engine.engineProfile
+    val analysisDepth = depthOverride ?: baseProfile.depth
+    val analysisTimeMs = timeLimitMsOverride ?: baseProfile.safetyMovetimeMs
+    val multiPvCount = multiPvOverride ?: if (engine.supportsMultiPv) baseProfile.multiPv else 1
+    val effectiveProfile = baseProfile.copy(
+      depth = analysisDepth,
+      safetyMovetimeMs = analysisTimeMs,
+      multiPv = multiPvCount,
+    )
 
     val totalPositions = moves.size + 1
     val resultsByFen = ArrayList<EngineSearchResult>(totalPositions)
@@ -212,14 +259,24 @@ class BlunderAnalyzer(
 
     suspend fun evalFen(fen: String): EngineSearchResult {
       evalMemo[fen]?.let { return it }
-      val res = evaluatePositionWithRetry(
-        engine = engine,
-        fen = fen,
-        depth = analysisDepth,
-        timeLimitMs = analysisTimeMs,
-        maxRetries = MAX_STEP_RETRIES,
-        multiPv = multiPvCount,
-      )
+      val res = if (profileOverride != null || effectiveProfile.isNodeBounded || effectiveProfile.clearHashPerPosition) {
+        engine.evaluatePositionWithProfile(
+          fen = fen,
+          profile = effectiveProfile,
+          multiPvOverride = multiPvCount,
+          depthOverride = analysisDepth,
+          timeLimitMsOverride = analysisTimeMs,
+        )
+      } else {
+        evaluatePositionWithRetry(
+          engine = engine,
+          fen = fen,
+          depth = analysisDepth,
+          timeLimitMs = analysisTimeMs,
+          maxRetries = MAX_STEP_RETRIES,
+          multiPv = multiPvCount,
+        )
+      }
       evalMemo[fen] = res
       onPositionEvaluated(fen, res)
       return res
@@ -244,18 +301,92 @@ class BlunderAnalyzer(
       } else {
         null
       }
-      val classified = classifySingleMove(
+      val classified = classifyWithSameRootVerification(
         move = move,
         beforeSearch = beforeSearch,
         afterSearch = afterSearch,
         moveIndexInGame = index,
         openingBookEntry = bookEntry,
+        profile = effectiveProfile,
       )
       if (classified.quality != MoveQuality.BOOK) {
         stillInBook = false
       }
       classified
     }
+  }
+
+  /**
+   * Grades a move and, when [engine] supports UCI `searchmoves`, re-checks borderline or
+   * penalized non-best moves from the exact same root position to eliminate 1-ply horizon shift.
+   */
+  suspend fun classifyWithSameRootVerification(
+    move: MoveRecord,
+    beforeSearch: EngineSearchResult,
+    afterSearch: EngineSearchResult,
+    moveIndexInGame: Int = (move.ply - 1).coerceAtLeast(0),
+    openingBookEntry: OpeningBookEntry? = null,
+    profile: EngineProfileSpec = engine.engineProfile,
+  ): AnalyzedMove {
+    val initial = classifySingleMove(
+      move = move,
+      beforeSearch = beforeSearch,
+      afterSearch = afterSearch,
+      moveIndexInGame = moveIndexInGame,
+      openingBookEntry = openingBookEntry,
+    )
+    if (!engine.supportsSearchMoves) return initial
+    if (initial.quality == MoveQuality.BOOK) return initial
+    val bestUci = beforeSearch.bestMoveUci?.takeIf { it.isNotBlank() } ?: return initial
+    if (move.uci == bestUci) return initial
+
+    val wpBefore = winProbForMover(beforeSearch.scoreWhiteCp, move.isWhiteMove)
+    val wpAfter = winProbForMover(afterSearch.scoreWhiteCp, move.isWhiteMove)
+    val rawEpLoss = (wpBefore - wpAfter).coerceAtLeast(0.0)
+    val shouldVerify = initial.quality == MoveQuality.INACCURACY ||
+      initial.quality == MoveQuality.MISTAKE ||
+      initial.quality == MoveQuality.MISS ||
+      rawEpLoss in 0.025..0.18
+
+    if (!shouldVerify) return initial
+
+    val sameRootLines = runCatching {
+      engine.compareMovesSameRoot(
+        fen = move.fenBefore,
+        moveUcis = listOf(bestUci, move.uci),
+        depth = profile.depth,
+        nodes = if (profile.isNodeBounded) profile.nodes else null,
+        timeLimitMs = profile.safetyMovetimeMs,
+      )
+    }.getOrNull() ?: return initial
+
+    val bestLine = sameRootLines.firstOrNull { it.pvUci.firstOrNull()?.equals(bestUci, ignoreCase = true) == true }
+    val playedLine = sameRootLines.firstOrNull { it.pvUci.firstOrNull()?.equals(move.uci, ignoreCase = true) == true }
+    if (bestLine == null || playedLine == null) return initial
+
+    val bestBetter = if (move.isWhiteMove) {
+      bestLine.scoreWhiteCp >= playedLine.scoreWhiteCp
+    } else {
+      bestLine.scoreWhiteCp <= playedLine.scoreWhiteCp
+    }
+    val verifiedBefore = if (bestBetter) {
+      bestLine.toEngineSearchResult(secondBestWhiteCp = playedLine.scoreWhiteCp)
+    } else {
+      playedLine.toEngineSearchResult(secondBestWhiteCp = bestLine.scoreWhiteCp)
+    }
+    val verifiedAfter = afterSearch.copy(
+      scoreWhiteCp = playedLine.scoreWhiteCp,
+      scoreSideToMoveCp = -playedLine.scoreSideToMoveCp,
+      isMateScore = playedLine.isMateScore,
+      mateInPlies = playedLine.mateInPlies,
+    )
+    return classifySingleMove(
+      move = move,
+      beforeSearch = verifiedBefore,
+      afterSearch = verifiedAfter,
+      moveIndexInGame = moveIndexInGame,
+      openingBookEntry = openingBookEntry,
+    )
   }
 
   fun classifySingleMove(
@@ -435,13 +566,13 @@ class BlunderAnalyzer(
 
   private fun EngineSearchResult.bestPvUciSafe(): List<String> = pvUci.take(4)
 
-  private fun uciToSanSingle(fen: String, uci: String): String? {
+  fun uciToSanSingle(fen: String, uci: String): String? {
     val board = Board().apply { loadFromFen(fen) }
     val move = ChessHelpers.uciToMove(uci, board.sideToMove) ?: return null
     return ChessHelpers.computeSan(board, move)
   }
 
-  private fun uciLineToSan(startFen: String, pvUci: List<String>): List<String> {
+  fun uciLineToSan(startFen: String, pvUci: List<String>): List<String> {
     val board = Board().apply { loadFromFen(startFen) }
     val sans = mutableListOf<String>()
     for (uci in pvUci) {

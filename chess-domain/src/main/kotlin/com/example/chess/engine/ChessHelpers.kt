@@ -1,9 +1,9 @@
 package com.example.chess.engine
 
 import com.example.chess.model.MoveRecord
-import com.example.chess.ui.components.PieceColor
-import com.example.chess.ui.components.PieceType as UiPieceType
-import com.example.chess.ui.components.UiPiece
+import com.example.chess.model.PieceColor
+import com.example.chess.model.PieceType as UiPieceType
+import com.example.chess.model.UiPiece
 import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Piece
 import com.github.bhlangonijr.chesslib.PieceType

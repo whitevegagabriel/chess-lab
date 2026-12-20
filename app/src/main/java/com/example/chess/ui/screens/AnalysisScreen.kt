@@ -71,7 +71,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.chess.engine.BlunderDrillManager
 import com.example.chess.model.AnalyzedMove
-import com.example.chess.model.BlendColorScheme
 import com.example.chess.model.BlunderCategory
 import com.example.chess.model.BotDifficultyCatalog
 import com.example.chess.model.DesignLanguage
@@ -82,7 +81,6 @@ import com.example.chess.model.MoveQuality
 import com.example.chess.model.MoveRecord
 import com.example.chess.model.RatingScale
 import com.example.chess.model.ReviewSide
-import com.example.chess.model.RoyalPrototype
 import com.example.chess.model.ThemeBrightness
 import com.example.chess.engine.ChessHelpers
 import com.example.chess.ui.components.BoardArrow
@@ -128,7 +126,10 @@ data class AnalysisUiState(
   val mistakeReviewEnabled: Boolean = true,
   val mistakeReviewThreshold: MistakeReviewThreshold = MistakeReviewThreshold.MISTAKES,
   val botBaseElo: Int? = null,
+  val whiteName: String? = null,
+  val blackName: String? = null,
   val title: String = "Game Analysis",
+  val result: String = "*",
   val resultSummary: String = "",
   val moves: List<MoveRecord> = emptyList(),
   val analyzedMoves: List<AnalyzedMove> = emptyList(),
@@ -465,8 +466,6 @@ fun AnalysisScreen(
   designLanguage: DesignLanguage = DesignLanguage.MATERIAL_EXPRESSIVE,
   materialPalette: MaterialPalette = MaterialPalette.EXPRESSIVE_COBALT,
   themeBrightness: ThemeBrightness = ThemeBrightness.SYSTEM,
-  blendColorScheme: BlendColorScheme = BlendColorScheme.COBALT_ROYAL,
-  royalPrototype: RoyalPrototype = RoyalPrototype.TACTILE,
   hasSampleData: Boolean = false,
   onToggleHaptics: (Boolean) -> Unit = {},
   onToggleShowBestLines: (Boolean) -> Unit = {},
@@ -477,8 +476,6 @@ fun AnalysisScreen(
   onSelectDesignLanguage: (DesignLanguage) -> Unit = {},
   onSelectMaterialPalette: (MaterialPalette) -> Unit = {},
   onSelectThemeBrightness: (ThemeBrightness) -> Unit = {},
-  onSelectBlendColorScheme: (BlendColorScheme) -> Unit = {},
-  onSelectRoyalPrototype: (RoyalPrototype) -> Unit = {},
   onInjectSampleData: () -> Unit = {},
   onClearSampleData: () -> Unit = {},
   onNavigateBack: () -> Unit,
@@ -578,40 +575,27 @@ fun AnalysisScreen(
             tint = style.textPrimary,
           )
         }
-        val headerTitle = if (state.mode == GameMode.VS_BOT && state.botBaseElo != null) {
-          val lvl = BotDifficultyCatalog.byBaseRating(state.botBaseElo)
-          "vs ${ratingScale.formatRating(lvl.baseRating)}"
-        } else {
-          state.title
+        val statusHeader = when {
+          state.isAnalyzing -> {
+            val pct = ((state.progressCompleted.toFloat() / state.progressTotal.coerceAtLeast(1)) * 100)
+              .toInt()
+              .coerceIn(0, 100)
+            "Analyzing... $pct%"
+          }
+          state.isExploring -> "Scenario • ${state.explorationMoves.size} moves"
+          else -> state.resultSummary
         }
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = headerTitle,
-            style = MaterialTheme.typography.titleMedium,
-            color = style.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-          Text(
-            text = when {
-              state.isAnalyzing -> {
-                val pct = ((state.progressCompleted.toFloat() / state.progressTotal.coerceAtLeast(1)) * 100)
-                  .toInt()
-                  .coerceIn(0, 100)
-                "Analyzing... $pct%"
-              }
-              state.isExploring -> "Scenario • ${state.explorationMoves.size} moves"
-              else -> state.resultSummary
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = when {
-              state.isAnalyzing || state.isExploring -> style.accentPrimary
-              else -> style.textSecondary
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
+        Text(
+          text = statusHeader,
+          style = MaterialTheme.typography.titleMedium,
+          color = when {
+            state.isAnalyzing || state.isExploring -> style.accentPrimary
+            else -> style.textPrimary
+          },
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f),
+        )
         IconButton(
           onClick = { showSettingsDialog = true },
           modifier = Modifier.testTag("analysis_settings_button"),
@@ -648,6 +632,7 @@ fun AnalysisScreen(
 
       PeekAndPullAnalysisLayout(
         state = state,
+        ratingScale = ratingScale,
         selectedAnalyzed = selectedAnalyzed,
         activeMainPly = activeMainPly,
         mistakeCount = mistakePlies.size,
@@ -759,8 +744,6 @@ fun AnalysisScreen(
       designLanguage = designLanguage,
       materialPalette = materialPalette,
       themeBrightness = themeBrightness,
-      blendColorScheme = blendColorScheme,
-      royalPrototype = royalPrototype,
       hasSampleData = hasSampleData,
       onToggleHaptics = onToggleHaptics,
       onToggleShowBestLines = onToggleShowBestLines,
@@ -770,8 +753,6 @@ fun AnalysisScreen(
       onSelectDesignLanguage = onSelectDesignLanguage,
       onSelectMaterialPalette = onSelectMaterialPalette,
       onSelectThemeBrightness = onSelectThemeBrightness,
-      onSelectBlendColorScheme = onSelectBlendColorScheme,
-      onSelectRoyalPrototype = onSelectRoyalPrototype,
       onInjectSampleData = onInjectSampleData,
       onClearSampleData = onClearSampleData,
       onDismiss = { showSettingsDialog = false },
@@ -904,7 +885,7 @@ internal fun GameReportSummaryCard(
         )
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = "Mistake review",
+            text = "Flashcards",
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
             color = style.textPrimary,
           )

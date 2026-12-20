@@ -1,6 +1,6 @@
 package com.example.chess.model
 
-import com.example.chess.ui.components.PieceColor
+import com.example.chess.engine.EngineSearchResult
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.PrimitiveKind
@@ -193,6 +193,18 @@ enum class MoveQuality(val symbol: String, val label: String) {
 
   val isReviewHighlight: Boolean
     get() = this == GREAT || this == INACCURACY || isMistakeOrWorse
+
+  fun verdictText(moveText: String): String = when (this) {
+    BOOK -> "$moveText is a book move"
+    GREAT -> "$moveText is great"
+    BEST -> "$moveText is the best move"
+    EXCELLENT -> "$moveText is excellent"
+    GOOD -> "$moveText is good"
+    INACCURACY -> "$moveText is an inaccuracy"
+    MISTAKE -> "$moveText is a mistake"
+    MISS -> "$moveText is a miss"
+    BLUNDER -> "$moveText is a blunder"
+  }
 }
 
 @Serializable
@@ -204,27 +216,27 @@ enum class MistakeReviewThreshold(
   BLUNDERS_ONLY(
     title = "Blunders only",
     shortLabel = "?? only",
-    subtitle = "Review ?? Blunders only",
+    subtitle = "Blunders (??)",
   ),
   MISTAKES(
     title = "Mistakes & worse",
     shortLabel = "? / × / ??",
-    subtitle = "Review ? Mistakes, × Misses & ?? Blunders",
+    subtitle = "Mistakes (?), misses (×), and blunders (??)",
   ),
   INACCURACIES(
     title = "Inaccuracies & worse",
     shortLabel = "?!+",
-    subtitle = "Also review ?! Inaccuracies & positional slips",
+    subtitle = "Inaccuracies (?!), mistakes (?), misses (×), and blunders (??)",
   ),
   BELOW_EXCELLENT(
     title = "Below Excellent",
     shortLabel = "< ✓",
-    subtitle = "Review Good moves & worse (anything below ✓)",
+    subtitle = "Good moves and worse",
   ),
   BELOW_BEST(
-    title = "Best moves only",
+    title = "Below Best",
     shortLabel = "Not ★",
-    subtitle = "Anything below ★ Best (Book / ! / ★ pass) is reviewed",
+    subtitle = "Everything below Best, Great, or Book",
   );
 
   fun matches(quality: MoveQuality): Boolean = when (this) {
@@ -304,6 +316,8 @@ data class SavedGame(
   val moves: List<MoveRecord>,
   val analysis: List<AnalyzedMove>? = null,
   val analysisVersion: Int = 0,
+  val analysisProfileId: String? = null,
+  val positionEvals: Map<String, EngineSearchResult>? = null,
   val whiteName: String? = null,
   val blackName: String? = null,
   val mistakeReviewEnabled: Boolean? = null,
@@ -361,16 +375,6 @@ enum class DesignLanguage(
     title = "Material 3 Expressive",
     shortTitle = "Material 3",
     subtitle = "Latest Google Material tonal color, dynamic palettes & morphing pills",
-  ),
-  HARDWARE_GLASS(
-    title = "Hardware × Glass",
-    shortTitle = "Blend",
-    subtitle = "Machined titanium chassis, smoked crystal glass & keycaps",
-  ),
-  TACTILE_HARDWARE(
-    title = "Tactile Hardware",
-    shortTitle = "H/W",
-    subtitle = "Matte chassis, recessed LCD & mechanical keys",
   ),
   FRUTIGER_AERO(
     title = "Frutiger Aero",
@@ -437,95 +441,4 @@ enum class ThemeBrightness(
   SYSTEM("Auto"),
   LIGHT("Light"),
   DARK("Dark"),
-}
-
-@Serializable
-enum class SchemeFamily(val label: String) {
-  COBALT("Cobalt"),
-  BRASS("Brass"),
-}
-
-@Serializable
-enum class BlendColorScheme(
-  val family: SchemeFamily,
-  val title: String,
-  val shortTitle: String,
-  val subtitle: String,
-) {
-  COBALT_ICE(
-    family = SchemeFamily.COBALT,
-    title = "Cobalt & Ice",
-    shortTitle = "Ice",
-    subtitle = "Midnight cobalt aluminum, smoked glass & glacier keycaps",
-  ),
-  COBALT_ROYAL(
-    family = SchemeFamily.COBALT,
-    title = "Cobalt & Royal",
-    shortTitle = "Royal",
-    subtitle = "Deep indigo-cobalt chassis, sapphire glass & royal keys",
-  ),
-  COBALT_FROST(
-    family = SchemeFamily.COBALT,
-    title = "Frost & Royal",
-    shortTitle = "Frost",
-    subtitle = "Silver-cobalt aluminum, crystal glass & royal blue keys",
-  ),
-  BRASS_OLIVE(
-    family = SchemeFamily.BRASS,
-    title = "Olive & Brass",
-    shortTitle = "Olive",
-    subtitle = "Anodized pine gunmetal, bottle glass & brushed brass keys",
-  ),
-  BRASS_OBSIDIAN(
-    family = SchemeFamily.BRASS,
-    title = "Obsidian & Gold",
-    shortTitle = "Obsidian",
-    subtitle = "Carbon gunmetal, smoked quartz & champagne gold keys",
-  ),
-  BRASS_CREAM(
-    family = SchemeFamily.BRASS,
-    title = "Ivory & Bronze",
-    shortTitle = "Ivory",
-    subtitle = "Stone-ivory chassis, frosted glass & burnished bronze keys",
-  );
-
-  companion object {
-    fun fromStoredName(raw: String?): BlendColorScheme = when (raw) {
-      "RACING_BRASS" -> BRASS_OLIVE
-      "COBALT_AMBER" -> COBALT_ROYAL
-      null -> COBALT_ICE
-      else -> runCatching { valueOf(raw) }.getOrDefault(COBALT_ICE)
-    }
-  }
-}
-
-@Serializable
-enum class RoyalPrototype(
-  val title: String,
-  val shortTitle: String,
-  val subtitle: String,
-  val tactileSummary: String,
-  val glassSummary: String,
-) {
-  TACTILE(
-    title = "Pure Tactile",
-    shortTitle = "Tactile",
-    subtitle = "Top-left directional lighting, recessed cavities, latched keys & console fader",
-    tactileSummary = "Single top-left light source, inverted cavity shadows, latched LED switches, chamfered fader & spring keycap travel",
-    glassSummary = "Opaque matte anodized chassis with zero translucency or backdrop blur",
-  ),
-  GLASS(
-    title = "Pure Glass",
-    shortTitle = "Glass",
-    subtitle = "Real GPU backdrop blur, smoked frosted panes, 1px specular rims & glass droplet lens",
-    tactileSummary = "Flush floating touch surfaces with quiet scale & smooth optical compression",
-    glassSummary = "Hardware-accelerated backdrop blur over optical arcs, smoked glass fill, directional edge rim & translucent lens",
-  ),
-  HYBRID(
-    title = "Tactile × Glass",
-    shortTitle = "Blend",
-    subtitle = "Hardware key travel & latched LEDs seated inside blurred smoked glass",
-    tactileSummary = "Seated switch sockets, spring keycap travel, latched LEDs & precision fader markers",
-    glassSummary = "Real backdrop blur behind smoked sapphire panes with directional anodized rims",
-  ),
 }

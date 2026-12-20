@@ -165,16 +165,6 @@ fun typographyFor(language: DesignLanguage): Typography {
   val monoFamily: FontFamily
 
   when (language) {
-    DesignLanguage.HARDWARE_GLASS -> {
-      displayFamily = SpaceGroteskFamily
-      bodyFamily = PlusJakartaSansFamily
-      monoFamily = IbmPlexMonoFamily
-    }
-    DesignLanguage.TACTILE_HARDWARE -> {
-      displayFamily = SpaceGroteskFamily
-      bodyFamily = InterFamily
-      monoFamily = IbmPlexMonoFamily
-    }
     DesignLanguage.FRUTIGER_AERO -> {
       displayFamily = NunitoFamily
       bodyFamily = PlusJakartaSansFamily
@@ -222,7 +212,7 @@ fun typographyFor(language: DesignLanguage): Typography {
       fontWeight = FontWeight.Bold,
       fontSize = 18.sp,
       lineHeight = 24.sp,
-      letterSpacing = if (language == DesignLanguage.TACTILE_HARDWARE) (-0.2).sp else 0.sp,
+      letterSpacing = 0.sp,
     ),
     titleMedium = TextStyle(
       fontFamily = if (language == DesignLanguage.MID_2000S_UTILITARIAN) monoFamily else bodyFamily,

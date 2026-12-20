@@ -17,13 +17,148 @@
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
-            android:theme="@style/Theme.MyApplication">
+            android:theme="@style/Theme.MyApplication" />
+
+        <!-- Default launcher alias (matches default Material Expressive Cobalt Light theme) -->
+        <activity-alias
+            android:name=".LauncherExpressiveCobaltLight"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_expressive_cobalt_light"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_expressive_cobalt_light"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherExpressiveCobaltDark"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_expressive_cobalt_dark"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_expressive_cobalt_dark"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherBotanicalSageLight"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_botanical_sage_light"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_botanical_sage_light"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherBotanicalSageDark"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_botanical_sage_dark"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_botanical_sage_dark"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherWarmTerracottaLight"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_warm_terracotta_light"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_warm_terracotta_light"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherWarmTerracottaDark"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_warm_terracotta_dark"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_warm_terracotta_dark"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherFrutigerAero"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_frutiger_aero"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_frutiger_aero"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherMid2000sUtilitarian"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_mid_2000s_utilitarian"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_mid_2000s_utilitarian"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherWatermorphism"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_watermorphism"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_watermorphism"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherWizardChess"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_wizard_chess"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_wizard_chess"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
     </application>
 
 </manifest>

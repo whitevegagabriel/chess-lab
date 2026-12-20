@@ -95,12 +95,16 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.chess.model.AnalyzedMove
+import com.example.chess.model.BotDifficultyCatalog
 import com.example.chess.model.DesignLanguage
+import com.example.chess.model.GameMode
 import com.example.chess.model.MoveQuality
+import com.example.chess.model.RatingScale
 import com.example.chess.model.ReviewSide
 import com.example.chess.ui.components.ChessBoardView
 import com.example.chess.ui.components.EvaluationGraph
 import com.example.chess.ui.components.MoveHistoryStrip
+import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.SquareQualityBadge
 import com.example.chess.ui.components.ThemedDivider
 import com.example.chess.ui.components.ThemedLcdWell
@@ -122,6 +126,7 @@ private enum class ReviewSheetDetent {
 @Composable
 internal fun PeekAndPullAnalysisLayout(
   state: AnalysisUiState,
+  ratingScale: RatingScale = RatingScale.CHESS_COM,
   selectedAnalyzed: AnalyzedMove?,
   activeMainPly: Int,
   mistakeCount: Int,
@@ -213,9 +218,17 @@ internal fun PeekAndPullAnalysisLayout(
     val measuredPeekDp = if (measuredPeekHeightPx > 0) {
       with(density) { measuredPeekHeightPx.toDp() }.coerceIn(minPeekHeight, maxPeekCap)
     } else {
-      118.dp
+      168.dp.coerceIn(minPeekHeight, maxPeekCap)
     }
-    val fixedReserveDp = 148.dp.coerceIn(minPeekHeight, maxPeekCap)
+    val sheetSpring = spring<androidx.compose.ui.unit.Dp>(
+      stiffness = Spring.StiffnessMedium,
+      dampingRatio = Spring.DampingRatioNoBouncy,
+    )
+    val animatedPeekDp by animateDpAsState(
+      targetValue = measuredPeekDp,
+      animationSpec = sheetSpring,
+      label = "animatedPeekHeight",
+    )
     val fullHeight = (sheetRegionHeight * 0.90f).coerceAtLeast(measuredPeekDp + 160.dp)
 
     val targetSheetHeight = when (detent) {
@@ -226,7 +239,7 @@ internal fun PeekAndPullAnalysisLayout(
     val liveSheetHeight by animateDpAsState(
       targetValue = (targetSheetHeight + dragAdjustmentDp).coerceIn(measuredPeekDp, fullHeight),
       animationSpec = if (dragOffsetPx == 0f) {
-        spring(stiffness = Spring.StiffnessMedium, dampingRatio = Spring.DampingRatioNoBouncy)
+        sheetSpring
       } else {
         tween(durationMillis = 0)
       },
@@ -244,11 +257,13 @@ internal fun PeekAndPullAnalysisLayout(
           .fillMaxWidth()
           .clipToBounds(),
       ) {
-        // Resting calm canvas above fixed sheet reserve so board and docked bar never shift
+        // Canvas bottom reserve tracks the measured peek sheet height (single source of truth)
+        // so the bottom player chip and board are never covered in resting peek state, while
+        // staying pinned during drag/expansion to avoid resizing under the scrim.
         Column(
           modifier = Modifier
             .fillMaxSize()
-            .padding(bottom = fixedReserveDp + 4.dp),
+            .padding(bottom = animatedPeekDp + 4.dp),
         ) {
           MoveHistoryStrip(
             moves = state.moves,
@@ -263,11 +278,26 @@ internal fun PeekAndPullAnalysisLayout(
             onSelectPly = onSelectPly,
           )
 
+          val winnerSide = winnerSideFromResult(state.result)
+          val activeTurnPly = if (state.isExploring) state.branchBasePly + state.explorationPly else state.selectedPly
+          val isWhiteToMove = activeTurnPly % 2 == 0
+          val topSide = if (state.flipped) PieceColor.WHITE else PieceColor.BLACK
+          val bottomSide = if (state.flipped) PieceColor.BLACK else PieceColor.WHITE
+
+          PlayerBar(
+            label = analysisPlayerLabel(topSide, state, ratingScale),
+            side = topSide,
+            isActiveTurn = isWhiteToMove == (topSide == PieceColor.WHITE),
+            isWinner = winnerSide == topSide,
+            compact = true,
+            modifier = Modifier.testTag("analysis_player_chip_top"),
+          )
+
           BoxWithConstraints(
             modifier = Modifier
               .fillMaxWidth()
               .weight(1f)
-              .padding(horizontal = 6.dp, vertical = 4.dp),
+              .padding(horizontal = 6.dp, vertical = 2.dp),
             contentAlignment = Alignment.Center,
           ) {
             val evalBarWidth = 22.dp
@@ -309,6 +339,15 @@ internal fun PeekAndPullAnalysisLayout(
               )
             }
           }
+
+          PlayerBar(
+            label = analysisPlayerLabel(bottomSide, state, ratingScale),
+            side = bottomSide,
+            isActiveTurn = isWhiteToMove == (bottomSide == PieceColor.WHITE),
+            isWinner = winnerSide == bottomSide,
+            compact = true,
+            modifier = Modifier.testTag("analysis_player_chip_bottom"),
+          )
         }
 
         // Continuous scrim proportional to how far above baseline the sheet currently is
@@ -620,7 +659,7 @@ internal fun PeekAndPullAnalysisLayout(
                         }
                         Text(
                           text = if (state.showMoveRatings) {
-                            "$prefix${activeBranchAnalyzed.san} is ${activeBranchAnalyzed.quality.label}"
+                            activeBranchAnalyzed.quality.verdictText("$prefix${activeBranchAnalyzed.san}")
                           } else {
                             "$prefix${activeBranchAnalyzed.san}"
                           },
@@ -964,7 +1003,7 @@ internal fun PeekAndPullAnalysisLayout(
                       }
                       Text(
                         text = if (state.showMoveRatings) {
-                          "$prefix${selectedAnalyzed.san} is ${selectedAnalyzed.quality.label}"
+                          selectedAnalyzed.quality.verdictText("$prefix${selectedAnalyzed.san}")
                         } else {
                           "$prefix${selectedAnalyzed.san}"
                         },
@@ -1637,5 +1676,27 @@ private fun AnalysisCardTogglePill(
   }
 }
 
-
-
+private fun analysisPlayerLabel(
+  side: PieceColor,
+  state: AnalysisUiState,
+  ratingScale: RatingScale,
+): String = when (state.mode) {
+  GameMode.LOCAL_PASS_AND_PLAY -> if (side == PieceColor.WHITE) "White" else "Black"
+  GameMode.IMPORTED_PGN -> {
+    val name = if (side == PieceColor.WHITE) state.whiteName else state.blackName
+    name?.takeIf { it.isNotBlank() } ?: if (side == PieceColor.WHITE) "White" else "Black"
+  }
+  GameMode.VS_BOT -> {
+    if (side == state.playerSide) {
+      "You"
+    } else {
+      val baseElo = state.botBaseElo
+      if (baseElo != null) {
+        val lvl = BotDifficultyCatalog.byBaseRating(baseElo)
+        "Computer (${ratingScale.formatRating(lvl.baseRating)})"
+      } else {
+        "Computer"
+      }
+    }
+  }
+}

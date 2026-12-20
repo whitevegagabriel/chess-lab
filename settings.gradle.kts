@@ -24,4 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Chess Lab"
 
-include(":app")
+include(":app", ":chess-domain", ":analyzer-cli")

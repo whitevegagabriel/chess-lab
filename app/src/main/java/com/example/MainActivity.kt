@@ -18,6 +18,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.chess.model.DesignLanguage
+import com.example.chess.platform.LauncherIconManager
+import com.example.chess.platform.LauncherIconVariant
 import com.example.chess.storage.AppErrorLogger
 import com.example.chess.ui.haptics.rememberChessHapticPlayer
 import com.example.chess.ui.screens.AnalysisScreen
@@ -44,6 +46,9 @@ data object AnalysisRoute
 data object BlunderDrillRoute
 
 class MainActivity : ComponentActivity() {
+  private var latestLauncherIconVariant: LauncherIconVariant =
+    LauncherIconVariant.EXPRESSIVE_COBALT_LIGHT
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     AppErrorLogger.install(applicationContext)
@@ -53,22 +58,23 @@ class MainActivity : ComponentActivity() {
       val designLanguage by chessViewModel.designLanguage.collectAsStateWithLifecycle()
       val materialPalette by chessViewModel.materialPalette.collectAsStateWithLifecycle()
       val themeBrightness by chessViewModel.themeBrightness.collectAsStateWithLifecycle()
-      val blendColorScheme by chessViewModel.blendColorScheme.collectAsStateWithLifecycle()
-      val royalPrototype by chessViewModel.royalPrototype.collectAsStateWithLifecycle()
       val hapticsEnabled by chessViewModel.hapticsEnabled.collectAsStateWithLifecycle()
 
       val isDark = resolveM3IsDark(themeBrightness)
       val dynamicScheme = rememberPlatformDynamicScheme(materialPalette, isDark)
       val activeStyle = styleFor(
         language = designLanguage,
-        blendColorScheme = blendColorScheme,
-        royalPrototype = royalPrototype,
         materialPalette = materialPalette,
         isDark = isDark,
         dynamicScheme = dynamicScheme,
       )
 
       SideEffect {
+        latestLauncherIconVariant = LauncherIconManager.resolveVariant(
+          language = designLanguage,
+          materialPalette = materialPalette,
+          isDark = isDark,
+        )
         val barStyle = if (activeStyle.isDark) {
           SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         } else {
@@ -85,8 +91,6 @@ class MainActivity : ComponentActivity() {
 
       KnightLabTheme(
         designLanguage = designLanguage,
-        blendColorScheme = blendColorScheme,
-        royalPrototype = royalPrototype,
         materialPalette = materialPalette,
         themeBrightness = themeBrightness,
         hapticsEnabled = hapticsEnabled,
@@ -144,8 +148,6 @@ class MainActivity : ComponentActivity() {
               designLanguage = designLanguage,
               materialPalette = materialPalette,
               themeBrightness = themeBrightness,
-              blendColorScheme = blendColorScheme,
-              royalPrototype = royalPrototype,
               hasSampleData = hasSampleData,
               onSelectMode = chessViewModel::selectMode,
               onSelectBotLevel = chessViewModel::selectBotLevel,
@@ -185,8 +187,6 @@ class MainActivity : ComponentActivity() {
               onSelectDesignLanguage = chessViewModel::setDesignLanguage,
               onSelectMaterialPalette = chessViewModel::setMaterialPalette,
               onSelectThemeBrightness = chessViewModel::setThemeBrightness,
-              onSelectBlendColorScheme = chessViewModel::setBlendColorScheme,
-              onSelectRoyalPrototype = chessViewModel::setRoyalPrototype,
               onInjectSampleData = chessViewModel::injectSampleBlunders,
               onClearSampleData = chessViewModel::clearSampleBlunders,
             )
@@ -203,8 +203,6 @@ class MainActivity : ComponentActivity() {
               designLanguage = designLanguage,
               materialPalette = materialPalette,
               themeBrightness = themeBrightness,
-              blendColorScheme = blendColorScheme,
-              royalPrototype = royalPrototype,
               hasSampleData = hasSampleData,
               onToggleHaptics = chessViewModel::setHapticsEnabled,
               onToggleShowBestLines = chessViewModel::setShowBestLines,
@@ -214,8 +212,6 @@ class MainActivity : ComponentActivity() {
               onSelectDesignLanguage = chessViewModel::setDesignLanguage,
               onSelectMaterialPalette = chessViewModel::setMaterialPalette,
               onSelectThemeBrightness = chessViewModel::setThemeBrightness,
-              onSelectBlendColorScheme = chessViewModel::setBlendColorScheme,
-              onSelectRoyalPrototype = chessViewModel::setRoyalPrototype,
               onInjectSampleData = chessViewModel::injectSampleBlunders,
               onClearSampleData = chessViewModel::clearSampleBlunders,
               onNavigateBack = { navController.popBackStack() },
@@ -230,6 +226,7 @@ class MainActivity : ComponentActivity() {
                 chessViewModel.openAnalysisFromCurrentGame()
                 navController.navigate(AnalysisRoute)
               },
+              onRematch = chessViewModel::rematchCurrentGame,
               onSelectInspectPly = chessViewModel::selectGameInspectPly,
               onBoardAnimatingChanged = chessViewModel::setBoardAnimating,
             )
@@ -246,8 +243,6 @@ class MainActivity : ComponentActivity() {
               designLanguage = designLanguage,
               materialPalette = materialPalette,
               themeBrightness = themeBrightness,
-              blendColorScheme = blendColorScheme,
-              royalPrototype = royalPrototype,
               hasSampleData = hasSampleData,
               onToggleHaptics = chessViewModel::setHapticsEnabled,
               onToggleShowBestLines = chessViewModel::setShowBestLines,
@@ -258,8 +253,6 @@ class MainActivity : ComponentActivity() {
               onSelectDesignLanguage = chessViewModel::setDesignLanguage,
               onSelectMaterialPalette = chessViewModel::setMaterialPalette,
               onSelectThemeBrightness = chessViewModel::setThemeBrightness,
-              onSelectBlendColorScheme = chessViewModel::setBlendColorScheme,
-              onSelectRoyalPrototype = chessViewModel::setRoyalPrototype,
               onInjectSampleData = chessViewModel::injectSampleBlunders,
               onClearSampleData = chessViewModel::clearSampleBlunders,
               onNavigateBack = { navController.popBackStack() },
@@ -312,5 +305,10 @@ class MainActivity : ComponentActivity() {
         }
       }
     }
+  }
+
+  override fun onStop() {
+    super.onStop()
+    LauncherIconManager.syncIfNeeded(applicationContext, latestLauncherIconVariant)
   }
 }

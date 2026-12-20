@@ -16,24 +16,9 @@ import com.example.chess.model.DesignLanguage
 import com.example.ui.theme.ChessPieceTokens
 import com.example.ui.theme.KnightLabTheme
 
-enum class PieceType {
-  PAWN,
-  KNIGHT,
-  BISHOP,
-  ROOK,
-  QUEEN,
-  KING,
-}
-
-enum class PieceColor {
-  WHITE,
-  BLACK,
-}
-
-data class UiPiece(
-  val type: PieceType,
-  val color: PieceColor,
-)
+typealias PieceType = com.example.chess.model.PieceType
+typealias PieceColor = com.example.chess.model.PieceColor
+typealias UiPiece = com.example.chess.model.UiPiece
 
 @Composable
 fun ChessPieceIcon(

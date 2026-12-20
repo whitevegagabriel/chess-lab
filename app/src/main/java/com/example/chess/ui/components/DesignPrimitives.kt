@@ -103,7 +103,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.chess.model.DesignLanguage
-import com.example.chess.model.RoyalPrototype
 import com.example.ui.theme.KnightLabStyle
 import com.example.ui.theme.KnightLabTheme
 import com.example.ui.theme.contrastInkOn
@@ -118,14 +117,6 @@ import kotlin.math.sin
 private class CoordsHolder {
   var coords: LayoutCoordinates? = null
 }
-
-private class BackdropBlurContext(
-  val blurredBitmap: ImageBitmap?,
-  val backdropSize: IntSize,
-  val backdropCoords: () -> LayoutCoordinates?,
-)
-
-private val LocalBackdropBlurContext = staticCompositionLocalOf<BackdropBlurContext?> { null }
 
 fun buildWizardCrestPath(size: Size, pointDepthPx: Float): Path {
   val w = size.width.coerceAtLeast(1f)
@@ -237,54 +228,6 @@ fun KnightLabBackdrop(
   content: @Composable BoxScope.() -> Unit,
 ) {
   val style = KnightLabTheme.style
-  val coordsHolder = remember { CoordsHolder() }
-  var backdropSize by remember { mutableStateOf(IntSize.Zero) }
-
-  val usesBlur = (style.language == DesignLanguage.HARDWARE_GLASS &&
-    (style.royalPrototype == RoyalPrototype.GLASS || style.royalPrototype == RoyalPrototype.HYBRID))
-
-  val intensity = when {
-    style.royalPrototype == RoyalPrototype.GLASS -> 1f
-    else -> 0.72f
-  }
-
-  val blurredBitmap = remember(
-    usesBlur,
-    backdropSize,
-    style.background,
-    style.backgroundGradientEnd,
-    style.ambientGlowA,
-    style.ambientGlowB,
-    style.accentPrimary,
-    style.accentPrimaryLight,
-    style.isDark,
-    style.royalPrototype,
-    intensity,
-  ) {
-    if (usesBlur && backdropSize.width > 0 && backdropSize.height > 0) {
-      BackdropBlurRenderer.renderBlurredOpticalBackdrop(
-        widthPx = backdropSize.width,
-        heightPx = backdropSize.height,
-        style = style,
-        intensity = intensity,
-      )
-    } else {
-      null
-    }
-  }
-
-  val blurContext = remember(blurredBitmap, backdropSize, usesBlur) {
-    if (usesBlur && blurredBitmap != null && backdropSize.width > 0 && backdropSize.height > 0) {
-      BackdropBlurContext(
-        blurredBitmap = blurredBitmap,
-        backdropSize = backdropSize,
-        backdropCoords = { coordsHolder.coords },
-      )
-    } else {
-      null
-    }
-  }
-
   val isWizard = style.language == DesignLanguage.WIZARD_CHESS
   val wizardChamberAnim = remember { Animatable(0f) }
   LaunchedEffect(isWizard) {
@@ -303,19 +246,15 @@ fun KnightLabBackdrop(
   }
   val wizardChamberPhase = wizardChamberAnim.value
 
-  CompositionLocalProvider(LocalBackdropBlurContext provides blurContext) {
-    Box(
-      modifier = modifier
-        .fillMaxSize()
-        .onSizeChanged { backdropSize = it }
-        .onGloballyPositioned { coordsHolder.coords = it }
-        .drawBehind {
-          if (size.width <= 0f || size.height <= 0f) return@drawBehind
-          drawBackdropForStyle(style, wizardChamberPhase)
-        },
-      content = content,
-    )
-  }
+  Box(
+    modifier = modifier
+      .fillMaxSize()
+      .drawBehind {
+        if (size.width <= 0f || size.height <= 0f) return@drawBehind
+        drawBackdropForStyle(style, wizardChamberPhase)
+      },
+    content = content,
+  )
 }
 
 private fun DrawScope.drawBackdropForStyle(
@@ -355,66 +294,6 @@ private fun DrawScope.drawBackdropForStyle(
         radius = washR2,
         center = Offset(w * 0.90f, h * 0.24f),
       )
-    }
-
-    DesignLanguage.HARDWARE_GLASS -> {
-      when (style.royalPrototype) {
-        RoyalPrototype.TACTILE -> {
-          drawRect(
-            brush = Brush.linearGradient(
-              colors = listOf(
-                Color.White.copy(alpha = if (style.isDark) 0.03f else 0.14f),
-                Color.Transparent,
-                Color.Black.copy(alpha = if (style.isDark) 0.16f else 0.04f),
-              ),
-              start = Offset.Zero,
-              end = Offset(w.coerceAtLeast(1f), h.coerceAtLeast(1f)),
-            ),
-          )
-          val lineGap = 3.dp.toPx().coerceAtLeast(1f)
-          var y = 0f
-          val brushGrain = if (style.isDark) Color.White.copy(alpha = 0.012f) else Color.Black.copy(alpha = 0.014f)
-          while (y < h) {
-            drawLine(color = brushGrain, start = Offset(0f, y), end = Offset(w, y), strokeWidth = 1f)
-            y += lineGap
-          }
-          val seamY = h * 0.105f
-          val grooveShadow = Color.Black.copy(alpha = if (style.isDark) 0.48f else 0.14f)
-          val grooveLight = Color.White.copy(alpha = if (style.isDark) 0.06f else 0.45f)
-          drawLine(color = grooveShadow, start = Offset(0f, seamY), end = Offset(w, seamY), strokeWidth = 1.dp.toPx())
-          drawLine(color = grooveLight, start = Offset(0f, seamY + 1.dp.toPx()), end = Offset(w, seamY + 1.dp.toPx()), strokeWidth = 1.dp.toPx())
-        }
-
-        RoyalPrototype.GLASS -> {
-          drawOpticalGlassScene(style = style, intensity = 1f)
-        }
-
-        RoyalPrototype.HYBRID -> {
-          drawOpticalGlassScene(style = style, intensity = 0.72f)
-          val lineGap = 4.dp.toPx().coerceAtLeast(1f)
-          var y = 0f
-          val brushGrain = if (style.isDark) Color.White.copy(alpha = 0.010f) else Color.Black.copy(alpha = 0.012f)
-          while (y < h) {
-            drawLine(color = brushGrain, start = Offset(0f, y), end = Offset(w, y), strokeWidth = 1f)
-            y += lineGap
-          }
-        }
-      }
-    }
-
-    DesignLanguage.TACTILE_HARDWARE -> {
-      val step = 10.dp.toPx()
-      val dotRadius = 1.dp.toPx()
-      val dotColor = style.outline.copy(alpha = 0.25f)
-      for (col in 0..7) {
-        for (row in 0..3) {
-          drawCircle(
-            color = dotColor,
-            radius = dotRadius,
-            center = Offset(w - 22.dp.toPx() - col * step, 18.dp.toPx() + row * step),
-          )
-        }
-      }
     }
 
     DesignLanguage.FRUTIGER_AERO -> {
@@ -567,108 +446,6 @@ private fun DrawScope.drawBackdropForStyle(
   }
 }
 
-private fun DrawScope.drawOpticalGlassScene(
-  style: KnightLabStyle,
-  intensity: Float,
-) {
-  val w = size.width
-  val h = size.height
-  if (w <= 0f || h <= 0f) return
-
-  val r1 = (w * 0.72f).coerceAtLeast(1f)
-  val r2 = (w * 0.70f).coerceAtLeast(1f)
-  val r3 = (w * 0.64f).coerceAtLeast(1f)
-  val waveTone = if (style.isDark) style.accentPrimary else style.accentPrimaryLight
-
-  drawCircle(
-    brush = Brush.radialGradient(
-      colors = listOf(
-        style.ambientGlowA.copy(alpha = (if (style.isDark) 0.50f else 0.28f) * intensity),
-        Color.Transparent,
-      ),
-      center = Offset(w * 0.18f, h * 0.20f),
-      radius = r1,
-    ),
-    radius = r1,
-    center = Offset(w * 0.18f, h * 0.20f),
-  )
-  drawCircle(
-    brush = Brush.radialGradient(
-      colors = listOf(
-        style.ambientGlowB.copy(alpha = (if (style.isDark) 0.42f else 0.24f) * intensity),
-        Color.Transparent,
-      ),
-      center = Offset(w * 0.86f, h * 0.48f),
-      radius = r2,
-    ),
-    radius = r2,
-    center = Offset(w * 0.86f, h * 0.48f),
-  )
-  drawCircle(
-    brush = Brush.radialGradient(
-      colors = listOf(
-        waveTone.copy(alpha = (if (style.isDark) 0.34f else 0.22f) * intensity),
-        Color.Transparent,
-      ),
-      center = Offset(w * 0.28f, h * 0.80f),
-      radius = r3,
-    ),
-    radius = r3,
-    center = Offset(w * 0.28f, h * 0.80f),
-  )
-
-  val ribbon = Path().apply {
-    moveTo(-w * 0.1f, h * 0.34f)
-    cubicTo(w * 0.25f, h * 0.18f, w * 0.72f, h * 0.42f, w * 1.1f, h * 0.24f)
-  }
-  drawPath(
-    path = ribbon,
-    brush = Brush.horizontalGradient(
-      colors = listOf(
-        waveTone.copy(alpha = 0.16f * intensity),
-        style.accentPrimaryLight.copy(alpha = 0.38f * intensity),
-        waveTone.copy(alpha = 0.18f * intensity),
-      ),
-    ),
-    style = Stroke(width = 18.dp.toPx(), cap = StrokeCap.Round),
-  )
-  drawPath(
-    path = ribbon,
-    color = Color.White.copy(alpha = (if (style.isDark) 0.16f else 0.28f) * intensity),
-    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
-  )
-
-  val lowerArc = Path().apply {
-    moveTo(-w * 0.1f, h * 0.76f)
-    cubicTo(w * 0.32f, h * 0.62f, w * 0.68f, h * 0.88f, w * 1.1f, h * 0.68f)
-  }
-  drawPath(
-    path = lowerArc,
-    brush = Brush.horizontalGradient(
-      colors = listOf(
-        style.ambientGlowB.copy(alpha = 0.20f * intensity),
-        waveTone.copy(alpha = 0.34f * intensity),
-        style.accentPrimaryLight.copy(alpha = 0.18f * intensity),
-      ),
-    ),
-    style = Stroke(width = 14.dp.toPx(), cap = StrokeCap.Round),
-  )
-
-  val ringCenter = Offset(w * 0.78f, h * 0.30f)
-  drawCircle(
-    color = style.accentPrimaryLight.copy(alpha = (if (style.isDark) 0.26f else 0.22f) * intensity),
-    radius = (w * 0.24f).coerceAtLeast(1f),
-    center = ringCenter,
-    style = Stroke(width = 2.dp.toPx()),
-  )
-  drawCircle(
-    color = Color.White.copy(alpha = (if (style.isDark) 0.14f else 0.20f) * intensity),
-    radius = (w * 0.14f).coerceAtLeast(1f),
-    center = ringCenter,
-    style = Stroke(width = 1.2.dp.toPx()),
-  )
-}
-
 @Composable
 fun ThemedPanel(
   modifier: Modifier = Modifier,
@@ -684,15 +461,7 @@ fun ThemedPanel(
   val isWizard = style.language == DesignLanguage.WIZARD_CHESS
   val shape = if (isWizard) CutCornerShape(cornerRadius.coerceAtLeast(8.dp)) else RoundedCornerShape(cornerRadius)
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
-  val isHardwareGlass = style.language == DesignLanguage.HARDWARE_GLASS
-  val isTactileProto = isHardwareGlass && style.royalPrototype == RoyalPrototype.TACTILE
-  val isGlassProto = isHardwareGlass && style.royalPrototype == RoyalPrototype.GLASS
-  val isHybridProto = isHardwareGlass && style.royalPrototype == RoyalPrototype.HYBRID
-
   val isWater = style.language == DesignLanguage.WATERMORPHISM
-  val blurContext = LocalBackdropBlurContext.current
-  val useRealGlassBlur = blurContext != null && (isGlassProto || isHybridProto)
-  val panelOffsetState = remember { mutableStateOf(Offset.Zero) }
 
   val bgColor = when {
     recessed -> style.surfaceRecessed
@@ -703,27 +472,6 @@ fun ThemedPanel(
   val borderBrush = when {
     borderColor != null -> Brush.linearGradient(listOf(borderColor, borderColor))
     isM3 -> null
-    isGlassProto -> Brush.linearGradient(
-      colors = listOf(
-        Color.White.copy(alpha = if (style.isDark) 0.44f else 0.85f),
-        style.accentPrimaryLight.copy(alpha = if (style.isDark) 0.22f else 0.30f),
-        Color.White.copy(alpha = if (style.isDark) 0.08f else 0.25f),
-      ),
-    )
-    isHybridProto -> Brush.linearGradient(
-      colors = listOf(
-        style.bevelHighlight,
-        style.outline.copy(alpha = 0.45f),
-        style.bevelShadow,
-      ),
-    )
-    isTactileProto -> Brush.verticalGradient(
-      colors = if (recessed) {
-        listOf(style.bevelShadow, style.hairline, style.bevelHighlight.copy(alpha = 0.35f))
-      } else {
-        listOf(style.bevelHighlight, style.outline, style.bevelShadow)
-      },
-    )
     isWater -> waterDropletBorderBrush(
       accentTint = style.accentPrimaryLight,
       alpha = if (recessed) 0.55f else 0.92f,
@@ -754,43 +502,17 @@ fun ThemedPanel(
   Column(
     modifier = modifier
       .then(
-        if (isTactileProto && !recessed) {
+        if (isWater && !recessed) {
           Modifier.drawBehind {
             if (size.width <= 0f || size.height <= 0f) return@drawBehind
             val rPx = cornerRadius.toPx()
-            drawRoundRect(
-              color = Color.Black.copy(alpha = if (style.isDark) 0.42f else 0.16f),
-              topLeft = Offset(0f, 3.dp.toPx()),
-              size = size,
-              cornerRadius = CornerRadius(rPx, rPx),
+            drawWaterDropletCastShadow(
+              cornerRadiusPx = rPx,
+              accentTint = borderColor ?: style.accentPrimary,
+              alphaScale = if (elevated) 1.15f else 0.85f,
+              pressed = waterPressed,
+              dropletState = activeDroplet,
             )
-            drawRoundRect(
-              color = Color.Black.copy(alpha = if (style.isDark) 0.28f else 0.10f),
-              topLeft = Offset(0f, 6.dp.toPx()),
-              size = size,
-              cornerRadius = CornerRadius(rPx, rPx),
-            )
-          }
-        } else if ((isGlassProto || isWater) && !recessed) {
-          Modifier.drawBehind {
-            if (size.width <= 0f || size.height <= 0f) return@drawBehind
-            val rPx = cornerRadius.toPx()
-            if (isWater) {
-              drawWaterDropletCastShadow(
-                cornerRadiusPx = rPx,
-                accentTint = borderColor ?: style.accentPrimary,
-                alphaScale = if (elevated) 1.15f else 0.85f,
-                pressed = waterPressed,
-                dropletState = activeDroplet,
-              )
-            } else {
-              drawRoundRect(
-                color = Color(0xFF020714).copy(alpha = if (style.isDark) 0.34f else 0.12f),
-                topLeft = Offset(0f, 5.dp.toPx()),
-                size = size,
-                cornerRadius = CornerRadius(rPx, rPx),
-              )
-            }
           }
         } else {
           Modifier
@@ -814,43 +536,9 @@ fun ThemedPanel(
           Modifier.clip(shape)
         },
       )
-      .then(
-        if (useRealGlassBlur) {
-          Modifier.onGloballyPositioned { coords ->
-            val bg = blurContext?.backdropCoords()
-            if (bg != null && bg.isAttached && coords.isAttached) {
-              runCatching { bg.localPositionOf(coords, Offset.Zero) }
-                .getOrNull()
-                ?.let { panelOffsetState.value = it }
-            }
-          }
-        } else {
-          Modifier
-        },
-      )
       .drawBehind {
         if (size.width <= 0f || size.height <= 0f) return@drawBehind
 
-        // Pass 1 (Glass): Sample pre-blurred optical backdrop safely with sub-pixel offset
-        if (useRealGlassBlur && blurContext != null) {
-          val bmp = blurContext.blurredBitmap
-          val bgSize = blurContext.backdropSize
-          if (bmp != null && bgSize.width > 0 && bgSize.height > 0) {
-            val off = panelOffsetState.value
-            translate(left = -off.x, top = -off.y) {
-              drawImage(
-                image = bmp,
-                srcOffset = IntOffset.Zero,
-                srcSize = IntSize(bmp.width, bmp.height),
-                dstOffset = IntOffset.Zero,
-                dstSize = bgSize,
-                filterQuality = FilterQuality.Medium,
-              )
-            }
-          }
-        }
-
-        // Pass 2: Material fill & directional edge shading
         drawRect(color = bgColor)
 
         when (style.language) {
@@ -866,99 +554,6 @@ fun ThemedPanel(
                   startY = 0f,
                   endY = (size.height * 0.25f).coerceAtLeast(1f),
                 ),
-              )
-            }
-          }
-
-          DesignLanguage.HARDWARE_GLASS -> {
-            when (style.royalPrototype) {
-              RoyalPrototype.TACTILE -> {
-                if (recessed) {
-                  drawRecessedCavityLighting(isDark = style.isDark)
-                } else {
-                  drawRect(
-                    brush = Brush.verticalGradient(
-                      colors = listOf(
-                        Color.White.copy(alpha = if (style.isDark) 0.045f else 0.35f),
-                        Color.Transparent,
-                        Color.Black.copy(alpha = if (style.isDark) 0.18f else 0.04f),
-                      ),
-                    ),
-                  )
-                  drawLine(
-                    color = style.bevelHighlight,
-                    start = Offset(2.dp.toPx(), 1f),
-                    end = Offset((size.width - 2.dp.toPx()).coerceAtLeast(2f), 1f),
-                    strokeWidth = 1.dp.toPx(),
-                  )
-                  drawLine(
-                    color = style.bevelHighlight.copy(alpha = style.bevelHighlight.alpha * 0.65f),
-                    start = Offset(1f, 2.dp.toPx()),
-                    end = Offset(1f, (size.height - 2.dp.toPx()).coerceAtLeast(2f)),
-                    strokeWidth = 1.dp.toPx(),
-                  )
-                }
-              }
-
-              RoyalPrototype.GLASS -> {
-                if (recessed) {
-                  drawRect(
-                    color = Color.Black.copy(alpha = if (style.isDark) 0.22f else 0.05f),
-                    topLeft = Offset.Zero,
-                    size = Size(size.width, 1.5.dp.toPx()),
-                  )
-                } else {
-                  drawRect(
-                    brush = Brush.linearGradient(
-                      colors = listOf(
-                        Color.White.copy(alpha = if (style.isDark) 0.09f else 0.36f),
-                        Color.White.copy(alpha = if (style.isDark) 0.02f else 0.10f),
-                        Color.Transparent,
-                      ),
-                      start = Offset.Zero,
-                      end = Offset((size.width * 0.65f).coerceAtLeast(1f), (size.height * 0.55f).coerceAtLeast(1f)),
-                    ),
-                  )
-                }
-              }
-
-              RoyalPrototype.HYBRID -> {
-                if (recessed) {
-                  drawRecessedCavityLighting(isDark = style.isDark)
-                } else {
-                  drawRect(
-                    brush = Brush.verticalGradient(
-                      colors = listOf(
-                        Color.White.copy(alpha = if (style.isDark) 0.06f else 0.34f),
-                        Color.Transparent,
-                      ),
-                      startY = 0f,
-                      endY = (size.height * 0.28f).coerceAtLeast(1f),
-                    ),
-                  )
-                  drawLine(
-                    color = style.bevelHighlight,
-                    start = Offset(2.dp.toPx(), 1f),
-                    end = Offset((size.width - 2.dp.toPx()).coerceAtLeast(2f), 1f),
-                    strokeWidth = 1.dp.toPx(),
-                  )
-                }
-              }
-            }
-          }
-
-          DesignLanguage.TACTILE_HARDWARE -> {
-            drawLine(
-              color = style.bevelHighlight,
-              start = Offset(2.dp.toPx(), 1f),
-              end = Offset((size.width - 2.dp.toPx()).coerceAtLeast(2f), 1f),
-              strokeWidth = 1.2.dp.toPx(),
-            )
-            if (!recessed) {
-              drawRect(
-                color = style.bevelShadow,
-                topLeft = Offset(0f, (size.height - 2.dp.toPx()).coerceAtLeast(0f)),
-                size = Size(size.width, 2.dp.toPx()),
               )
             }
           }
@@ -1181,50 +776,7 @@ fun ThemedLcdWell(
               style = Stroke(width = 1.dp.toPx()),
             )
           }
-          DesignLanguage.HARDWARE_GLASS -> {
-            when (style.royalPrototype) {
-              RoyalPrototype.TACTILE -> {
-                drawRecessedCavityLighting(isDark = true)
-                drawRoundRect(
-                  color = Color.Black.copy(alpha = 0.72f),
-                  cornerRadius = CornerRadius(style.chipRadius.toPx(), style.chipRadius.toPx()),
-                  style = Stroke(width = 1.dp.toPx()),
-                )
-              }
-              RoyalPrototype.GLASS -> {
-                drawRect(
-                  brush = Brush.radialGradient(
-                    colors = listOf(
-                      style.accentPrimary.copy(alpha = 0.18f),
-                      Color.Transparent,
-                    ),
-                    center = Offset(size.width * 0.5f, size.height * 0.5f),
-                    radius = (size.width * 0.75f).coerceAtLeast(1f),
-                  ),
-                )
-                drawRoundRect(
-                  brush = Brush.linearGradient(
-                    colors = listOf(
-                      Color.White.copy(alpha = 0.45f),
-                      style.accentPrimaryLight.copy(alpha = 0.28f),
-                      Color.White.copy(alpha = 0.10f),
-                    ),
-                  ),
-                  cornerRadius = CornerRadius(style.chipRadius.toPx(), style.chipRadius.toPx()),
-                  style = Stroke(width = 1.dp.toPx()),
-                )
-              }
-              RoyalPrototype.HYBRID -> {
-                drawRecessedCavityLighting(isDark = true)
-                drawRoundRect(
-                  color = style.accentPrimary.copy(alpha = 0.35f),
-                  cornerRadius = CornerRadius(style.chipRadius.toPx(), style.chipRadius.toPx()),
-                  style = Stroke(width = 1.dp.toPx()),
-                )
-              }
-            }
-          }
-          DesignLanguage.TACTILE_HARDWARE, DesignLanguage.MID_2000S_UTILITARIAN -> {
+          DesignLanguage.MID_2000S_UTILITARIAN -> {
             drawUtilitarianBevel(
               topLeftColor = Color.Black.copy(alpha = 0.55f),
               bottomRightColor = Color.White.copy(alpha = 0.16f),
@@ -1288,14 +840,10 @@ fun ThemedPrimaryButton(
 
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val isWater = style.language == DesignLanguage.WATERMORPHISM
-  val isHardwareGlass = style.language == DesignLanguage.HARDWARE_GLASS
-  val isTactileProto = isHardwareGlass && style.royalPrototype == RoyalPrototype.TACTILE
-  val isGlassProto = isHardwareGlass && style.royalPrototype == RoyalPrototype.GLASS
-  val isHybridProto = isHardwareGlass && style.royalPrototype == RoyalPrototype.HYBRID
   val waterState = if (isWater) rememberWaterDropletState() else null
 
   LaunchedEffect(isPressed) {
-    if (isPressed && enabled && hapticsEnabled && !isGlassProto) {
+    if (isPressed && enabled && hapticsEnabled) {
       view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
     }
   }
@@ -1303,15 +851,9 @@ fun ThemedPrimaryButton(
   val pressOffset by animateDpAsState(
     targetValue = when {
       isM3 || isWater || !enabled || !isPressed -> 0.dp
-      isTactileProto -> 2.5.dp
-      isGlassProto -> 0.dp
       else -> 2.dp
     },
-    animationSpec = if (isTactileProto || isHybridProto) {
-      spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessHigh)
-    } else {
-      tween(durationMillis = 75)
-    },
+    animationSpec = tween(durationMillis = 75),
     label = "keyPressOffset",
   )
 
@@ -1322,7 +864,7 @@ fun ThemedPrimaryButton(
   )
 
   val glassScale by animateFloatAsState(
-    targetValue = if ((isGlassProto || isM3) && isPressed && enabled) 0.985f else 1f,
+    targetValue = if (isM3 && isPressed && enabled) 0.985f else 1f,
     animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
     label = "glassScale",
   )
@@ -1358,26 +900,12 @@ fun ThemedPrimaryButton(
   }
   val alpha = if (enabled) 1f else 0.45f
 
-  val wellPadding = when {
-    isTactileProto -> 2.5.dp
-    isHybridProto -> 1.5.dp
-    else -> 0.dp
-  }
-  val wellShape = RoundedCornerShape(style.controlRadius + wellPadding)
-
   Box(
     modifier = modifier
-      .height(height + wellPadding * 2)
+      .height(height)
       .then(
-        when {
-          wellPadding > 0.dp -> Modifier
-            .clip(wellShape)
-            .background(Color(0xFF03050B).copy(alpha = if (style.isDark) 0.88f else 0.22f))
-            .drawBehind {
-              drawRecessedCavityLighting(isDark = style.isDark)
-            }
-            .padding(wellPadding)
-          isWater -> Modifier.drawBehind {
+        if (isWater) {
+          Modifier.drawBehind {
             if (size.width <= 0f || size.height <= 0f) return@drawBehind
             drawWaterDropletCastShadow(
               cornerRadiusPx = size.height / 2f,
@@ -1387,17 +915,8 @@ fun ThemedPrimaryButton(
               dropletState = waterState,
             )
           }
-          isGlassProto -> Modifier.drawBehind {
-            if (size.width <= 0f || size.height <= 0f) return@drawBehind
-            val rPx = style.controlRadius.toPx()
-            drawRoundRect(
-              color = baseColor.copy(alpha = (if (isPressed) 0.34f else 0.24f) * alpha),
-              topLeft = Offset(0f, 4.dp.toPx()),
-              size = size,
-              cornerRadius = CornerRadius(rPx, rPx),
-            )
-          }
-          else -> Modifier
+        } else {
+          Modifier
         },
       ),
     contentAlignment = Alignment.Center,
@@ -1450,101 +969,6 @@ fun ThemedPrimaryButton(
           when (style.language) {
             DesignLanguage.MATERIAL_EXPRESSIVE -> {
               drawRect(color = baseColor.copy(alpha = alpha))
-            }
-
-            DesignLanguage.HARDWARE_GLASS -> {
-              when (style.royalPrototype) {
-                RoyalPrototype.TACTILE -> {
-                  drawRect(
-                    brush = Brush.verticalGradient(
-                      colors = listOf(
-                        lightTopColor.copy(alpha = 0.88f * alpha),
-                        baseColor.copy(alpha = alpha),
-                        darkEdgeColor.copy(alpha = 0.92f * alpha),
-                      ),
-                    ),
-                  )
-                  drawLine(
-                    color = Color.White.copy(alpha = 0.36f * alpha),
-                    start = Offset(2.dp.toPx(), 1f),
-                    end = Offset((size.width - 2.dp.toPx()).coerceAtLeast(2f), 1f),
-                    strokeWidth = 1.dp.toPx(),
-                  )
-                  val shadowH = if (isPressed && enabled) 0.5.dp.toPx() else 2.5.dp.toPx()
-                  drawRect(
-                    brush = Brush.verticalGradient(
-                      colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.38f * alpha)),
-                      startY = (size.height - shadowH).coerceAtLeast(0f),
-                      endY = size.height.coerceAtLeast(1f),
-                    ),
-                    topLeft = Offset(0f, (size.height - shadowH).coerceAtLeast(0f)),
-                    size = Size(size.width, shadowH),
-                  )
-                }
-
-                RoyalPrototype.GLASS -> {
-                  drawRect(
-                    brush = Brush.linearGradient(
-                      colors = listOf(
-                        lightTopColor.copy(alpha = (if (isPressed) 0.92f else 0.80f) * alpha),
-                        baseColor.copy(alpha = (if (isPressed) 0.88f else 0.74f) * alpha),
-                        darkEdgeColor.copy(alpha = 0.82f * alpha),
-                      ),
-                      start = Offset.Zero,
-                      end = Offset(size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f)),
-                    ),
-                  )
-                  drawRect(
-                    brush = Brush.verticalGradient(
-                      colors = listOf(
-                        Color.White.copy(alpha = (if (isPressed) 0.24f else 0.16f) * alpha),
-                        Color.Transparent,
-                      ),
-                      startY = 0f,
-                      endY = (size.height * 0.45f).coerceAtLeast(1f),
-                    ),
-                  )
-                }
-
-                RoyalPrototype.HYBRID -> {
-                  drawRect(
-                    brush = Brush.verticalGradient(
-                      colors = listOf(
-                        lightTopColor.copy(alpha = 0.84f * alpha),
-                        baseColor.copy(alpha = 0.88f * alpha),
-                      ),
-                    ),
-                  )
-                  drawLine(
-                    color = Color.White.copy(alpha = 0.44f * alpha),
-                    start = Offset(2.dp.toPx(), 1f),
-                    end = Offset((size.width - 2.dp.toPx()).coerceAtLeast(2f), 1f),
-                    strokeWidth = 1.dp.toPx(),
-                  )
-                  val lipPx = if (isPressed && enabled) 0.5.dp.toPx() else 2.dp.toPx()
-                  drawRect(
-                    color = darkEdgeColor.copy(alpha = alpha),
-                    topLeft = Offset(0f, (size.height - lipPx).coerceAtLeast(0f)),
-                    size = Size(size.width, lipPx),
-                  )
-                }
-              }
-            }
-
-            DesignLanguage.TACTILE_HARDWARE -> {
-              drawRect(color = baseColor.copy(alpha = alpha))
-              drawLine(
-                color = Color.White.copy(alpha = 0.36f * alpha),
-                start = Offset(0f, 1f),
-                end = Offset(size.width, 1f),
-                strokeWidth = 1.5.dp.toPx(),
-              )
-              val lipPx = if (isPressed) 1.dp.toPx() else 3.5.dp.toPx()
-              drawRect(
-                color = darkEdgeColor.copy(alpha = alpha),
-                topLeft = Offset(0f, (size.height - lipPx).coerceAtLeast(0f)),
-                size = Size(size.width, lipPx),
-              )
             }
 
             DesignLanguage.FRUTIGER_AERO -> {
@@ -1661,7 +1085,7 @@ fun ThemedPrimaryButton(
         .then(
           when {
             isWater -> Modifier
-            isGlassProto || style.language == DesignLanguage.FRUTIGER_AERO -> Modifier.border(
+            style.language == DesignLanguage.FRUTIGER_AERO -> Modifier.border(
               width = 1.dp,
               brush = Brush.linearGradient(
                 colors = listOf(
@@ -1702,10 +1126,6 @@ fun ThemedChoiceTile(
   val view = LocalView.current
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val isWater = style.language == DesignLanguage.WATERMORPHISM
-  val isHardwareGlass = style.language == DesignLanguage.HARDWARE_GLASS
-  val isTactileProto = isHardwareGlass && style.royalPrototype == RoyalPrototype.TACTILE
-  val isGlassProto = isHardwareGlass && style.royalPrototype == RoyalPrototype.GLASS
-  val isHybridProto = isHardwareGlass && style.royalPrototype == RoyalPrototype.HYBRID
   val waterState = if (isWater) rememberWaterDropletState(gridCols = 30, gridRows = 20) else null
 
   LaunchedEffect(selected, isWater) {
@@ -1729,11 +1149,7 @@ fun ThemedChoiceTile(
   }
   val activeAccent = selectedBorderColor ?: style.accentPrimary
 
-  val latchOffset by animateDpAsState(
-    targetValue = if ((isTactileProto || isHybridProto) && selected) 1.5.dp else 0.dp,
-    animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessHigh),
-    label = "choiceLatchOffset",
-  )
+  val latchOffset = 0.dp
 
   val bg = when {
     isM3 && selected -> style.lcdBg
@@ -1741,8 +1157,6 @@ fun ThemedChoiceTile(
     selected && style.language == DesignLanguage.FRUTIGER_AERO -> Color.White
     isWater && selected -> style.surfaceElevated
     isWater -> style.surfaceRecessed
-    isGlassProto && selected -> activeAccent.copy(alpha = if (style.isDark) 0.24f else 0.16f)
-    isGlassProto && !selected -> Color.Transparent
     selected -> style.surfaceElevated
     else -> style.surfaceRecessed
   }
@@ -1758,19 +1172,6 @@ fun ThemedChoiceTile(
       accentTint = activeAccent,
       alpha = if (selected) 1f else 0.68f,
       selected = selected,
-    )
-    isGlassProto && selected -> Brush.linearGradient(
-      colors = listOf(
-        Color.White.copy(alpha = 0.58f),
-        activeAccent.copy(alpha = 0.65f),
-        Color.White.copy(alpha = 0.18f),
-      ),
-    )
-    isGlassProto -> Brush.linearGradient(
-      colors = listOf(
-        Color.White.copy(alpha = if (style.isDark) 0.16f else 0.35f),
-        Color.White.copy(alpha = if (style.isDark) 0.05f else 0.12f),
-      ),
     )
     selected -> Brush.linearGradient(listOf(activeAccent.copy(alpha = 0.85f), activeAccent.copy(alpha = 0.55f)))
     else -> Brush.linearGradient(listOf(style.hairline, style.hairline))
@@ -1813,123 +1214,6 @@ fun ThemedChoiceTile(
         if (size.width <= 0f || size.height <= 0f) return@drawBehind
         when (style.language) {
           DesignLanguage.MATERIAL_EXPRESSIVE -> Unit
-
-          DesignLanguage.HARDWARE_GLASS -> {
-            when (style.royalPrototype) {
-              RoyalPrototype.TACTILE -> {
-                if (selected) {
-                  drawRecessedCavityLighting(isDark = style.isDark)
-                  val ledCenter = Offset((size.width - 8.dp.toPx()).coerceAtLeast(4f), 8.dp.toPx())
-                  drawCircle(
-                    brush = Brush.radialGradient(
-                      colors = listOf(activeAccent.copy(alpha = 0.55f), Color.Transparent),
-                      center = ledCenter,
-                      radius = 7.dp.toPx().coerceAtLeast(1f),
-                    ),
-                    radius = 7.dp.toPx(),
-                    center = ledCenter,
-                  )
-                  drawCircle(
-                    color = Color.Black.copy(alpha = 0.55f),
-                    radius = 3.dp.toPx(),
-                    center = ledCenter,
-                  )
-                  drawCircle(
-                    color = activeAccent,
-                    radius = 2.1.dp.toPx(),
-                    center = ledCenter,
-                  )
-                } else {
-                  drawRect(
-                    brush = Brush.verticalGradient(
-                      colors = listOf(
-                        Color.White.copy(alpha = if (style.isDark) 0.06f else 0.40f),
-                        Color.Transparent,
-                      ),
-                      startY = 0f,
-                      endY = (size.height * 0.4f).coerceAtLeast(1f),
-                    ),
-                  )
-                  drawLine(
-                    color = style.bevelHighlight,
-                    start = Offset(2.dp.toPx(), 1f),
-                    end = Offset((size.width - 2.dp.toPx()).coerceAtLeast(2f), 1f),
-                    strokeWidth = 1.dp.toPx(),
-                  )
-                  drawRect(
-                    color = style.bevelShadow.copy(alpha = 0.55f),
-                    topLeft = Offset(0f, (size.height - 2.dp.toPx()).coerceAtLeast(0f)),
-                    size = Size(size.width, 2.dp.toPx()),
-                  )
-                }
-              }
-
-              RoyalPrototype.GLASS -> {
-                if (selected) {
-                  drawRect(
-                    brush = Brush.radialGradient(
-                      colors = listOf(
-                        activeAccent.copy(alpha = 0.28f),
-                        activeAccent.copy(alpha = 0.06f),
-                        Color.Transparent,
-                      ),
-                      center = Offset(size.width * 0.5f, size.height * 0.5f),
-                      radius = (size.width * 0.72f).coerceAtLeast(1f),
-                    ),
-                  )
-                  drawRect(
-                    brush = Brush.verticalGradient(
-                      colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
-                      startY = 0f,
-                      endY = (size.height * 0.45f).coerceAtLeast(1f),
-                    ),
-                  )
-                } else {
-                  drawRect(
-                    color = style.surfaceRecessed.copy(alpha = 0.45f),
-                  )
-                }
-              }
-
-              RoyalPrototype.HYBRID -> {
-                if (selected) {
-                  drawRecessedCavityLighting(isDark = style.isDark)
-                  drawRect(
-                    brush = Brush.radialGradient(
-                      colors = listOf(activeAccent.copy(alpha = 0.18f), Color.Transparent),
-                      center = Offset(size.width * 0.5f, size.height * 0.5f),
-                      radius = (size.width * 0.7f).coerceAtLeast(1f),
-                    ),
-                  )
-                  val ledCenter = Offset((size.width - 8.dp.toPx()).coerceAtLeast(4f), 8.dp.toPx())
-                  drawCircle(color = activeAccent, radius = 2.2.dp.toPx(), center = ledCenter)
-                } else {
-                  drawRect(
-                    brush = Brush.verticalGradient(
-                      colors = listOf(Color.White.copy(alpha = 0.06f), Color.Transparent),
-                      startY = 0f,
-                      endY = (size.height * 0.35f).coerceAtLeast(1f),
-                    ),
-                  )
-                }
-              }
-            }
-          }
-
-          DesignLanguage.TACTILE_HARDWARE -> {
-            if (selected) {
-              drawRect(
-                color = activeAccent,
-                topLeft = Offset(0f, (size.height - 2.5.dp.toPx()).coerceAtLeast(0f)),
-                size = Size(size.width, 2.5.dp.toPx()),
-              )
-              drawCircle(
-                color = activeAccent,
-                radius = 2.5.dp.toPx(),
-                center = Offset((size.width - 7.dp.toPx()).coerceAtLeast(3f), 7.dp.toPx()),
-              )
-            }
-          }
 
           DesignLanguage.FRUTIGER_AERO -> {
             if (selected) {
@@ -2023,7 +1307,7 @@ fun ThemedChoiceTile(
         },
       )
       .clickable {
-        if (hapticsEnabled && !isGlassProto) {
+        if (hapticsEnabled) {
           view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }
         onClick()
@@ -2066,7 +1350,6 @@ fun ThemedStrengthSlider(
   var isDragging by remember { mutableStateOf(false) }
 
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
-  val isGlassProto = style.language == DesignLanguage.HARDWARE_GLASS && style.royalPrototype == RoyalPrototype.GLASS
   val isWater = style.language == DesignLanguage.WATERMORPHISM
 
   val waterChannel = remember(isWater) {
@@ -2147,7 +1430,7 @@ fun ThemedStrengthSlider(
             channelWake?.trySend(Unit)
           }
           val next = xToIndex(offset.x)
-          if (next != lastNotch.value && hapticsEnabled && !isGlassProto) {
+          if (next != lastNotch.value && hapticsEnabled) {
             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
           }
           lastNotch.value = next
@@ -2200,7 +1483,7 @@ fun ThemedStrengthSlider(
             }
           }
           val next = xToIndex(change.position.x)
-          if (next != lastNotch.value && hapticsEnabled && !isGlassProto) {
+          if (next != lastNotch.value && hapticsEnabled) {
             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
           }
           lastNotch.value = next
@@ -2417,190 +1700,50 @@ fun ThemedStrengthSlider(
       return@Canvas
     }
 
-    val prototype = if (style.language == DesignLanguage.HARDWARE_GLASS) {
-      style.royalPrototype
-    } else {
-      RoyalPrototype.HYBRID
-    }
-
-    when (prototype) {
-      RoyalPrototype.TACTILE -> {
-        val slotH = 5.dp.toPx()
-        val slotTop = midY - slotH / 2f
-        val slotR = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-        drawRoundRect(
-          color = Color(0xFF03050B),
-          topLeft = Offset(pad, slotTop),
-          size = Size(trackW, slotH),
-          cornerRadius = slotR,
-        )
-        drawLine(
-          color = Color.White.copy(alpha = 0.14f),
-          start = Offset(pad + 1.dp.toPx(), slotTop + slotH + 0.5f),
-          end = Offset(pad + trackW - 1.dp.toPx(), slotTop + slotH + 0.5f),
-          strokeWidth = 1.dp.toPx(),
-        )
-        drawRoundRect(
-          color = style.accentPrimary,
-          topLeft = Offset(pad + 1.dp.toPx(), slotTop + 1.dp.toPx()),
-          size = Size(((thumbX - pad) - 1.dp.toPx()).coerceAtLeast(0f), slotH - 2.dp.toPx()),
-          cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()),
-        )
-
-        val capW = 18.dp.toPx()
-        val capH = 26.dp.toPx()
-        val capLeft = thumbX - capW / 2f
-        val capTop = midY - capH / 2f
-        val capR = CornerRadius(3.dp.toPx(), 3.dp.toPx())
-        drawRoundRect(
-          color = Color.Black.copy(alpha = 0.46f),
-          topLeft = Offset(capLeft, capTop + 3.dp.toPx()),
-          size = Size(capW, capH),
-          cornerRadius = capR,
-        )
-        drawRoundRect(
-          brush = Brush.verticalGradient(
-            colors = listOf(style.surfaceHighlight, style.surfaceElevated, style.surface),
-            startY = capTop,
-            endY = capTop + capH,
-          ),
-          topLeft = Offset(capLeft, capTop),
-          size = Size(capW, capH),
-          cornerRadius = capR,
-        )
-        drawRoundRect(
-          color = style.outline,
-          topLeft = Offset(capLeft, capTop),
-          size = Size(capW, capH),
-          cornerRadius = capR,
-          style = Stroke(width = 1.dp.toPx()),
-        )
-        drawLine(
-          color = Color.White.copy(alpha = 0.36f),
-          start = Offset(capLeft + 2.dp.toPx(), capTop + 1f),
-          end = Offset(capLeft + capW - 2.dp.toPx(), capTop + 1f),
-          strokeWidth = 1.dp.toPx(),
-        )
-        drawLine(
-          color = style.accentPrimary,
-          start = Offset(thumbX, capTop + 5.dp.toPx()),
-          end = Offset(thumbX, capTop + capH - 5.dp.toPx()),
-          strokeWidth = 2.dp.toPx(),
-          cap = StrokeCap.Round,
-        )
-      }
-
-      RoyalPrototype.GLASS -> {
-        val trackH = 6.dp.toPx()
-        drawRoundRect(
-          color = style.surfaceRecessed,
-          topLeft = Offset(pad, midY - trackH / 2f),
-          size = Size(trackW, trackH),
-          cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
-        )
-        drawRoundRect(
-          color = Color.White.copy(alpha = 0.16f),
-          topLeft = Offset(pad, midY - trackH / 2f),
-          size = Size(trackW, trackH),
-          cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
-          style = Stroke(width = 0.8.dp.toPx()),
-        )
-        drawRoundRect(
-          brush = Brush.horizontalGradient(
-            colors = listOf(style.accentPrimaryDark, style.accentPrimary, style.accentPrimaryLight),
-            startX = pad,
-            endX = thumbX.coerceAtLeast(pad + 1f),
-          ),
-          topLeft = Offset(pad, midY - trackH / 2f),
-          size = Size((thumbX - pad).coerceAtLeast(0f), trackH),
-          cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
-        )
-
-        val thumbR = 12.dp.toPx().coerceAtLeast(1f)
-        drawCircle(
-          brush = Brush.radialGradient(
-            colors = listOf(style.accentPrimary.copy(alpha = 0.42f), Color.Transparent),
-            center = Offset(thumbX, midY),
-            radius = (thumbR * 1.9f).coerceAtLeast(1f),
-          ),
-          radius = thumbR * 1.9f,
-          center = Offset(thumbX, midY),
-        )
-        drawCircle(
-          brush = Brush.radialGradient(
-            colors = listOf(
-              Color.White.copy(alpha = 0.34f),
-              style.accentPrimaryLight.copy(alpha = 0.42f),
-              style.accentPrimary.copy(alpha = 0.72f),
-            ),
-            center = Offset(thumbX - thumbR * 0.28f, midY - thumbR * 0.28f),
-            radius = (thumbR * 1.3f).coerceAtLeast(1f),
-          ),
-          radius = thumbR,
-          center = Offset(thumbX, midY),
-        )
-        drawCircle(
-          brush = Brush.linearGradient(
-            colors = listOf(
-              Color.White.copy(alpha = 0.88f),
-              Color.White.copy(alpha = 0.18f),
-            ),
-            start = Offset(thumbX - thumbR, midY - thumbR),
-            end = Offset(thumbX + thumbR, midY + thumbR),
-          ),
-          radius = thumbR,
-          center = Offset(thumbX, midY),
-          style = Stroke(width = 1.2.dp.toPx()),
-        )
-      }
-
-      RoyalPrototype.HYBRID -> {
-        val grooveH = 6.dp.toPx()
-        drawRoundRect(
-          color = style.surfaceRecessed,
-          topLeft = Offset(pad, midY - grooveH / 2f),
-          size = Size(trackW, grooveH),
-          cornerRadius = CornerRadius(grooveH / 2f, grooveH / 2f),
-        )
-        drawRoundRect(
-          brush = Brush.horizontalGradient(
-            colors = listOf(style.accentPrimaryDark, style.accentPrimary),
-            startX = pad,
-            endX = thumbX.coerceAtLeast(pad + 1f),
-          ),
-          topLeft = Offset(pad, midY - grooveH / 2f),
-          size = Size((thumbX - pad).coerceAtLeast(0f), grooveH),
-          cornerRadius = CornerRadius(grooveH / 2f, grooveH / 2f),
-        )
-        val capW = 18.dp.toPx()
-        val capH = 24.dp.toPx()
-        val capR = CornerRadius(6.dp.toPx(), 6.dp.toPx())
-        drawRoundRect(
-          color = style.surfaceElevated,
-          topLeft = Offset(thumbX - capW / 2f, midY - capH / 2f),
-          size = Size(capW, capH),
-          cornerRadius = capR,
-        )
-        drawRoundRect(
-          brush = Brush.linearGradient(
-            colors = listOf(Color.White.copy(alpha = 0.6f), style.accentPrimary),
-            start = Offset(thumbX - capW / 2f, midY - capH / 2f),
-            end = Offset(thumbX + capW / 2f, midY + capH / 2f),
-          ),
-          topLeft = Offset(thumbX - capW / 2f, midY - capH / 2f),
-          size = Size(capW, capH),
-          cornerRadius = capR,
-          style = Stroke(width = 1.2.dp.toPx()),
-        )
-        drawLine(
-          color = style.accentPrimary,
-          start = Offset(thumbX, midY - 6.dp.toPx()),
-          end = Offset(thumbX, midY + 6.dp.toPx()),
-          strokeWidth = 2.dp.toPx(),
-          cap = StrokeCap.Round,
-        )
-      }
-    }
+    val grooveH = 6.dp.toPx()
+    drawRoundRect(
+      color = style.surfaceRecessed,
+      topLeft = Offset(pad, midY - grooveH / 2f),
+      size = Size(trackW, grooveH),
+      cornerRadius = CornerRadius(grooveH / 2f, grooveH / 2f),
+    )
+    drawRoundRect(
+      brush = Brush.horizontalGradient(
+        colors = listOf(style.accentPrimaryDark, style.accentPrimary),
+        startX = pad,
+        endX = thumbX.coerceAtLeast(pad + 1f),
+      ),
+      topLeft = Offset(pad, midY - grooveH / 2f),
+      size = Size((thumbX - pad).coerceAtLeast(0f), grooveH),
+      cornerRadius = CornerRadius(grooveH / 2f, grooveH / 2f),
+    )
+    val capW = 18.dp.toPx()
+    val capH = 24.dp.toPx()
+    val capR = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+    drawRoundRect(
+      color = style.surfaceElevated,
+      topLeft = Offset(thumbX - capW / 2f, midY - capH / 2f),
+      size = Size(capW, capH),
+      cornerRadius = capR,
+    )
+    drawRoundRect(
+      brush = Brush.linearGradient(
+        colors = listOf(Color.White.copy(alpha = 0.6f), style.accentPrimary),
+        start = Offset(thumbX - capW / 2f, midY - capH / 2f),
+        end = Offset(thumbX + capW / 2f, midY + capH / 2f),
+      ),
+      topLeft = Offset(thumbX - capW / 2f, midY - capH / 2f),
+      size = Size(capW, capH),
+      cornerRadius = capR,
+      style = Stroke(width = 1.2.dp.toPx()),
+    )
+    drawLine(
+      color = style.accentPrimary,
+      start = Offset(thumbX, midY - 6.dp.toPx()),
+      end = Offset(thumbX, midY + 6.dp.toPx()),
+      strokeWidth = 2.dp.toPx(),
+      cap = StrokeCap.Round,
+    )
   }
 }
 
@@ -2643,7 +1786,6 @@ fun ThemedStatusDot(
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
-  val isGlass = style.language == DesignLanguage.HARDWARE_GLASS && style.royalPrototype == RoyalPrototype.GLASS
   val isWater = style.language == DesignLanguage.WATERMORPHISM
   val isWizard = style.language == DesignLanguage.WIZARD_CHESS
   val dotShape = when {
@@ -2794,13 +1936,12 @@ fun ThemedStatusDot(
   }
   Box(
     modifier = modifier
-      .size(if ((isGlass || isM3 || isWizard) && active) 10.dp else 8.dp)
+      .size(if ((isM3 || isWizard) && active) 10.dp else 8.dp)
       .clip(dotShape)
       .background(if (active) style.accentPrimary else style.outline.copy(alpha = 0.55f))
       .then(
         when {
           isM3 && active -> Modifier.border(2.dp, style.lcdBg, CircleShape)
-          isGlass && active -> Modifier.border(1.2.dp, Color.White.copy(alpha = 0.78f), CircleShape)
           isWizard && active -> Modifier.border(1.dp, style.accentPrimaryLight, dotShape)
           else -> Modifier
         },
@@ -2877,6 +2018,7 @@ fun ThemedDialog(
   modifier: Modifier = Modifier,
   maxWidth: Dp = 500.dp,
   scrollBody: Boolean = false,
+  contentPadding: PaddingValues = PaddingValues(20.dp),
   title: (@Composable () -> Unit)? = null,
   text: (@Composable ColumnScope.() -> Unit)? = null,
   dismissButton: (@Composable () -> Unit)? = null,
@@ -2923,7 +2065,7 @@ fun ThemedDialog(
         Column(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(20.dp),
+            .padding(contentPadding),
           verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
           if (title != null) {

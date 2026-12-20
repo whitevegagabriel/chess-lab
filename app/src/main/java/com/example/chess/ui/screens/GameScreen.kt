@@ -2,6 +2,7 @@ package com.example.chess.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,12 +52,14 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.chess.model.BlendColorScheme
 import com.example.chess.model.BotDifficulty
 import com.example.chess.model.BotDifficultyCatalog
 import com.example.chess.model.DesignLanguage
@@ -65,7 +69,6 @@ import com.example.chess.model.MaterialPalette
 import com.example.chess.model.MistakeReviewThreshold
 import com.example.chess.model.MoveRecord
 import com.example.chess.model.RatingScale
-import com.example.chess.model.RoyalPrototype
 import com.example.chess.model.ThemeBrightness
 import com.example.chess.model.TimeControl
 import com.example.chess.ui.components.BoardTransitionMode
@@ -80,7 +83,6 @@ import com.example.chess.ui.components.ThemedDialog
 import com.example.chess.ui.components.ThemedDialogActionPill
 import com.example.chess.ui.components.ThemedDivider
 import com.example.chess.ui.components.ThemedLcdWell
-import com.example.chess.ui.components.ThemedPrimaryButton
 import com.example.chess.ui.components.ThemedStatusDot
 import com.example.chess.ui.components.UiPiece
 import com.example.chess.ui.components.rememberWaterDropletState
@@ -88,7 +90,6 @@ import com.example.chess.ui.components.themedChipShape
 import com.example.chess.ui.components.themedControlShape
 import com.example.chess.ui.components.waterDropletContainer
 import com.example.ui.theme.KnightLabTheme
-import com.example.ui.theme.contrastInkOn
 import java.util.Locale
 
 data class PendingPromotion(
@@ -139,8 +140,6 @@ fun GameScreen(
   designLanguage: DesignLanguage = DesignLanguage.MATERIAL_EXPRESSIVE,
   materialPalette: MaterialPalette = MaterialPalette.EXPRESSIVE_COBALT,
   themeBrightness: ThemeBrightness = ThemeBrightness.SYSTEM,
-  blendColorScheme: BlendColorScheme = BlendColorScheme.COBALT_ROYAL,
-  royalPrototype: RoyalPrototype = RoyalPrototype.TACTILE,
   hasSampleData: Boolean = false,
   onToggleHaptics: (Boolean) -> Unit = {},
   onToggleShowBestLines: (Boolean) -> Unit = {},
@@ -150,8 +149,6 @@ fun GameScreen(
   onSelectDesignLanguage: (DesignLanguage) -> Unit = {},
   onSelectMaterialPalette: (MaterialPalette) -> Unit = {},
   onSelectThemeBrightness: (ThemeBrightness) -> Unit = {},
-  onSelectBlendColorScheme: (BlendColorScheme) -> Unit = {},
-  onSelectRoyalPrototype: (RoyalPrototype) -> Unit = {},
   onInjectSampleData: () -> Unit = {},
   onClearSampleData: () -> Unit = {},
   onNavigateBack: () -> Unit,
@@ -163,6 +160,7 @@ fun GameScreen(
   onFlipBoard: () -> Unit,
   onResign: () -> Unit,
   onAnalyzeGame: () -> Unit,
+  onRematch: () -> Unit = {},
   onSelectInspectPly: (Int) -> Unit,
   onBoardAnimatingChanged: (Boolean) -> Unit = {},
   modifier: Modifier = Modifier,
@@ -221,18 +219,20 @@ fun GameScreen(
             tint = style.textPrimary,
           )
         }
-        Text(
-          text = if (state.mode == GameMode.VS_BOT) {
-            "vs ${ratingScale.formatRating(state.botLevel.baseRating)}"
-          } else {
-            "Pass & Play"
-          },
-          style = MaterialTheme.typography.titleMedium,
-          color = style.textPrimary,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f),
-        )
+        if (state.isGameOver) {
+          Text(
+            text = formatGameOutcome(state.result, state.resultReason),
+            style = MaterialTheme.typography.titleMedium,
+            color = style.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("game_outcome_header"),
+          )
+        } else {
+          Spacer(modifier = Modifier.weight(1f))
+        }
         if (state.isBotThinking) {
           Row(
             modifier = Modifier.padding(end = 10.dp),
@@ -298,50 +298,6 @@ fun GameScreen(
               )
             }
           }
-        } else {
-          val tcShape = themedChipShape(style, isM3)
-          if (isWater) {
-            val tcDroplet = rememberWaterDropletState(gridCols = 20, gridRows = 12)
-            Box(
-              modifier = Modifier
-                .padding(end = 4.dp)
-                .waterDropletContainer(
-                  state = tcDroplet,
-                  cornerRadius = 16.dp,
-                  baseFill = style.surface,
-                  accentTint = style.accentPrimaryLight,
-                  refractStrengthDp = 3.5f,
-                  fresnelStrength = 0.6f,
-                  restInsetDp = 1.0f,
-                  deformAmplitude = 0.65f,
-                  castShadowAlpha = 0f,
-                ),
-            ) {
-              Text(
-                text = state.timeControl.label,
-                style = MaterialTheme.typography.labelSmall,
-                color = style.textSecondary,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-              )
-            }
-          } else {
-            Surface(
-              color = if (isM3) MaterialTheme.colorScheme.secondaryContainer else style.surface,
-              shape = tcShape,
-              modifier = Modifier
-                .padding(end = 4.dp)
-                .then(
-                  if (isM3) Modifier else Modifier.border(1.dp, style.hairline, tcShape),
-                ),
-            ) {
-              Text(
-                text = state.timeControl.label,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (isM3) MaterialTheme.colorScheme.onSecondaryContainer else style.textSecondary,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-              )
-            }
-          }
         }
         IconButton(
           onClick = { showSettingsDialog = true },
@@ -375,20 +331,25 @@ fun GameScreen(
         }
       }
 
-      // Horizontal SAN Move Strip
-      MoveHistoryStrip(
-        moves = state.moves,
-        selectedPly = activePly,
-        onSelectPly = onSelectInspectPly,
-      )
+      // Horizontal SAN Move Strip (hidden until the first move is played)
+      AnimatedVisibility(visible = state.moves.isNotEmpty()) {
+        MoveHistoryStrip(
+          moves = state.moves,
+          selectedPly = activePly,
+          onSelectPly = onSelectInspectPly,
+        )
+      }
 
       Spacer(modifier = Modifier.weight(0.15f))
+
+      val winnerSide = if (state.isGameOver) winnerSideFromResult(state.result) else null
 
       // Top Player Bar
       PlayerBar(
         label = playerLabel(topSide, state, ratingScale),
         side = topSide,
         isActiveTurn = !state.isGameOver && (state.isWhiteTurn == (topSide == PieceColor.WHITE)),
+        isWinner = winnerSide == topSide,
         capturedPieces = if (topSide == PieceColor.WHITE) state.whiteCaptured else state.blackCaptured,
         materialAdvantage = if (topSide == PieceColor.WHITE) state.whiteMaterialDiff else -state.whiteMaterialDiff,
         timeControl = state.timeControl,
@@ -425,6 +386,7 @@ fun GameScreen(
         label = playerLabel(bottomSide, state, ratingScale),
         side = bottomSide,
         isActiveTurn = !state.isGameOver && (state.isWhiteTurn == (bottomSide == PieceColor.WHITE)),
+        isWinner = winnerSide == bottomSide,
         capturedPieces = if (bottomSide == PieceColor.WHITE) state.whiteCaptured else state.blackCaptured,
         materialAdvantage = if (bottomSide == PieceColor.WHITE) state.whiteMaterialDiff else -state.whiteMaterialDiff,
         timeControl = state.timeControl,
@@ -433,48 +395,7 @@ fun GameScreen(
 
       Spacer(modifier = Modifier.weight(0.15f))
 
-      // Game Over Banner
-      AnimatedVisibility(visible = state.isGameOver) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-          ThemedDivider()
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .background(style.surfaceElevated)
-              .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Text(
-              text = "${state.result} • ${state.resultReason}",
-              style = MaterialTheme.typography.titleMedium,
-              color = style.accentPrimary,
-              modifier = Modifier.weight(1f),
-            )
-            val analyzeInk = contrastInkOn(style.accentSecondary)
-            ThemedPrimaryButton(
-              onClick = onAnalyzeGame,
-              accentColor = style.accentSecondary,
-              height = 40.dp,
-              modifier = Modifier.testTag("banner_analyze_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Outlined.Analytics,
-                contentDescription = null,
-                tint = analyzeInk,
-                modifier = Modifier.size(18.dp),
-              )
-              Text(
-                text = "Analyze",
-                style = MaterialTheme.typography.labelLarge,
-                color = analyzeInk,
-              )
-            }
-          }
-        }
-      }
-
-      // Bottom Action Bar
+      // Bottom Action Bar (swaps in place between active play and post-game actions)
       val isWizard = style.language == DesignLanguage.WIZARD_CHESS
       if (!isM3) {
         ThemedDivider()
@@ -496,44 +417,65 @@ fun GameScreen(
         horizontalArrangement = if (isWizard || isWater) Arrangement.spacedBy(8.dp) else Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        BottomActionButton(
-          icon = Icons.AutoMirrored.Outlined.Undo,
-          label = "Takeback",
-          enabled = canTakeback,
-          onClick = onTakeback,
-          modifier = Modifier
-            .weight(1f)
-            .testTag("action_takeback"),
-        )
-        BottomActionButton(
-          icon = Icons.Outlined.SwapVert,
-          label = "Flip",
-          enabled = true,
-          onClick = onFlipBoard,
-          modifier = Modifier
-            .weight(1f)
-            .testTag("action_flip_board"),
-        )
-        BottomActionButton(
-          icon = Icons.Outlined.Flag,
-          label = "Resign",
-          enabled = !state.isGameOver && state.moves.isNotEmpty(),
-          tint = if (!state.isGameOver && state.moves.isNotEmpty()) style.evalBlunder else style.textMuted,
-          onClick = { showResignConfirm = true },
-          modifier = Modifier
-            .weight(1f)
-            .testTag("action_resign"),
-        )
-        BottomActionButton(
-          icon = Icons.Outlined.Analytics,
-          label = "Analyze",
-          enabled = state.isGameOver && state.moves.isNotEmpty(),
-          tint = if (state.isGameOver && state.moves.isNotEmpty()) style.accentPrimary else style.textMuted,
-          onClick = onAnalyzeGame,
-          modifier = Modifier
-            .weight(1f)
-            .testTag("action_analyze"),
-        )
+        if (state.isGameOver) {
+          BottomActionButton(
+            icon = Icons.Outlined.Analytics,
+            label = "Analyze",
+            enabled = state.moves.isNotEmpty(),
+            tint = if (state.moves.isNotEmpty()) style.accentPrimary else style.textMuted,
+            onClick = onAnalyzeGame,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("action_analyze"),
+          )
+          BottomActionButton(
+            icon = Icons.Outlined.Replay,
+            label = "Rematch",
+            enabled = true,
+            onClick = onRematch,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("action_rematch"),
+          )
+          BottomActionButton(
+            icon = Icons.Outlined.SwapVert,
+            label = "Flip",
+            enabled = true,
+            onClick = onFlipBoard,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("action_flip_board"),
+          )
+        } else {
+          BottomActionButton(
+            icon = Icons.AutoMirrored.Outlined.Undo,
+            label = "Takeback",
+            enabled = canTakeback,
+            onClick = onTakeback,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("action_takeback"),
+          )
+          BottomActionButton(
+            icon = Icons.Outlined.SwapVert,
+            label = "Flip",
+            enabled = true,
+            onClick = onFlipBoard,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("action_flip_board"),
+          )
+          BottomActionButton(
+            icon = Icons.Outlined.Flag,
+            label = "Resign",
+            enabled = state.moves.isNotEmpty(),
+            tint = if (state.moves.isNotEmpty()) style.evalBlunder else style.textMuted,
+            onClick = { showResignConfirm = true },
+            modifier = Modifier
+              .weight(1f)
+              .testTag("action_resign"),
+          )
+        }
       }
     }
   }
@@ -638,8 +580,6 @@ fun GameScreen(
       designLanguage = designLanguage,
       materialPalette = materialPalette,
       themeBrightness = themeBrightness,
-      blendColorScheme = blendColorScheme,
-      royalPrototype = royalPrototype,
       hasSampleData = hasSampleData,
       onToggleHaptics = onToggleHaptics,
       onToggleShowBestLines = onToggleShowBestLines,
@@ -649,8 +589,6 @@ fun GameScreen(
       onSelectDesignLanguage = onSelectDesignLanguage,
       onSelectMaterialPalette = onSelectMaterialPalette,
       onSelectThemeBrightness = onSelectThemeBrightness,
-      onSelectBlendColorScheme = onSelectBlendColorScheme,
-      onSelectRoyalPrototype = onSelectRoyalPrototype,
       onInjectSampleData = onInjectSampleData,
       onClearSampleData = onClearSampleData,
       onDismiss = { showSettingsDialog = false },
@@ -670,27 +608,116 @@ private fun playerLabel(side: PieceColor, state: GameUiState, ratingScale: Ratin
   }
 }
 
+internal fun winnerSideFromResult(result: String): PieceColor? = when (result.trim()) {
+  "1-0" -> PieceColor.WHITE
+  "0-1" -> PieceColor.BLACK
+  else -> null
+}
+
+internal fun formatGameOutcome(result: String, resultReason: String): String {
+  val trimmed = resultReason.trim()
+  val lower = trimmed.lowercase(Locale.US)
+  val winner = when (result.trim()) {
+    "1-0" -> "White"
+    "0-1" -> "Black"
+    else -> null
+  }
+  if (winner != null) {
+    val tailMatch = Regex("""\bwon\s+(by|on)\s+(.+)$""", RegexOption.IGNORE_CASE).find(trimmed)
+    return when {
+      lower.isEmpty() || lower == "normal" || lower == "white won" || lower == "black won" ||
+        lower == "imported pgn" || lower.endsWith(" won") -> "$winner won"
+      lower.contains("checkmate") -> "$winner won by checkmate"
+      lower.contains("resign") -> "$winner won by resignation"
+      lower.contains("time") -> "$winner won on time"
+      lower.contains("abandon") -> "$winner won by abandonment"
+      lower.contains("forfeit") -> "$winner won by forfeit"
+      tailMatch != null -> "$winner won ${tailMatch.groupValues[1].lowercase(Locale.US)} ${tailMatch.groupValues[2].trim()}"
+      else -> "$winner won • $trimmed"
+    }
+  }
+  if (result.trim() == "1/2-1/2") {
+    val drawTail = Regex("""\bdrawn?\s+by\s+(.+)$""", RegexOption.IGNORE_CASE).find(trimmed)
+    return when {
+      lower.isEmpty() || lower == "draw" || lower == "game drawn" || lower == "normal" ||
+        lower == "imported pgn" -> "Draw"
+      lower.contains("stalemate") -> "Draw by stalemate"
+      lower.contains("repetition") -> "Draw by repetition"
+      lower.contains("insufficient") -> "Draw by insufficient material"
+      lower.contains("50") || lower.contains("fifty") -> "Draw by 50-move rule"
+      lower.contains("agreement") -> "Draw by agreement"
+      drawTail != null -> "Draw by ${drawTail.groupValues[1].trim()}"
+      else -> "Draw • $trimmed"
+    }
+  }
+  return trimmed.ifEmpty { result }
+}
+
 @Composable
-private fun PlayerBar(
+private fun WinnerCrownIcon(
+  tint: Color,
+  modifier: Modifier = Modifier,
+) {
+  Canvas(
+    modifier = modifier
+      .semantics { contentDescription = "Winner" }
+      .testTag("winner_crown_icon"),
+  ) {
+    val w = size.width
+    val h = size.height
+    val crownPath = Path().apply {
+      moveTo(w * 0.12f, h * 0.78f)
+      lineTo(w * 0.06f, h * 0.30f)
+      lineTo(w * 0.32f, h * 0.50f)
+      lineTo(w * 0.50f, h * 0.18f)
+      lineTo(w * 0.68f, h * 0.50f)
+      lineTo(w * 0.94f, h * 0.30f)
+      lineTo(w * 0.88f, h * 0.78f)
+      close()
+    }
+    drawPath(path = crownPath, color = tint)
+    drawRect(
+      color = tint,
+      topLeft = Offset(w * 0.12f, h * 0.84f),
+      size = androidx.compose.ui.geometry.Size(w * 0.76f, h * 0.10f),
+    )
+  }
+}
+
+@Composable
+internal fun PlayerBar(
   label: String,
   side: PieceColor,
   isActiveTurn: Boolean,
-  capturedPieces: List<PieceType>,
-  materialAdvantage: Int,
-  timeControl: TimeControl,
-  timeRemainingMs: Long,
+  isWinner: Boolean = false,
+  capturedPieces: List<PieceType> = emptyList(),
+  materialAdvantage: Int = 0,
+  timeControl: TimeControl = TimeControl.UNTIMED,
+  timeRemainingMs: Long = 0L,
+  compact: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
-  val barShape = if (isM3) RoundedCornerShape(16.dp) else RoundedCornerShape(0.dp)
+  val barShape = if (isM3) RoundedCornerShape(if (compact) 14.dp else 16.dp) else RoundedCornerShape(0.dp)
+  val barBg = when {
+    isWinner -> style.accentGold.copy(alpha = if (style.isDark) 0.14f else 0.12f)
+    isActiveTurn -> style.surface
+    else -> Color.Transparent
+  }
   Row(
     modifier = modifier
       .fillMaxWidth()
-      .padding(horizontal = if (isM3) 12.dp else 0.dp, vertical = if (isM3) 2.dp else 0.dp)
+      .padding(
+        horizontal = if (isM3) (if (compact) 10.dp else 12.dp) else 0.dp,
+        vertical = if (compact) 2.dp else if (isM3) 2.dp else 0.dp,
+      )
       .clip(barShape)
-      .background(if (isActiveTurn) style.surface else Color.Transparent)
-      .padding(horizontal = 12.dp, vertical = 8.dp),
+      .background(barBg)
+      .padding(
+        horizontal = if (compact) 10.dp else 12.dp,
+        vertical = if (compact) 5.dp else 8.dp,
+      ),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
@@ -698,23 +725,30 @@ private fun PlayerBar(
 
     ChessPieceIcon(
       piece = UiPiece(PieceType.KING, side),
-      modifier = Modifier.size(22.dp),
+      modifier = Modifier.size(if (compact) 18.dp else 22.dp),
     )
 
     Row(
       modifier = Modifier.weight(1f),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       Text(
         text = label,
-        style = MaterialTheme.typography.titleMedium.copy(
-          fontWeight = if (isActiveTurn) FontWeight.Bold else FontWeight.Medium,
+        style = (if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium).copy(
+          fontWeight = if (isActiveTurn || isWinner) FontWeight.Bold else FontWeight.Medium,
         ),
-        color = if (isActiveTurn) style.textPrimary else style.textSecondary,
+        color = if (isActiveTurn || isWinner) style.textPrimary else style.textSecondary,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
+
+      if (isWinner) {
+        WinnerCrownIcon(
+          tint = style.accentGold,
+          modifier = Modifier.size(if (compact) 16.dp else 18.dp),
+        )
+      }
 
       if (capturedPieces.isNotEmpty() || materialAdvantage > 0) {
         Row(

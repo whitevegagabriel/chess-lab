@@ -649,7 +649,7 @@ class ChessEngineAndAnalyzerTest {
   @Test
   fun moveQualityColorSpectrumIsCoolToWarmAcrossAllThemes() {
     val styles = com.example.chess.model.DesignLanguage.entries.map { lang ->
-      com.example.ui.theme.styleFor(language = lang, isDark = lang != com.example.chess.model.DesignLanguage.TACTILE_HARDWARE)
+      com.example.ui.theme.styleFor(language = lang, isDark = true)
     }
     styles.forEach { style ->
       val great = com.example.chess.ui.screens.qualityBadgeColor(MoveQuality.GREAT, style)

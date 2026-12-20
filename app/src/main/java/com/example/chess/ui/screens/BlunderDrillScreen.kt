@@ -65,6 +65,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,6 +75,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -235,28 +237,14 @@ fun BlunderDrillScreen(
             tint = style.textPrimary,
           )
         }
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = state.scopedTitle ?: "Replay Mistakes",
-            style = MaterialTheme.typography.titleMedium,
-            color = style.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-          if (!state.isSessionComplete) {
-            val subtitle = if (state.completedCleanCount > 0) {
-              "${state.queue.size} left • ${state.completedCleanCount} clean"
-            } else {
-              "${state.queue.size} left"
-            }
-            Text(
-              text = subtitle,
-              style = MaterialTheme.typography.labelSmall,
-              color = style.textSecondary,
-              maxLines = 1,
-            )
-          }
-        }
+        Text(
+          text = state.scopedTitle ?: "Flashcards",
+          style = MaterialTheme.typography.titleMedium,
+          color = style.textPrimary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f),
+        )
         if (currentCard != null) {
           IconButton(
             onClick = onFlipBoard,
@@ -307,14 +295,15 @@ fun BlunderDrillScreen(
             !state.isAttemptPositionTerminal
           val footerHeightReserve = if (showPlayOutCtaInFooter) 114.dp else 56.dp
           val stackPeekReserve = when {
-            state.queue.size > 2 -> 18.dp
+            state.queue.size > 3 -> 28.dp
+            state.queue.size > 2 -> 19.dp
             state.queue.size > 1 -> 10.dp
             else -> 0.dp
           }
           val hasExtraCardStrip = state.phase != DrillCardPhase.ATTEMPTING ||
             state.hintTier >= 1 ||
             state.isPlayingOutWithBot
-          val cardChromOverhead = if (hasExtraCardStrip) 168.dp else 94.dp
+          val cardChromOverhead = if (hasExtraCardStrip) 144.dp else 70.dp
           val cardHeightBudget = (availHeight - footerHeightReserve - stackPeekReserve - 24.dp)
             .coerceAtLeast(240.dp)
           val boardSize = minOf(
@@ -322,7 +311,7 @@ fun BlunderDrillScreen(
             (cardHeightBudget - cardChromOverhead).coerceAtLeast(180.dp),
             390.dp,
           ).coerceAtLeast(180.dp)
-          val extraStripMaxHeight = (cardHeightBudget - boardSize - 82.dp).coerceAtLeast(72.dp)
+          val extraStripMaxHeight = (cardHeightBudget - boardSize - 60.dp).coerceAtLeast(72.dp)
 
           val swipeScope = rememberCoroutineScope()
           val hapticsEnabled = KnightLabTheme.hapticsEnabled
@@ -375,7 +364,7 @@ fun BlunderDrillScreen(
               .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            // Card Deck Container (up to 2 peeking cards behind the active swipeable card)
+            // Card Deck Container (up to 3 peeking cards behind the active swipeable card)
             Box(
               modifier = Modifier
                 .fillMaxWidth()
@@ -579,45 +568,87 @@ private fun SwipeableMistakeCardDeck(
   val cardCountIndex = (state.initialQueueCount - state.queue.size + 1).coerceAtLeast(1)
   val cardCountTotal = state.initialQueueCount.coerceAtLeast(state.queue.size)
 
+  var frontCardHeightPx by remember { mutableIntStateOf(0) }
+  val backCardHeightModifier = if (frontCardHeightPx > 0) {
+    Modifier
+      .fillMaxWidth()
+      .height(with(density) { frontCardHeightPx.toDp() })
+  } else {
+    Modifier
+      .fillMaxWidth()
+      .graphicsLayer { alpha = 0f }
+  }
+
   Box(
     modifier = modifier.fillMaxWidth(),
     contentAlignment = Alignment.Center,
   ) {
-    // Deeper 3rd card peeking at bottom of stack
-    if (state.queue.size > 2) {
-      val backScale = 0.90f + 0.05f * dragFraction
-      val backOffsetPx = with(density) { (19.dp - 9.dp * dragFraction).toPx() }
+    // 3rd back card peeking at deepest edge of stack
+    if (state.queue.size > 3) {
+      val deepScale = 0.85f + 0.05f * dragFraction
+      val deepOffsetPx = with(density) { (27.dp - 9.dp * dragFraction).toPx() }
       Box(
-        modifier = Modifier
-          .matchParentSize()
+        modifier = backCardHeightModifier
           .graphicsLayer {
-            scaleX = backScale
-            scaleY = backScale
-            translationY = backOffsetPx
-            alpha = 0.70f + 0.15f * dragFraction
+            transformOrigin = TransformOrigin(0.5f, 1f)
+            scaleX = deepScale
+            scaleY = deepScale
+            translationY = deepOffsetPx
+            alpha = 0.56f + 0.16f * dragFraction
           }
           .clip(cardShape)
           .background(style.surfaceRecessed)
-          .border(0.75.dp, if (isWizard) style.accentPrimary.copy(alpha = 0.30f) else style.hairline, cardShape),
+          .border(
+            0.75.dp,
+            if (isWizard) style.accentPrimary.copy(alpha = 0.24f) else style.outline.copy(alpha = 0.36f),
+            cardShape,
+          ),
+      )
+    }
+
+    // 2nd back card peeking between deepest card and immediate next card
+    if (state.queue.size > 2) {
+      val backScale = 0.90f + 0.05f * dragFraction
+      val backOffsetPx = with(density) { (18.dp - 9.dp * dragFraction).toPx() }
+      Box(
+        modifier = backCardHeightModifier
+          .graphicsLayer {
+            transformOrigin = TransformOrigin(0.5f, 1f)
+            scaleX = backScale
+            scaleY = backScale
+            translationY = backOffsetPx
+            alpha = 0.74f + 0.16f * dragFraction
+          }
+          .clip(cardShape)
+          .background(style.surfaceRecessed)
+          .border(
+            0.9.dp,
+            if (isWizard) style.accentPrimary.copy(alpha = 0.36f) else style.outline.copy(alpha = 0.50f),
+            cardShape,
+          ),
       )
     }
 
     // Immediate next card peeking right behind top card; rises forward as top card is dragged away
     if (state.queue.size > 1) {
       val midScale = 0.95f + 0.05f * dragFraction
-      val midOffsetPx = with(density) { (10.dp * (1f - dragFraction)).toPx() }
+      val midOffsetPx = with(density) { (9.dp * (1f - dragFraction)).toPx() }
       Box(
-        modifier = Modifier
-          .matchParentSize()
+        modifier = backCardHeightModifier
           .graphicsLayer {
+            transformOrigin = TransformOrigin(0.5f, 1f)
             scaleX = midScale
             scaleY = midScale
             translationY = midOffsetPx
-            alpha = 0.88f + 0.12f * dragFraction
+            alpha = 0.90f + 0.10f * dragFraction
           }
           .clip(cardShape)
           .background(style.surfaceElevated)
-          .border(1.dp, if (isWizard) style.accentPrimary.copy(alpha = 0.45f) else style.outline.copy(alpha = 0.6f), cardShape),
+          .border(
+            1.dp,
+            if (isWizard) style.accentPrimary.copy(alpha = 0.48f) else style.outline.copy(alpha = 0.65f),
+            cardShape,
+          ),
       )
     }
 
@@ -628,7 +659,10 @@ private fun SwipeableMistakeCardDeck(
       borderColor = borderTint,
       modifier = Modifier
         .fillMaxWidth()
-        .onSizeChanged { onCardWidthChanged(it.width.toFloat()) }
+        .onSizeChanged {
+          onCardWidthChanged(it.width.toFloat())
+          frontCardHeightPx = it.height
+        }
         .graphicsLayer {
           translationX = offsetX
           rotationZ = (offsetX / 110f).coerceIn(-10f, 10f)
@@ -679,21 +713,6 @@ private fun SwipeableMistakeCardDeck(
                     color = style.textPrimary,
                   )
                 }
-              }
-
-              val severityColor = if (card.quality.name == "BLUNDER") style.evalBlunder else style.evalMistake
-              Surface(
-                color = severityColor.copy(alpha = 0.16f),
-                shape = chipShape,
-              ) {
-                Text(
-                  text = card.gameContextLabel,
-                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                  color = severityColor,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                )
               }
 
               if (state.hasPassedCurrentCard && state.phase != DrillCardPhase.RESOLVED_PASS) {
@@ -1040,14 +1059,6 @@ private fun SwipeableMistakeCardDeck(
               modifier = Modifier.size(boardSize),
             )
           }
-
-          Text(
-            text = if (isAdvanceSwipe) "Swipe card to continue" else "Swipe card to skip",
-            style = MaterialTheme.typography.labelSmall,
-            color = style.textMuted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-          )
         }
 
         // Floating swipe stamp badge when dragging past slop

@@ -94,7 +94,6 @@ import androidx.compose.ui.unit.dp
 import com.example.chess.engine.BlunderDrillManager
 import com.example.chess.engine.PgnParseResult
 import com.example.chess.engine.PgnParser
-import com.example.chess.model.BlendColorScheme
 import com.example.chess.model.BlunderDrillSummary
 import com.example.chess.model.BotDifficulty
 import com.example.chess.model.BotDifficultyCatalog
@@ -104,7 +103,6 @@ import com.example.chess.model.MaterialPalette
 import com.example.chess.model.MistakeReviewThreshold
 import com.example.chess.model.RatingScale
 import com.example.chess.model.ReviewSide
-import com.example.chess.model.RoyalPrototype
 import com.example.chess.model.SavedGame
 import com.example.chess.model.SideChoice
 import com.example.chess.model.ThemeBrightness
@@ -160,8 +158,6 @@ fun HomeScreen(
   designLanguage: DesignLanguage = DesignLanguage.MATERIAL_EXPRESSIVE,
   materialPalette: MaterialPalette = MaterialPalette.EXPRESSIVE_COBALT,
   themeBrightness: ThemeBrightness = ThemeBrightness.SYSTEM,
-  blendColorScheme: BlendColorScheme = BlendColorScheme.COBALT_ROYAL,
-  royalPrototype: RoyalPrototype = RoyalPrototype.TACTILE,
   hasSampleData: Boolean = false,
   onSelectMode: (GameMode) -> Unit,
   onSelectBotLevel: (Int) -> Unit,
@@ -182,8 +178,6 @@ fun HomeScreen(
   onSelectDesignLanguage: (DesignLanguage) -> Unit = {},
   onSelectMaterialPalette: (MaterialPalette) -> Unit = {},
   onSelectThemeBrightness: (ThemeBrightness) -> Unit = {},
-  onSelectBlendColorScheme: (BlendColorScheme) -> Unit = {},
-  onSelectRoyalPrototype: (RoyalPrototype) -> Unit = {},
   onInjectSampleData: () -> Unit = {},
   onClearSampleData: () -> Unit = {},
   modifier: Modifier = Modifier,
@@ -307,11 +301,11 @@ fun HomeScreen(
             hasCards -> "All caught up"
             drillSummary.unanalyzedGamesCount > 0 ->
               "Analyze ${drillSummary.unanalyzedGamesCount} ${if (drillSummary.unanalyzedGamesCount == 1) "game" else "games"}"
-            else -> "No mistakes to review"
+            else -> "No flashcards yet"
           }
 
           HomeGridTile(
-            title = "Replay Mistakes",
+            title = "Flashcards",
             icon = Icons.Outlined.School,
             accentTint = if (hasDue) style.evalBlunder else style.textMuted,
             enabled = hasDue,
@@ -606,7 +600,7 @@ fun HomeScreen(
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
               Text(
-                text = "Mistake review",
+                text = "Add to flashcards",
                 style = MaterialTheme.typography.labelLarge,
                 color = style.textPrimary,
               )
@@ -679,8 +673,6 @@ fun HomeScreen(
       designLanguage = designLanguage,
       materialPalette = materialPalette,
       themeBrightness = themeBrightness,
-      blendColorScheme = blendColorScheme,
-      royalPrototype = royalPrototype,
       hasSampleData = hasSampleData,
       onToggleHaptics = onToggleHaptics,
       onToggleShowBestLines = onToggleShowBestLines,
@@ -690,8 +682,6 @@ fun HomeScreen(
       onSelectDesignLanguage = onSelectDesignLanguage,
       onSelectMaterialPalette = onSelectMaterialPalette,
       onSelectThemeBrightness = onSelectThemeBrightness,
-      onSelectBlendColorScheme = onSelectBlendColorScheme,
-      onSelectRoyalPrototype = onSelectRoyalPrototype,
       onInjectSampleData = onInjectSampleData,
       onClearSampleData = onClearSampleData,
       onDismiss = { showSettingsDialog = false },
@@ -1610,7 +1600,7 @@ private fun SavedGameRow(
         DropdownMenuItem(
           text = {
             Text(
-              text = if (reviewOn) "Mistake review: On" else "Mistake review: Off",
+              text = if (reviewOn) "Flashcards: On" else "Flashcards: Off",
               color = style.textPrimary,
             )
           },

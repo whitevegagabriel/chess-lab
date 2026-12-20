@@ -4,11 +4,17 @@ import com.example.chess.platform.CrossPlatformGap
 import com.example.chess.platform.PlatformCapability
 import com.example.chess.platform.PlatformTarget
 
+/**
+ * JNI bridge to `libstockfish.so`.
+ *
+ * Rebuild & verify reproducibly via `./gradlew rebuildStockfish` / `./gradlew verifyStockfishBinaries`.
+ * See `app/src/main/cpp/README.md` and `app/src/main/cpp/stockfish_build.lock` for the full pipeline.
+ */
 @CrossPlatformGap(
   target = PlatformTarget.ANDROID,
   capability = PlatformCapability.STOCKFISH_ENGINE,
   dropInContract = "iOS: cinterop static lib + Obj-C bridge; Desktop: UciProcessChessEngine or JNI; Web: Wasm Web Worker",
-  notes = "Android loads libstockfish.so built per ABI (arm64-v8a, armeabi-v7a, x86_64).",
+  notes = "Android loads libstockfish.so built per ABI (arm64-v8a, armeabi-v7a, x86_64) with smallnet_only.patch, limits.nodes, and limits.searchmoves support.",
 )
 object StockfishJni {
   val loadError: Throwable?
@@ -41,5 +47,18 @@ object StockfishJni {
     limitStrength: Boolean,
     uciElo: Int,
     skillLevel: Int,
+  ): String
+
+  external fun nativeSearchWithLimits(
+    fen: String,
+    depth: Int,
+    nodes: Long,
+    movetimeMs: Int,
+    multiPv: Int,
+    limitStrength: Boolean,
+    uciElo: Int,
+    skillLevel: Int,
+    searchMoves: String?,
+    clearHash: Boolean,
   ): String
 }
