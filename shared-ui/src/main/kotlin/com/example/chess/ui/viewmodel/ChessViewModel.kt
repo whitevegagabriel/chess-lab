@@ -1,9 +1,7 @@
 package com.example.chess.ui.viewmodel
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.chess.debug.TestDataHooks
 import com.example.chess.engine.BlunderAnalyzer
 import com.example.chess.engine.BlunderDrillManager
 import com.example.chess.engine.ChessEngine
@@ -14,8 +12,9 @@ import com.example.chess.engine.EngineSearchResult
 import com.example.chess.engine.LivePositionEvalTracker
 import com.example.chess.engine.PgnParseResult
 import com.example.chess.engine.PgnParser
-import com.example.chess.engine.StockfishChessEngine
 import com.example.chess.platform.ChessEngineUnavailableException
+import com.example.chess.platform.PlatformLogger
+import com.example.chess.platform.PlatformUi
 import com.example.chess.model.AnalyzedMove
 import com.example.chess.model.BlunderDrillCard
 import com.example.chess.model.BlunderDrillSummary
@@ -35,10 +34,9 @@ import com.example.chess.model.SavedGame
 import com.example.chess.model.SideChoice
 import com.example.chess.model.ThemeBrightness
 import com.example.chess.model.TimeControl
-import com.example.chess.storage.AppErrorLogger
-import com.example.chess.storage.AppPreferences
-import com.example.chess.storage.BlunderDrillRepository
-import com.example.chess.storage.GameRepository
+import com.example.chess.storage.DrillProgressStore
+import com.example.chess.storage.GameStore
+import com.example.chess.storage.PreferencesStore
 import com.example.chess.ui.components.BoardArrow
 import com.example.chess.ui.components.BoardTransitionMode
 import com.example.chess.ui.components.PieceColor
@@ -85,12 +83,13 @@ data class HomeSetupState(
   val savedGames: List<SavedGame> = emptyList(),
 )
 
-class ChessViewModel(application: Application) : AndroidViewModel(application) {
-  private val engine: ChessEngine = StockfishChessEngine(application.applicationContext)
+class ChessViewModel(
+  private val engine: ChessEngine,
+  private val repository: GameStore,
+  private val drillRepository: DrillProgressStore,
+  private val appPreferences: PreferencesStore,
+) : ViewModel() {
   private val analyzer = BlunderAnalyzer(engine)
-  private val repository = GameRepository(application.applicationContext)
-  private val drillRepository = BlunderDrillRepository(application.applicationContext)
-  private val appPreferences = AppPreferences(application.applicationContext)
 
   private val _homeState = MutableStateFlow(
     HomeSetupState(
@@ -182,7 +181,6 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   init {
-    AppErrorLogger.install(application.applicationContext)
     viewModelScope.launch {
       drillProgressByCardId = drillRepository.loadAllProgress()
       val games = repository.loadAllGames()
@@ -307,8 +305,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
   private fun applyLoadedGames(games: List<SavedGame>) {
     _homeState.update { it.copy(savedGames = games) }
-    _hasSampleData.value = TestDataHooks.isAvailable &&
-      games.any { it.id.startsWith(TestDataHooks.SAMPLE_GAME_ID_PREFIX) }
+    _hasSampleData.value = PlatformUi.current.sampleDataAvailable &&
+      games.any { it.id.startsWith(PlatformUi.current.sampleGameIdPrefix) }
     val activeId = _analysisState.value.gameId
     if (activeId.isNotEmpty()) {
       games.firstOrNull { it.id == activeId }?.let { latest ->
@@ -326,15 +324,15 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun injectSampleBlunders() {
-    if (!TestDataHooks.isAvailable) return
+    if (!PlatformUi.current.sampleDataAvailable) return
     sampleAnalysisJob?.cancel()
     viewModelScope.launch {
-      val samples = TestDataHooks.buildSampleGames(System.currentTimeMillis())
+      val samples = PlatformUi.current.buildSampleGames(System.currentTimeMillis())
       for (sample in samples) {
         repository.saveGame(sample)
       }
       val cleanedProgress = drillProgressByCardId.filterKeys { cardId ->
-        !cardId.startsWith(TestDataHooks.SAMPLE_GAME_ID_PREFIX)
+        !cardId.startsWith(PlatformUi.current.sampleGameIdPrefix)
       }
       if (cleanedProgress.size != drillProgressByCardId.size) {
         drillProgressByCardId = cleanedProgress
@@ -348,7 +346,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   private fun launchPendingSampleAnalyses(sampleIds: List<String>) {
-    if (!TestDataHooks.isAvailable || sampleIds.isEmpty()) return
+    if (!PlatformUi.current.sampleDataAvailable || sampleIds.isEmpty()) return
     sampleAnalysisJob?.cancel()
     sampleAnalysisJob = viewModelScope.launch {
       for (sampleId in sampleIds) {
@@ -374,24 +372,24 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         } catch (ce: CancellationException) {
           throw ce
         } catch (t: Throwable) {
-          AppErrorLogger.logError("SampleAnalysis", "Failed analyzing sample game $sampleId", t)
+          PlatformLogger.logError("SampleAnalysis", "Failed analyzing sample game $sampleId", t)
         }
       }
     }
   }
 
   fun clearSampleBlunders() {
-    if (!TestDataHooks.isAvailable) return
+    if (!PlatformUi.current.sampleDataAvailable) return
     sampleAnalysisJob?.cancel()
     viewModelScope.launch {
       val existing = repository.loadAllGames()
       for (game in existing) {
-        if (game.id.startsWith(TestDataHooks.SAMPLE_GAME_ID_PREFIX)) {
+        if (game.id.startsWith(PlatformUi.current.sampleGameIdPrefix)) {
           repository.deleteGame(game.id)
         }
       }
       val cleanedProgress = drillProgressByCardId.filterKeys { cardId ->
-        !cardId.startsWith(TestDataHooks.SAMPLE_GAME_ID_PREFIX)
+        !cardId.startsWith(PlatformUi.current.sampleGameIdPrefix)
       }
       if (cleanedProgress.size != drillProgressByCardId.size) {
         drillProgressByCardId = cleanedProgress
@@ -664,7 +662,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       runCatching { engine.resetNewGame() }
         .onFailure { t ->
           if (t is CancellationException) throw t
-          AppErrorLogger.logError("Stockfish", "Engine resetNewGame failed", t)
+          PlatformLogger.logError("Stockfish", "Engine resetNewGame failed", t)
           _gameState.update { it.copy(engineError = userFacingEngineError(t, "Chess engine initialization failed.")) }
         }
     }
@@ -847,7 +845,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       } catch (ce: CancellationException) {
         throw ce
       } catch (t: Throwable) {
-        AppErrorLogger.logError("GameBot", "Stockfish chooseBotMove failed at fen=$fen", t)
+        PlatformLogger.logError("GameBot", "Stockfish chooseBotMove failed at fen=$fen", t)
         _gameState.update { it.copy(isBotThinking = false, engineError = userFacingEngineError(t, "Computer move failed.")) }
         return@launch
       }
@@ -870,7 +868,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       val move = result.bestMoveUci?.let { ChessHelpers.uciToMove(it, liveBoard.sideToMove) }
         ?: run {
           val msg = "Stockfish did not return a legal move."
-          AppErrorLogger.logError("GameBot", msg)
+          PlatformLogger.logError("GameBot", msg)
           _gameState.update { it.copy(engineError = msg) }
           return@launch
         }
@@ -879,7 +877,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         it.from == move.from && it.to == move.to && it.promotion == move.promotion
       } ?: run {
         val msg = "Stockfish returned illegal move ${result.bestMoveUci}."
-        AppErrorLogger.logError("GameBot", msg)
+        PlatformLogger.logError("GameBot", msg)
         _gameState.update { it.copy(engineError = msg) }
         return@launch
       }
@@ -1386,7 +1384,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
           val remainingSamples = _homeState.value.savedGames.filter { saved ->
             saved.id != game.id &&
-              saved.id.startsWith(TestDataHooks.SAMPLE_GAME_ID_PREFIX) &&
+              saved.id.startsWith(PlatformUi.current.sampleGameIdPrefix) &&
               (saved.analysis == null || saved.analysisVersion < BlunderAnalyzer.CURRENT_ANALYSIS_VERSION)
           }.map { it.id }
           if (remainingSamples.isNotEmpty()) {
@@ -1395,7 +1393,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         } catch (ce: CancellationException) {
           throw ce
         } catch (t: Throwable) {
-          AppErrorLogger.logError("Analysis", "Failed analyzing game ${game.id}", t)
+          PlatformLogger.logError("Analysis", "Failed analyzing game ${game.id}", t)
           _analysisState.update { cur ->
             cur.copy(
               isAnalyzing = false,
@@ -1658,7 +1656,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       } catch (ce: CancellationException) {
         throw ce
       } catch (t: Throwable) {
-        AppErrorLogger.logError(
+        PlatformLogger.logError(
           tag = "FastForward",
           message = "Failed navigating to notable move (forward=true, anchor=$anchorPly, target=$targetPly)",
           throwable = t,
@@ -2025,7 +2023,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       } catch (ce: CancellationException) {
         throw ce
       } catch (t: Throwable) {
-        AppErrorLogger.logError("AnalysisBranch", "Branch evaluation failed at fen=$currentFen", t)
+        PlatformLogger.logError("AnalysisBranch", "Branch evaluation failed at fen=$currentFen", t)
         _analysisState.update { cur ->
           if (!cur.isExploring || cur.explorationPly != targetExplorationPly) cur
           else cur.copy(
@@ -2050,7 +2048,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         } catch (ce: CancellationException) {
           throw ce
         } catch (t: Throwable) {
-          AppErrorLogger.logError("AnalysisBranch", "Branch pre-move evaluation failed at fen=${playedMove.fenBefore}", t)
+          PlatformLogger.logError("AnalysisBranch", "Branch pre-move evaluation failed at fen=${playedMove.fenBefore}", t)
           _analysisState.update { cur ->
             if (!cur.isExploring || cur.explorationPly != targetExplorationPly) cur
             else cur.copy(
@@ -2105,7 +2103,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     if (state.isExploring && state.explorationPly > 0 && state.explorationMoves.isNotEmpty()) {
       val rec = state.explorationMoves[(state.explorationPly - 1).coerceIn(0, state.explorationMoves.lastIndex)]
       runCatching { board.loadFromFen(rec.fenAfter) }.onFailure { t ->
-        AppErrorLogger.logError("AnalysisBoard", "Invalid exploration FEN at ply=${state.explorationPly}", t)
+        PlatformLogger.logError("AnalysisBoard", "Invalid exploration FEN at ply=${state.explorationPly}", t)
       }
       return board
     }
@@ -2115,7 +2113,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     if (basePly <= 0 || state.moves.isEmpty()) {
       state.moves.firstOrNull()?.fenBefore?.let { startFen ->
         runCatching { board.loadFromFen(startFen) }.onFailure { t ->
-          AppErrorLogger.logError("AnalysisBoard", "Invalid initial FEN", t)
+          PlatformLogger.logError("AnalysisBoard", "Invalid initial FEN", t)
         }
       }
       return board
@@ -2123,7 +2121,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
     val moveRec = state.moves[(basePly - 1).coerceIn(0, state.moves.lastIndex)]
     runCatching { board.loadFromFen(moveRec.fenAfter) }.onFailure { t ->
-      AppErrorLogger.logError("AnalysisBoard", "Invalid move FEN at ply=$basePly", t)
+      PlatformLogger.logError("AnalysisBoard", "Invalid move FEN at ply=$basePly", t)
       return board
     }
     return board
@@ -2612,7 +2610,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       } catch (ce: CancellationException) {
         throw ce
       } catch (t: Throwable) {
-        AppErrorLogger.logError("Drill", "Failed grading drill attempt", t)
+        PlatformLogger.logError("Drill", "Failed grading drill attempt", t)
         _drillState.update { cur ->
           if (cur.currentCard?.cardId == activeCardId) {
             cur.copy(
@@ -2737,7 +2735,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
       } catch (ce: CancellationException) {
         throw ce
       } catch (t: Throwable) {
-        AppErrorLogger.logError("DrillBot", "Failed drill bot reply", t)
+        PlatformLogger.logError("DrillBot", "Failed drill bot reply", t)
         _drillState.update { cur ->
           if (cur.currentCard?.cardId == targetCardId) {
             cur.copy(

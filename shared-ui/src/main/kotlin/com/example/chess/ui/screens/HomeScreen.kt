@@ -1,9 +1,5 @@
 package com.example.chess.ui.screens
 
-import android.net.Uri
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -86,13 +82,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.chess.engine.BlunderDrillManager
 import com.example.chess.engine.PgnParseResult
+import com.example.chess.platform.PlatformBackHandler
+import com.example.chess.platform.PlatformUi
 import com.example.chess.engine.PgnParser
 import com.example.chess.model.BlunderDrillSummary
 import com.example.chess.model.BotDifficulty
@@ -192,25 +189,17 @@ fun HomeScreen(
   var importMistakeReviewEnabled by remember { mutableStateOf(true) }
   var importError by remember { mutableStateOf<String?>(null) }
 
-  BackHandler(enabled = activePopover != null) {
+  PlatformBackHandler(enabled = activePopover != null) {
     activePopover = null
   }
 
-  val context = LocalContext.current
   val clipboardManager = LocalClipboardManager.current
-  val pgnFileLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.OpenDocument(),
-  ) { uri: Uri? ->
-    if (uri != null) {
-      val fileText = runCatching {
-        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-      }.getOrNull()
-      if (fileText.isNullOrBlank()) {
-        importError = "Could not read selected file."
-      } else {
-        pgnDraft = fileText
-        importError = null
-      }
+  val launchPgnPicker = PlatformUi.current.rememberPgnFilePicker { fileText ->
+    if (fileText.isNullOrBlank()) {
+      importError = "Could not read selected file."
+    } else {
+      pgnDraft = fileText
+      importError = null
     }
   }
 
@@ -496,7 +485,7 @@ fun HomeScreen(
             Text("Paste", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
           }
           ThemedDialogActionPill(
-            onClick = { pgnFileLauncher.launch(arrayOf("*/*")) },
+            onClick = { launchPgnPicker() },
             height = 40.dp,
             modifier = Modifier
               .weight(1f)

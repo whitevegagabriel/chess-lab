@@ -1,14 +1,16 @@
 {
-  "lockfileVersion": 1,
+  "lockfileVersion": 2,
   "stockfishTag": "sf_17.1",
   "stockfishTarballSha256": "0cfd9396438798cc68f5c0d5fa0bb458bb8ffff7de06add841aaeace86bec1f1",
   "ndkVersion": "28.2.13676358",
   "apiLevel": 26,
-  "nnueFilename": "nn-37f18f62d772.nnue",
-  "nnueSha256": "37f18f62d772f3107e1d6aaca3898c130c3c86f2ab63e6555fbbca20635a899d",
-  "patchSha256": "0ace155810e52ba710a6897e3247ee98a71cc51a46b276b91e011d5314b1f887",
-  "jniWrapperSha256": "5aa2ae732a6ce1e98f990094f5f6b92f0ba3198781d6d0ca738a48813969eb87",
-  "buildScriptSha256": "2c77170684bffd699770eafdd583e8d542218c9bb9f29693f90a62fc9078cee7",
+  "networkMode": "dual",
+  "bigNnueFilename": "nn-1c0000000000.nnue",
+  "bigNnueSha256": "1c0000000000a67d629999d932d0c373f7450ce43cd12d0562868f4eaf9ae2ad",
+  "smallNnueFilename": "nn-37f18f62d772.nnue",
+  "smallNnueSha256": "37f18f62d772f3107e1d6aaca3898c130c3c86f2ab63e6555fbbca20635a899d",
+  "jniWrapperSha256": "e300f5a5b3e3f5a9dea41aebf5028f5432f184fa04cf0c7744af1b173150b733",
+  "buildScriptSha256": "f4a3e08aa9851e623f4d1049a0d437377d64198081c8a32992216189d384fe33",
   "expectedJniSymbols": [
     "Java_com_example_chess_engine_StockfishJni_nativeInit",
     "Java_com_example_chess_engine_StockfishJni_nativeNewGame",
@@ -18,8 +20,8 @@
   ],
   "abis": {
     "arm64-v8a": {
-      "sha256": "cd02fcbeeb200f4d2d8e044c4b7ed491e7221143cc1095dd29dc1ea13aa6379e",
-      "bytes": 1394512,
+      "sha256": "cd07759edde1d478f30de29fc9502c79e290a01e0077e846e3d417d3f738be6e",
+      "bytes": 1395744,
       "elfMachine": "AArch64",
       "minLoadAlign": "0x4000",
       "neededLibs": [
@@ -31,8 +33,8 @@
       "jniSymbolsVerified": true
     },
     "armeabi-v7a": {
-      "sha256": "0ed7c7fd5346e1cd29dbe43292bd52dea7c718b2fb8954f437e298054a7091b6",
-      "bytes": 966884,
+      "sha256": "82dc710c1e29c7c2208e82fb383da271236e32c7970bd55f2cd2cd0b6fd15940",
+      "bytes": 967428,
       "elfMachine": "ARM",
       "minLoadAlign": "0x1000",
       "neededLibs": [
@@ -44,8 +46,8 @@
       "jniSymbolsVerified": true
     },
     "x86_64": {
-      "sha256": "6dbc89d27d85d6e1552287987a9391ae992f924ed57f8d5c97f36935cf667791",
-      "bytes": 1430168,
+      "sha256": "ec42aaa88f668dfc4754d9a2d013d23e03291d06a846088f5934e00bd9b01071",
+      "bytes": 1431848,
       "elfMachine": "Advanced Micro Devices X86-64",
       "minLoadAlign": "0x4000",
       "neededLibs": [

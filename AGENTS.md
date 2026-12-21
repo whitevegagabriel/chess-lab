@@ -8,7 +8,7 @@
 
 ## Rebuilding / Verifying Stockfish Native Binaries
 
-Do **not** hand-compile `libstockfish.so` or edit `smallnet_only.patch` without updating the lockfile/manifest. Use the pinned pipeline documented in [`app/src/main/cpp/README.md`](app/src/main/cpp/README.md):
+Do **not** hand-compile `libstockfish.so` or replace the NNUE assets without updating the lockfile/manifest. Use the pinned dual-net pipeline documented in [`app/src/main/cpp/README.md`](app/src/main/cpp/README.md):
 
 - Verify existing binaries & manifest: `./gradlew verifyStockfishBinaries`
 - Rebuild only if inputs changed: `./gradlew rebuildStockfish`

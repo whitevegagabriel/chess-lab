@@ -73,7 +73,12 @@ fun interface PlatformNnueDirectoryProvider {
 }
 
 object CrossPlatformGaps {
+  const val REQUIRED_BIG_NNUE_FILENAME: String = "nn-1c0000000000.nnue"
   const val REQUIRED_NNUE_FILENAME: String = "nn-37f18f62d772.nnue"
+  val REQUIRED_NNUE_FILENAMES: List<String> = listOf(
+    REQUIRED_BIG_NNUE_FILENAME,
+    REQUIRED_NNUE_FILENAME,
+  )
 
   fun androidMissingAbi(
     supportedAbis: List<String>,
@@ -87,7 +92,7 @@ object CrossPlatformGaps {
         target = PlatformTarget.ANDROID,
         capability = PlatformCapability.STOCKFISH_ENGINE,
         summary = "No libstockfish.so binary found for device ABI ($deviceAbis)",
-        dropInContract = "Bundle jniLibs/<abi>/libstockfish.so exporting StockfishJni nativeInit/nativeSearch/nativeNewGame/nativeStop",
+        dropInContract = "Bundle jniLibs/<abi>/libstockfish.so exporting StockfishJni nativeInit/nativeSearch/nativeSearchWithLimits/nativeNewGame/nativeStop",
         blockingConstraint = "Device supports [$deviceAbis]; APK currently bundles [$bundled]",
       ),
       userMessage = "Stockfish native engine binary is unavailable for this device architecture ($deviceAbis). Supported ABIs: $bundled.",
@@ -102,8 +107,8 @@ object CrossPlatformGaps {
     gap = CrossPlatformGapDescriptor(
       target = PlatformTarget.ANDROID,
       capability = PlatformCapability.NNUE_ASSET_PROVISIONING,
-      summary = "Failed to initialize Stockfish NNUE ($REQUIRED_NNUE_FILENAME): $detail",
-      dropInContract = "Provide valid $REQUIRED_NNUE_FILENAME via PlatformNnueDirectoryProvider and StockfishJni.nativeInit",
+      summary = "Failed to initialize Stockfish dual-net NNUE (${REQUIRED_NNUE_FILENAMES.joinToString(", ")}): $detail",
+      dropInContract = "Provide valid ${REQUIRED_NNUE_FILENAMES.joinToString(", ")} via PlatformNnueDirectoryProvider and StockfishJni.nativeInit",
       blockingConstraint = detail,
     ),
     userMessage = "Stockfish NNUE evaluation could not start ($detail). Please reinstall or free storage space.",

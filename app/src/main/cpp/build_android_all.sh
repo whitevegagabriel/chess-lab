@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Reproducible, self-bootstrapping multi-ABI builder & verifier for libstockfish.so.
+# Reproducible, self-bootstrapping multi-ABI builder & verifier for libstockfish.so
+# using unpatched official Stockfish 17.1 dual-net NNUE for 1:1 parity with :analyzer-cli.
 # Usage:
-#   build_android_all.sh [--force] [--verify-only] [--linux-smallnet] [--abis a,b,c]
+#   build_android_all.sh [--force] [--verify-only] [--abis a,b,c]
 #   build_android_all.sh [x86_64] [arm64-v8a] [armeabi-v7a]
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,8 +21,8 @@ fi
 # shellcheck source=stockfish_build.lock
 source "$LOCK_FILE"
 
-PATCH_PATH="$SCRIPT_DIR/$SMALLNET_PATCH_FILE"
-NNUE_PATH="$REPO_ROOT/app/src/main/assets/$NNUE_FILENAME"
+BIG_NNUE_PATH="$REPO_ROOT/app/src/main/assets/$BIG_NNUE_FILENAME"
+SMALL_NNUE_PATH="$REPO_ROOT/app/src/main/assets/$SMALL_NNUE_FILENAME"
 CACHE_DIR="$REPO_ROOT/.tools/cache"
 TARBALL_PATH="$CACHE_DIR/${STOCKFISH_TAG}.tar.gz"
 SF_SRC_ROOT="${SF_SRC_ROOT:-$REPO_ROOT/.tools/sf_src}"
@@ -32,7 +33,6 @@ SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
 
 FORCE=0
 VERIFY_ONLY=0
-BUILD_LINUX_SMALLNET=0
 ABIS_CSV="$DEFAULT_ABIS"
 POSITIONAL_ABIS=()
 
@@ -46,10 +46,6 @@ while [[ $# -gt 0 ]]; do
       VERIFY_ONLY=1
       shift
       ;;
-    --linux-smallnet)
-      BUILD_LINUX_SMALLNET=1
-      shift
-      ;;
     --abis)
       ABIS_CSV="$2"
       shift 2
@@ -59,7 +55,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h|--help)
-      sed -n '4,7p' "$0"
+      sed -n '4,8p' "$0"
       exit 0
       ;;
     *)
@@ -81,20 +77,28 @@ sha256_of() {
   sha256sum "$1" | awk '{print $1}'
 }
 
-verify_nnue() {
-  if [[ ! -f "$NNUE_PATH" ]]; then
-    echo "ERROR: Missing NNUE asset: $NNUE_PATH" >&2
+verify_nnue_file() {
+  local filename="$1"
+  local path="$2"
+  local expected_sha="$3"
+  if [[ ! -f "$path" ]]; then
+    echo "ERROR: Missing NNUE asset: $path" >&2
     exit 1
   fi
   local actual
-  actual="$(sha256_of "$NNUE_PATH")"
-  if [[ "$actual" != "$NNUE_SHA256" ]]; then
-    echo "ERROR: NNUE SHA-256 mismatch for $NNUE_FILENAME" >&2
-    echo "  expected: $NNUE_SHA256" >&2
+  actual="$(sha256_of "$path")"
+  if [[ "$actual" != "$expected_sha" ]]; then
+    echo "ERROR: NNUE SHA-256 mismatch for $filename" >&2
+    echo "  expected: $expected_sha" >&2
     echo "  actual:   $actual" >&2
     exit 1
   fi
-  echo "[ok] NNUE verified: $NNUE_FILENAME ($actual)"
+  echo "[ok] NNUE verified: $filename ($actual)"
+}
+
+verify_nnues() {
+  verify_nnue_file "$BIG_NNUE_FILENAME" "$BIG_NNUE_PATH" "$BIG_NNUE_SHA256"
+  verify_nnue_file "$SMALL_NNUE_FILENAME" "$SMALL_NNUE_PATH" "$SMALL_NNUE_SHA256"
 }
 
 ensure_ndk() {
@@ -111,7 +115,11 @@ ensure_ndk() {
     exit 1
   fi
   echo "==> Installing NDK $NDK_VERSION via sdkmanager..."
-  yes | "$SDKMANAGER" --install "ndk;$NDK_VERSION" >/dev/null
+  { set +o pipefail; yes | "$SDKMANAGER" --install "ndk;$NDK_VERSION" >/dev/null; local rc=$?; set -o pipefail; }
+  if [[ "$rc" -ne 0 && ! -x "$toolchain/llvm-strip" ]]; then
+    echo "ERROR: sdkmanager failed with exit code $rc while installing NDK $NDK_VERSION" >&2
+    exit "$rc"
+  fi
   if [[ ! -x "$toolchain/llvm-strip" ]]; then
     echo "ERROR: NDK installation finished but toolchain missing at $toolchain" >&2
     exit 1
@@ -238,11 +246,12 @@ PYEOF
 
 manifest_matches_inputs() {
   [[ -f "$MANIFEST_FILE" ]] || return 1
-  python3 - "$MANIFEST_FILE" "$STOCKFISH_TARBALL_SHA256" "$NDK_VERSION" "$NNUE_SHA256" \
-    "$(sha256_of "$PATCH_PATH")" "$(sha256_of "$JNI_SRC")" "$(sha256_of "$BUILD_SCRIPT")" \
+  python3 - "$MANIFEST_FILE" "$STOCKFISH_TARBALL_SHA256" "$NDK_VERSION" "$NETWORK_MODE" \
+    "$BIG_NNUE_SHA256" "$SMALL_NNUE_SHA256" \
+    "$(sha256_of "$JNI_SRC")" "$(sha256_of "$BUILD_SCRIPT")" \
     "$REPO_ROOT" "${TARGETS[@]}" <<'PYEOF'
 import hashlib, json, pathlib, sys
-(manifest_path, sf_sha, ndk_ver, nnue_sha, patch_sha, jni_sha, script_sha, repo_root, *abis) = sys.argv[1:]
+(manifest_path, sf_sha, ndk_ver, net_mode, big_sha, small_sha, jni_sha, script_sha, repo_root, *abis) = sys.argv[1:]
 try:
     m = json.loads(pathlib.Path(manifest_path).read_text())
 except Exception:
@@ -251,8 +260,9 @@ except Exception:
 if (
     m.get("stockfishTarballSha256") != sf_sha
     or m.get("ndkVersion") != ndk_ver
-    or m.get("nnueSha256") != nnue_sha
-    or m.get("patchSha256") != patch_sha
+    or m.get("networkMode") != net_mode
+    or m.get("bigNnueSha256") != big_sha
+    or m.get("smallNnueSha256") != small_sha
     or m.get("jniWrapperSha256") != jni_sha
     or m.get("buildScriptSha256") != script_sha
 ):
@@ -273,16 +283,16 @@ PYEOF
 write_manifest() {
   local readelf="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
   python3 - "$MANIFEST_FILE" "$REPO_ROOT" "$readelf" \
-    "$STOCKFISH_TAG" "$STOCKFISH_TARBALL_SHA256" "$NDK_VERSION" "$ANDROID_API_LEVEL" \
-    "$NNUE_FILENAME" "$NNUE_SHA256" \
-    "$(sha256_of "$PATCH_PATH")" "$(sha256_of "$JNI_SRC")" "$(sha256_of "$BUILD_SCRIPT")" \
+    "$STOCKFISH_TAG" "$STOCKFISH_TARBALL_SHA256" "$NDK_VERSION" "$ANDROID_API_LEVEL" "$NETWORK_MODE" \
+    "$BIG_NNUE_FILENAME" "$BIG_NNUE_SHA256" "$SMALL_NNUE_FILENAME" "$SMALL_NNUE_SHA256" \
+    "$(sha256_of "$JNI_SRC")" "$(sha256_of "$BUILD_SCRIPT")" \
     "$EXPECTED_JNI_SYMBOLS" "${TARGETS[@]}" <<'PYEOF'
 import hashlib, json, pathlib, re, subprocess, sys
 (
     manifest_path, repo_root, readelf,
-    sf_tag, sf_sha, ndk_ver, api_level,
-    nnue_name, nnue_sha,
-    patch_sha, jni_sha, script_sha,
+    sf_tag, sf_sha, ndk_ver, api_level, net_mode,
+    big_name, big_sha, small_name, small_sha,
+    jni_sha, script_sha,
     expected_syms_csv, *abis,
 ) = sys.argv[1:]
 
@@ -322,16 +332,17 @@ for abi in abis:
         "jniSymbolsVerified": True,
     }
 
-# Include any already-built default ABIs even if only a subset was rebuilt
 manifest = {
-    "lockfileVersion": 1,
+    "lockfileVersion": 2,
     "stockfishTag": sf_tag,
     "stockfishTarballSha256": sf_sha,
     "ndkVersion": ndk_ver,
     "apiLevel": int(api_level),
-    "nnueFilename": nnue_name,
-    "nnueSha256": nnue_sha,
-    "patchSha256": patch_sha,
+    "networkMode": net_mode,
+    "bigNnueFilename": big_name,
+    "bigNnueSha256": big_sha,
+    "smallNnueFilename": small_name,
+    "smallNnueSha256": small_sha,
     "jniWrapperSha256": jni_sha,
     "buildScriptSha256": script_sha,
     "expectedJniSymbols": expected_syms_csv.split(","),
@@ -342,76 +353,7 @@ print(f"[ok] Wrote manifest: {manifest_file}")
 PYEOF
 }
 
-build_linux_smallnet() {
-  local host_cxx=""
-  if command -v clang++ >/dev/null 2>&1; then
-    host_cxx="clang++"
-  elif command -v g++ >/dev/null 2>&1; then
-    host_cxx="g++"
-  else
-    echo "[warn] Skipping --linux-smallnet: no host clang++ or g++ found on PATH."
-    return 0
-  fi
-
-  local out_bin="$REPO_ROOT/.tools/sf_linux/stockfish-smallnet"
-  mkdir -p "$(dirname "$out_bin")"
-  local obj_dir="$WORK_DIR/obj_linux_smallnet"
-  mkdir -p "$obj_dir"
-
-  echo "==> Building matching smallnet_only Linux binary with $host_cxx..."
-  local linux_srcs=(
-    "$WORK_DIR/src/main.cpp"
-    "$WORK_DIR/src/benchmark.cpp"
-    "$WORK_DIR/src/bitboard.cpp"
-    "$WORK_DIR/src/evaluate.cpp"
-    "$WORK_DIR/src/misc.cpp"
-    "$WORK_DIR/src/movegen.cpp"
-    "$WORK_DIR/src/movepick.cpp"
-    "$WORK_DIR/src/position.cpp"
-    "$WORK_DIR/src/search.cpp"
-    "$WORK_DIR/src/thread.cpp"
-    "$WORK_DIR/src/timeman.cpp"
-    "$WORK_DIR/src/tt.cpp"
-    "$WORK_DIR/src/uci.cpp"
-    "$WORK_DIR/src/ucioption.cpp"
-    "$WORK_DIR/src/tune.cpp"
-    "$WORK_DIR/src/syzygy/tbprobe.cpp"
-    "$WORK_DIR/src/nnue/nnue_accumulator.cpp"
-    "$WORK_DIR/src/nnue/nnue_misc.cpp"
-    "$WORK_DIR/src/nnue/features/half_ka_v2_hm.cpp"
-    "$WORK_DIR/src/nnue/network.cpp"
-    "$WORK_DIR/src/engine.cpp"
-    "$WORK_DIR/src/score.cpp"
-    "$WORK_DIR/src/memory.cpp"
-  )
-  local linux_flags=(
-    -O3 -std=c++17 -DNDEBUG -DIS_64BIT -DUSE_POPCNT -msse4.1 -mpopcnt
-    -DNNUE_EMBEDDING_OFF -DSTOCKFISH_SMALLNET_ONLY -pthread -I"$WORK_DIR/src"
-  )
-  local objs=()
-  local pids=()
-  local running=0
-  for src in "${linux_srcs[@]}"; do
-    local obj="$obj_dir/$(basename "${src%.cpp}").o"
-    objs+=("$obj")
-    "$host_cxx" "${linux_flags[@]}" -c "$src" -o "$obj" &
-    pids+=("$!")
-    running=$((running + 1))
-    if [[ "$running" -ge "$JOBS" ]]; then
-      wait "${pids[0]}"
-      pids=("${pids[@]:1}")
-      running=$((running - 1))
-    fi
-  done
-  for pid in "${pids[@]}"; do
-    wait "$pid"
-  done
-  "$host_cxx" -O3 -pthread "${objs[@]}" -lm -ldl -o "$out_bin"
-  ln -sf "$NNUE_PATH" "$(dirname "$out_bin")/$NNUE_FILENAME"
-  echo "[ok] Built matching Linux smallnet binary: $out_bin"
-}
-
-verify_nnue
+verify_nnues
 ensure_ndk
 
 if [[ "$VERIFY_ONLY" -eq 1 ]]; then
@@ -428,8 +370,8 @@ if [[ "$VERIFY_ONLY" -eq 1 ]]; then
   exit 0
 fi
 
-if [[ "$FORCE" -eq 0 && "$BUILD_LINUX_SMALLNET" -eq 0 ]] && manifest_matches_inputs; then
-  echo "==> Binaries already match lockfile, patch, JNI wrapper, and manifest (use --force to rebuild)."
+if [[ "$FORCE" -eq 0 ]] && manifest_matches_inputs; then
+  echo "==> Binaries already match lockfile, JNI wrapper, and manifest (use --force to rebuild)."
   for abi in "${TARGETS[@]}"; do
     verify_abi_so "$abi"
   done
@@ -438,11 +380,6 @@ fi
 
 ensure_stockfish_source
 
-if [[ ! -f "$PATCH_PATH" ]]; then
-  echo "ERROR: Missing patch file: $PATCH_PATH" >&2
-  exit 1
-fi
-
 TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
 STRIP="$TOOLCHAIN/llvm-strip"
 
@@ -450,33 +387,13 @@ WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 cp -R "$SF_SRC" "$WORK_DIR/src"
-echo "==> Applying $SMALLNET_PATCH_FILE (with git apply --check)..."
-(
-  cd "$WORK_DIR"
-  git apply --check -p1 "$PATCH_PATH"
-  git apply -p1 "$PATCH_PATH"
-)
-# Regression guard: ensure smallnet_only never dereferences unallocated networks.big during clear/reset.
-python3 - "$WORK_DIR/src" <<'PYEOF'
-import pathlib, sys
-src = pathlib.Path(sys.argv[1])
-acc_h = (src / "nnue/nnue_accumulator.h").read_text()
-acc_cpp = (src / "nnue/nnue_accumulator.cpp").read_text()
-assert "#if !defined(STOCKFISH_SMALLNET_ONLY)\n        big.clear(networks.big);\n#endif" in acc_h, (
-    "smallnet_only guard missing in nnue_accumulator.h AccumulatorCaches::clear"
-)
-assert "#if !defined(STOCKFISH_SMALLNET_ONLY)\n    update_accumulator_refresh_cache<WHITE, TransformedFeatureDimensionsBig," in acc_cpp, (
-    "smallnet_only guard missing in nnue_accumulator.cpp AccumulatorStack::reset"
-)
-print("[ok] Verified STOCKFISH_SMALLNET_ONLY guards in nnue_accumulator.{h,cpp}")
-PYEOF
+echo "==> Building unpatched official Stockfish $STOCKFISH_TAG (NETWORK_MODE=$NETWORK_MODE)"
 
 COMMON_FLAGS=(
   -O3
   -std=c++17
   -DNDEBUG
   -DNNUE_EMBEDDING_OFF
-  -DSTOCKFISH_SMALLNET_ONLY
   -fPIC
   -fvisibility=hidden
   -I"$WORK_DIR/src"
@@ -581,10 +498,6 @@ build_abi() {
 for abi in "${TARGETS[@]}"; do
   build_abi "$abi"
 done
-
-if [[ "$BUILD_LINUX_SMALLNET" -eq 1 ]]; then
-  build_linux_smallnet
-fi
 
 write_manifest
 echo "==> Done building and verifying: ${TARGETS[*]}"

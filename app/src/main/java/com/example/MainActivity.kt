@@ -11,16 +11,23 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.chess.engine.StockfishChessEngine
 import com.example.chess.model.DesignLanguage
+import com.example.chess.platform.AndroidPlatformUi
 import com.example.chess.platform.LauncherIconManager
 import com.example.chess.platform.LauncherIconVariant
 import com.example.chess.storage.AppErrorLogger
+import com.example.chess.storage.AppPreferences
+import com.example.chess.storage.BlunderDrillRepository
+import com.example.chess.storage.GameRepository
 import com.example.chess.ui.haptics.rememberChessHapticPlayer
 import com.example.chess.ui.screens.AnalysisScreen
 import com.example.chess.ui.screens.BlunderDrillScreen
@@ -52,9 +59,23 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     AppErrorLogger.install(applicationContext)
+    AndroidPlatformUi.install(applicationContext)
     enableEdgeToEdge()
+    val appContext = applicationContext
     setContent {
-      val chessViewModel: ChessViewModel = viewModel()
+      val chessViewModel: ChessViewModel = viewModel(
+        factory = object : ViewModelProvider.Factory {
+          @Suppress("UNCHECKED_CAST")
+          override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return ChessViewModel(
+              engine = StockfishChessEngine(appContext),
+              repository = GameRepository(appContext),
+              drillRepository = BlunderDrillRepository(appContext),
+              appPreferences = AppPreferences(appContext),
+            ) as T
+          }
+        },
+      )
       val designLanguage by chessViewModel.designLanguage.collectAsStateWithLifecycle()
       val materialPalette by chessViewModel.materialPalette.collectAsStateWithLifecycle()
       val themeBrightness by chessViewModel.themeBrightness.collectAsStateWithLifecycle()

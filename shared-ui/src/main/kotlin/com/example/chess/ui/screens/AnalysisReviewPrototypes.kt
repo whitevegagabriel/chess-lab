@@ -1,6 +1,6 @@
 package com.example.chess.ui.screens
 
-import androidx.activity.compose.BackHandler
+import com.example.chess.platform.PlatformBackHandler
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -172,10 +172,10 @@ internal fun PeekAndPullAnalysisLayout(
   var activePointerRootY by remember { mutableFloatStateOf(0f) }
   var activePointerIdValue by remember { mutableStateOf<Long?>(null) }
 
-  BackHandler(enabled = state.isExploring) {
+  PlatformBackHandler(enabled = state.isExploring) {
     onExitExploration()
   }
-  BackHandler(enabled = detent != ReviewSheetDetent.PEEK) {
+  PlatformBackHandler(enabled = detent != ReviewSheetDetent.PEEK) {
     detent = ReviewSheetDetent.PEEK
   }
 

@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.chess.knightlab.qzxvrm"
     minSdk = 26
     targetSdk = 36
-    versionCode = 33
-    versionName = "33.0"
+    versionCode = 34
+    versionName = "34.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -63,6 +63,14 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+  }
+  androidResources {
+    noCompress += "nnue"
+  }
+  sourceSets {
+    getByName("main") {
+      kotlin.directories.add("../shared-ui/src/main/kotlin")
+    }
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {

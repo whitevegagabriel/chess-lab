@@ -24,8 +24,8 @@ import kotlin.random.Random
 @CrossPlatformGap(
   target = PlatformTarget.ANDROID,
   capability = PlatformCapability.STOCKFISH_ENGINE,
-  dropInContract = "Ship full dual-net NNUE or a matching smallnet_only Linux/Desktop binary for bit-for-bit eval parity",
-  notes = "libstockfish.so (x86_64, arm64-v8a, armeabi-v7a) exposes nativeSearchWithLimits with limits.nodes, limits.searchmoves, and atomic search_clear; Android uses smallnet_only.patch (nn-37f18f62d772.nnue) while Desktop/CLI defaults to full dual-net.",
+  dropInContract = "iOS: cinterop static lib + Obj-C bridge; Web: Wasm Web Worker; Android/Desktop/CLI now share unpatched Stockfish 17.1 dual-net NNUE",
+  notes = "libstockfish.so (x86_64, arm64-v8a, armeabi-v7a) is built from unpatched Stockfish 17.1 with dual-net NNUE (nn-1c0000000000.nnue + nn-37f18f62d772.nnue) and nativeSearchWithLimits (limits.nodes, limits.searchmoves, atomic search_clear), matching Desktop/CLI CANONICAL_FULL_D12.",
 )
 class StockfishChessEngine(
   private val nnueDirectoryProvider: PlatformNnueDirectoryProvider,
@@ -67,7 +67,7 @@ class StockfishChessEngine(
   override val supportsMultiPv: Boolean get() = true
   override val supportsNodeLimit: Boolean get() = true
   override val supportsSearchMoves: Boolean get() = true
-  override val engineProfile: EngineProfileSpec get() = CrossPlatformEngineProfiles.ANDROID_SMALLNET_D12
+  override val engineProfile: EngineProfileSpec get() = CrossPlatformEngineProfiles.CANONICAL_FULL_D12
   override val recommendedAnalysisDepth: Int get() = engineProfile.depth
   override val recommendedAnalysisTimeMs: Long get() = engineProfile.safetyMovetimeMs
   override val recommendedBranchDepth: Int get() = engineProfile.depth

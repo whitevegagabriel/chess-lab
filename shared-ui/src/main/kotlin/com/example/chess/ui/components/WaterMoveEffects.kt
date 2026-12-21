@@ -1,11 +1,5 @@
 package com.example.chess.ui.components
 
-import android.graphics.Bitmap
-import android.graphics.BitmapShader
-import android.graphics.RenderEffect
-import android.graphics.RuntimeShader
-import android.graphics.Shader
-import android.os.Build
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -20,12 +14,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import com.example.chess.platform.PlatformUi
+import com.example.chess.platform.PlatformWaterBoardRefractionDriver
 import com.example.ui.theme.WaterPieceTokens
 import kotlinx.coroutines.channels.Channel
 import kotlin.math.PI
@@ -143,21 +137,18 @@ internal class WaterBoardSimulation {
 
   private val wakeChannel = Channel<Unit>(Channel.CONFLATED)
   private val wavePixels = IntArray(gridSize * gridSize)
-  private val waveBitmap: Bitmap = Bitmap.createBitmap(gridSize, gridSize, Bitmap.Config.ARGB_8888)
-  private val waveBitmapShader = BitmapShader(waveBitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-
-  private val refractShader: RuntimeShader? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-    runCatching { RuntimeShader(BOARD_REFRACT_AGSL) }.getOrNull()
-  } else {
-    null
-  }
+  private val refractionDriver: PlatformWaterBoardRefractionDriver? =
+    PlatformUi.current.createWaterBoardRefractionDriver(
+      gridSize = gridSize,
+      agslSource = BOARD_REFRACT_AGSL,
+    )
 
   private var wakeSpawnAccum = 0f
   private var seedCounter = 1
 
   init {
     waveField.rasterizeField(wavePixels, normalScale = 112f, causticScale = 230f)
-    waveBitmap.setPixels(wavePixels, 0, gridSize, 0, 0, gridSize, gridSize)
+    refractionDriver?.updatePixels(wavePixels, gridSize)
   }
 
   private fun syncDropletState() {
@@ -176,7 +167,7 @@ internal class WaterBoardSimulation {
     phaseTimeSec = 0f
     syncDropletState()
     waveField.rasterizeField(wavePixels, normalScale = 112f, causticScale = 230f)
-    waveBitmap.setPixels(wavePixels, 0, gridSize, 0, 0, gridSize, gridSize)
+    refractionDriver?.updatePixels(wavePixels, gridSize)
     frameTick++
   }
 
@@ -364,7 +355,7 @@ internal class WaterBoardSimulation {
 
           if (boardWavesActive) {
             waveField.rasterizeField(wavePixels, normalScale = 112f, causticScale = 230f)
-            waveBitmap.setPixels(wavePixels, 0, gridSize, 0, 0, gridSize, gridSize)
+            refractionDriver?.updatePixels(wavePixels, gridSize)
           }
           syncDropletState()
           frameTick++
@@ -378,7 +369,7 @@ internal class WaterBoardSimulation {
         if (!keepGoing) {
           waveField.clear()
           waveField.rasterizeField(wavePixels, normalScale = 112f, causticScale = 230f)
-          waveBitmap.setPixels(wavePixels, 0, gridSize, 0, 0, gridSize, gridSize)
+          refractionDriver?.updatePixels(wavePixels, gridSize)
           syncDropletState()
           frameTick++
           break
@@ -388,33 +379,14 @@ internal class WaterBoardSimulation {
   }
 
   fun refractionModifier(enabled: Boolean): Modifier {
-    if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return Modifier
-    val shader = refractShader ?: return Modifier
-    return Modifier.graphicsLayer {
-      @Suppress("UNUSED_VARIABLE")
-      val tick = frameTick
-      val w = size.width
-      val h = size.height
-      if (w <= 1f || h <= 1f) return@graphicsLayer
-
-      if (waveField.maxAmplitude() < 0.003f) {
-        renderEffect = null
-        return@graphicsLayer
-      }
-      shader.setFloatUniform("resolution", w, h)
-      shader.setFloatUniform("gridSize", gridSize.toFloat(), gridSize.toFloat())
-      shader.setFloatUniform("refractStrength", 9.dp.toPx())
-      shader.setFloatUniform("specularStrength", 1.15f)
-      shader.setFloatUniform(
-        "causticTint",
-        WaterPieceTokens.splashFoam.red,
-        WaterPieceTokens.splashFoam.green,
-        WaterPieceTokens.splashFoam.blue,
-        1f,
-      )
-      shader.setInputBuffer("waveMap", waveBitmapShader)
-      renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
-    }
+    val driver = refractionDriver ?: return Modifier
+    return driver.refractionModifier(
+      enabled = enabled,
+      gridSize = gridSize,
+      frameTick = { frameTick },
+      hasActiveWave = { waveField.maxAmplitude() >= 0.003f },
+      causticTint = WaterPieceTokens.splashFoam,
+    )
   }
 
   /**

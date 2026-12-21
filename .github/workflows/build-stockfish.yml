@@ -7,11 +7,6 @@ on:
         description: "Comma-separated Android ABIs to build"
         required: false
         default: "x86_64,arm64-v8a,armeabi-v7a"
-      build_linux_smallnet:
-        description: "Also build matching smallnet_only Linux binary"
-        required: false
-        type: boolean
-        default: true
 
 jobs:
   build:
@@ -23,17 +18,8 @@ jobs:
       - name: Set up Android SDK command-line tools
         uses: android-actions/setup-android@v3
 
-      - name: Install host compiler for Linux smallnet parity binary
-        if: ${{ inputs.build_linux_smallnet }}
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang
-
       - name: Rebuild and verify Stockfish binaries
-        run: |
-          ARGS=(--force --abis "${{ inputs.abis }}")
-          if [[ "${{ inputs.build_linux_smallnet }}" == "true" ]]; then
-            ARGS+=(--linux-smallnet)
-          fi
-          bash app/src/main/cpp/build_android_all.sh "${ARGS[@]}"
+        run: bash app/src/main/cpp/build_android_all.sh --force --abis "${{ inputs.abis }}"
 
       - name: Verify manifest & binaries
         run: bash app/src/main/cpp/build_android_all.sh --verify-only --abis "${{ inputs.abis }}"
@@ -45,4 +31,3 @@ jobs:
           path: |
             app/src/main/jniLibs/*/libstockfish.so
             app/src/main/cpp/stockfish_build_manifest.json
-            .tools/sf_linux/stockfish-smallnet

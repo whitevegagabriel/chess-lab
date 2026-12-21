@@ -8,29 +8,12 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.View
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
+import com.example.chess.platform.PlatformChessHapticPlayer
 
-enum class ChessHaptic {
-  PICKUP,
-  MOVE,
-  CAPTURE,
-  CASTLE,
-  CHECK,
-  CHECKMATE,
-  GAME_END,
-  STEP,
-  ILLEGAL,
-  NOTABLE_GOOD,
-  NOTABLE_WARN,
-}
-
-class ChessHapticPlayer(
+class AndroidChessHapticPlayer(
   context: Context,
   private val view: View,
-) {
+) : PlatformChessHapticPlayer {
   private val vibrator: Vibrator? = runCatching {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       context.getSystemService(VibratorManager::class.java)?.defaultVibrator
@@ -40,7 +23,7 @@ class ChessHapticPlayer(
     }
   }.getOrNull()
 
-  fun play(type: ChessHaptic, enabled: Boolean) {
+  override fun play(type: ChessHaptic, enabled: Boolean) {
     if (!enabled) return
     val vib = vibrator
     if (vib == null || !vib.hasVibrator()) {
@@ -66,7 +49,6 @@ class ChessHapticPlayer(
 
   private fun tryPlayComposition(vib: Vibrator, type: ChessHaptic): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
-
     val hasThud = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
       vib.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_THUD)
     val hasClickAndTick = vib.areAllPrimitivesSupported(
@@ -77,15 +59,9 @@ class ChessHapticPlayer(
 
     val comp = VibrationEffect.startComposition()
     when (type) {
-      ChessHaptic.PICKUP -> {
-        comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.38f)
-      }
-      ChessHaptic.STEP -> {
-        comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.30f)
-      }
-      ChessHaptic.MOVE -> {
-        comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.68f)
-      }
+      ChessHaptic.PICKUP -> comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.38f)
+      ChessHaptic.STEP -> comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.30f)
+      ChessHaptic.MOVE -> comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.68f)
       ChessHaptic.CAPTURE -> {
         if (hasThud && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
           comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, 0.94f)
@@ -121,9 +97,7 @@ class ChessHapticPlayer(
         comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.55f)
         comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.85f, 36)
       }
-      ChessHaptic.NOTABLE_WARN -> {
-        comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.72f)
-      }
+      ChessHaptic.NOTABLE_WARN -> comp.addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.72f)
     }
 
     dispatchEffect(vib, comp.compose())
@@ -136,52 +110,26 @@ class ChessHapticPlayer(
       ChessHaptic.PICKUP, ChessHaptic.STEP, ChessHaptic.ILLEGAL -> VibrationEffect.EFFECT_TICK
       ChessHaptic.MOVE, ChessHaptic.GAME_END, ChessHaptic.NOTABLE_WARN -> VibrationEffect.EFFECT_CLICK
       ChessHaptic.CAPTURE -> VibrationEffect.EFFECT_HEAVY_CLICK
-      ChessHaptic.CASTLE, ChessHaptic.CHECK, ChessHaptic.CHECKMATE, ChessHaptic.NOTABLE_GOOD -> {
+      ChessHaptic.CASTLE, ChessHaptic.CHECK, ChessHaptic.CHECKMATE, ChessHaptic.NOTABLE_GOOD ->
         VibrationEffect.EFFECT_DOUBLE_CLICK
-      }
     }
     dispatchEffect(vib, VibrationEffect.createPredefined(effectId))
     return true
   }
 
   private fun playWaveform(vib: Vibrator, type: ChessHaptic) {
-    val ampSupported = vib.hasAmplitudeControl()
-    val effect = if (ampSupported) {
+    val effect = if (vib.hasAmplitudeControl()) {
       when (type) {
         ChessHaptic.PICKUP -> VibrationEffect.createOneShot(8L, 85)
         ChessHaptic.STEP -> VibrationEffect.createOneShot(6L, 70)
         ChessHaptic.MOVE -> VibrationEffect.createOneShot(14L, 150)
         ChessHaptic.CAPTURE -> VibrationEffect.createOneShot(22L, 240)
-        ChessHaptic.CASTLE -> VibrationEffect.createWaveform(
-          longArrayOf(0L, 12L, 34L, 16L),
-          intArrayOf(0, 145, 0, 185),
-          -1,
-        )
-        ChessHaptic.CHECK -> VibrationEffect.createWaveform(
-          longArrayOf(0L, 16L, 36L, 22L),
-          intArrayOf(0, 210, 0, 250),
-          -1,
-        )
-        ChessHaptic.CHECKMATE -> VibrationEffect.createWaveform(
-          longArrayOf(0L, 18L, 54L, 26L),
-          intArrayOf(0, 230, 0, 255),
-          -1,
-        )
-        ChessHaptic.GAME_END -> VibrationEffect.createWaveform(
-          longArrayOf(0L, 14L, 50L, 12L),
-          intArrayOf(0, 165, 0, 115),
-          -1,
-        )
-        ChessHaptic.ILLEGAL -> VibrationEffect.createWaveform(
-          longArrayOf(0L, 9L, 28L, 9L),
-          intArrayOf(0, 105, 0, 105),
-          -1,
-        )
-        ChessHaptic.NOTABLE_GOOD -> VibrationEffect.createWaveform(
-          longArrayOf(0L, 11L, 36L, 18L),
-          intArrayOf(0, 135, 0, 210),
-          -1,
-        )
+        ChessHaptic.CASTLE -> VibrationEffect.createWaveform(longArrayOf(0L, 12L, 34L, 16L), intArrayOf(0, 145, 0, 185), -1)
+        ChessHaptic.CHECK -> VibrationEffect.createWaveform(longArrayOf(0L, 16L, 36L, 22L), intArrayOf(0, 210, 0, 250), -1)
+        ChessHaptic.CHECKMATE -> VibrationEffect.createWaveform(longArrayOf(0L, 18L, 54L, 26L), intArrayOf(0, 230, 0, 255), -1)
+        ChessHaptic.GAME_END -> VibrationEffect.createWaveform(longArrayOf(0L, 14L, 50L, 12L), intArrayOf(0, 165, 0, 115), -1)
+        ChessHaptic.ILLEGAL -> VibrationEffect.createWaveform(longArrayOf(0L, 9L, 28L, 9L), intArrayOf(0, 105, 0, 105), -1)
+        ChessHaptic.NOTABLE_GOOD -> VibrationEffect.createWaveform(longArrayOf(0L, 11L, 36L, 18L), intArrayOf(0, 135, 0, 210), -1)
         ChessHaptic.NOTABLE_WARN -> VibrationEffect.createOneShot(15L, 165)
       }
     } else {
@@ -199,7 +147,6 @@ class ChessHapticPlayer(
         ChessHaptic.NOTABLE_WARN -> VibrationEffect.createOneShot(15L, VibrationEffect.DEFAULT_AMPLITUDE)
       }
     }
-
     dispatchEffect(vib, effect)
   }
 
@@ -219,30 +166,10 @@ class ChessHapticPlayer(
     val constant = when (type) {
       ChessHaptic.PICKUP, ChessHaptic.STEP -> HapticFeedbackConstants.CLOCK_TICK
       ChessHaptic.MOVE, ChessHaptic.CASTLE, ChessHaptic.NOTABLE_WARN -> HapticFeedbackConstants.KEYBOARD_TAP
-      ChessHaptic.ILLEGAL -> {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-          HapticFeedbackConstants.REJECT
-        } else {
-          HapticFeedbackConstants.CLOCK_TICK
-        }
-      }
-      ChessHaptic.CAPTURE, ChessHaptic.CHECK, ChessHaptic.CHECKMATE, ChessHaptic.GAME_END, ChessHaptic.NOTABLE_GOOD -> {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-          HapticFeedbackConstants.CONFIRM
-        } else {
-          HapticFeedbackConstants.LONG_PRESS
-        }
-      }
+      ChessHaptic.ILLEGAL -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.CLOCK_TICK
+      ChessHaptic.CAPTURE, ChessHaptic.CHECK, ChessHaptic.CHECKMATE, ChessHaptic.GAME_END, ChessHaptic.NOTABLE_GOOD ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS
     }
     view.performHapticFeedback(constant)
-  }
-}
-
-@Composable
-fun rememberChessHapticPlayer(): ChessHapticPlayer {
-  val context = LocalContext.current
-  val view = LocalView.current
-  return remember(context, view) {
-    ChessHapticPlayer(context, view)
   }
 }

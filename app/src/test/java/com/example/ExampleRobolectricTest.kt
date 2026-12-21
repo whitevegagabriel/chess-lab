@@ -79,7 +79,7 @@ class ExampleRobolectricTest {
     org.junit.Assert.assertTrue(com.example.chess.storage.AppPreferences(context).isHapticsEnabled())
 
     val dummyView = android.view.View(context)
-    val player = com.example.chess.ui.haptics.ChessHapticPlayer(context, dummyView)
+    val player = com.example.chess.ui.haptics.AndroidChessHapticPlayer(context, dummyView)
     player.play(com.example.chess.ui.haptics.ChessHaptic.CAPTURE, enabled = false)
     player.play(com.example.chess.ui.haptics.ChessHaptic.CHECKMATE, enabled = true)
     player.play(com.example.chess.ui.haptics.ChessHaptic.ILLEGAL, enabled = true)

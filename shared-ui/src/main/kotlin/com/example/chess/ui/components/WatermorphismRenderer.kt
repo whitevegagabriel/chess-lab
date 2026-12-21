@@ -1,10 +1,5 @@
 package com.example.chess.ui.components
 
-import android.graphics.Bitmap
-import android.graphics.BitmapShader
-import android.graphics.RuntimeShader
-import android.graphics.Shader
-import android.os.Build
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
@@ -24,11 +19,8 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
@@ -43,6 +35,8 @@ import androidx.compose.foundation.shape.GenericShape
 import com.example.chess.platform.CrossPlatformGap
 import com.example.chess.platform.PlatformCapability
 import com.example.chess.platform.PlatformTarget
+import com.example.chess.platform.PlatformUi
+import com.example.chess.platform.PlatformWaterSurfaceDriver
 import com.example.ui.theme.KnightLabStyle
 import kotlinx.coroutines.channels.Channel
 import kotlin.math.PI
@@ -219,19 +213,12 @@ class WaterDropletState internal constructor(
 
   private val wakeChannel = Channel<Unit>(Channel.CONFLATED)
   private val wavePixels = IntArray(gridCols * gridRows)
-  internal val waveBitmap: Bitmap = Bitmap.createBitmap(gridCols, gridRows, Bitmap.Config.ARGB_8888)
-  internal val waveImageBitmap: ImageBitmap = waveBitmap.asImageBitmap()
-  internal val waveBitmapShader: BitmapShader = BitmapShader(
-    waveBitmap,
-    Shader.TileMode.CLAMP,
-    Shader.TileMode.CLAMP,
-  )
-
-  internal val surfaceShader: RuntimeShader? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-    runCatching { RuntimeShader(DROPLET_SURFACE_AGSL) }.getOrNull()
-  } else {
-    null
-  }
+  internal val surfaceDriver: PlatformWaterSurfaceDriver? =
+    PlatformUi.current.createWaterSurfaceDriver(
+      gridCols = gridCols,
+      gridRows = gridRows,
+      agslSource = DROPLET_SURFACE_AGSL,
+    )
 
   internal var refractStrengthDp: Float = 5.0f
   internal var fresnelStrength: Float = 0.70f
@@ -243,7 +230,7 @@ class WaterDropletState internal constructor(
 
   init {
     waveField.rasterizeField(wavePixels)
-    waveBitmap.setPixels(wavePixels, 0, gridCols, 0, 0, gridCols, gridRows)
+    surfaceDriver?.updatePixels(wavePixels, gridCols, gridRows)
   }
 
   internal fun wakePhysicsLoop() {
@@ -395,7 +382,7 @@ class WaterDropletState internal constructor(
           membrane.step(dt)
           waveField.step(dt)
           waveField.rasterizeField(wavePixels)
-          waveBitmap.setPixels(wavePixels, 0, gridCols, 0, 0, gridCols, gridRows)
+          surfaceDriver?.updatePixels(wavePixels, gridCols, gridRows)
           frameTick++
 
           isPressed ||
@@ -407,7 +394,7 @@ class WaterDropletState internal constructor(
           waveField.clear()
           membrane.clear()
           waveField.rasterizeField(wavePixels)
-          waveBitmap.setPixels(wavePixels, 0, gridCols, 0, 0, gridCols, gridRows)
+          surfaceDriver?.updatePixels(wavePixels, gridCols, gridRows)
           frameTick++
           break
         }
@@ -874,42 +861,25 @@ internal fun DrawScope.drawWaterDropletSurface(
   val causticDotColor = (if (isAccentButton) Color(0xFFD6F7FF) else accentTint)
     .copy(alpha = (if (isAccentButton) 0.14f else 0.12f) * alpha)
 
-  val activeShader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-    rippleState?.surfaceShader
-  } else {
-    null
-  }
+  val driver = rippleState?.surfaceDriver
   val waveActive = rippleState != null && (isPressed || rippleState.waveField.maxAmplitude() > 0.004f)
+  val drewShader = rippleState != null && driver != null && driver.supportsShader() && waveActive &&
+    driver.drawShaderSurface(
+      scope = this,
+      gridCols = rippleState.gridCols,
+      gridRows = rippleState.gridRows,
+      cornerRadiusPx = cornerRadiusPx,
+      topTint = topTint,
+      midTint = midTint,
+      bottomTint = bottomTint,
+      causticDotColor = causticDotColor,
+      accentTint = accentTint,
+      refractStrengthDp = rippleState.refractStrengthDp.dp,
+      fresnelStrength = rippleState.fresnelStrength,
+      isPressed = isPressed,
+    )
 
-  if (rippleState != null && activeShader != null && waveActive) {
-    activeShader.setFloatUniform("resolution", w, h)
-    activeShader.setFloatUniform("gridSize", rippleState.gridCols.toFloat(), rippleState.gridRows.toFloat())
-    activeShader.setFloatUniform("cornerRadiusPx", cornerRadiusPx)
-    activeShader.setFloatUniform("topColor", topTint.red, topTint.green, topTint.blue, topTint.alpha)
-    activeShader.setFloatUniform("midColor", midTint.red, midTint.green, midTint.blue, midTint.alpha)
-    activeShader.setFloatUniform("bottomColor", bottomTint.red, bottomTint.green, bottomTint.blue, bottomTint.alpha)
-    activeShader.setFloatUniform(
-      "causticColor",
-      causticDotColor.red,
-      causticDotColor.green,
-      causticDotColor.blue,
-      causticDotColor.alpha,
-    )
-    activeShader.setFloatUniform(
-      "accentTint",
-      accentTint.red,
-      accentTint.green,
-      accentTint.blue,
-      accentTint.alpha,
-    )
-    activeShader.setFloatUniform("refractStrength", rippleState.refractStrengthDp.dp.toPx())
-    activeShader.setFloatUniform("fresnelStrength", rippleState.fresnelStrength)
-    activeShader.setFloatUniform("pressDepth", if (isPressed) 1f else 0f)
-    activeShader.setFloatUniform("dispersionPx", 1.15.dp.toPx())
-    activeShader.setFloatUniform("maxRimPx", 12.dp.toPx())
-    activeShader.setInputBuffer("waveMap", rippleState.waveBitmapShader)
-    drawRect(brush = ShaderBrush(activeShader))
-  } else {
+  if (!drewShader) {
     drawRect(
       brush = Brush.linearGradient(
         colors = listOf(topTint, midTint, bottomTint),
@@ -934,8 +904,8 @@ internal fun DrawScope.drawWaterDropletSurface(
       center = causticCenter,
     )
 
-    // Real physical wave crests/troughs rendered from solver heightfield on pre-API 33 devices
-    if (rippleState != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+    // Real physical wave crests/troughs rendered from solver heightfield on Desktop & pre-API 33 devices
+    if (rippleState != null && (driver == null || !driver.supportsShader())) {
       val peak = rippleState.waveField.maxAmplitude()
       if (peak > 0.008f) {
         drawWaterWaveFieldFallback(

@@ -1,6 +1,5 @@
 package com.example.chess.ui.components
 
-import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -77,19 +76,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.chess.debug.TestDataHooks
 import com.example.chess.model.DesignLanguage
 import com.example.chess.model.MaterialPalette
 import com.example.chess.model.MistakeReviewThreshold
 import com.example.chess.model.RatingScale
 import com.example.chess.model.ThemeBrightness
-import com.example.chess.storage.AppErrorLogger
+import com.example.chess.platform.PlatformUi
 import com.example.ui.theme.KnightLabTheme
 import com.example.ui.theme.rememberPlatformDynamicScheme
 import com.example.ui.theme.resolveM3IsDark
@@ -128,10 +125,10 @@ fun SettingsDialog(
   onDismiss: () -> Unit,
 ) {
   val style = KnightLabTheme.style
-  val context = LocalContext.current
+  val platformUi = PlatformUi.current
   val clipboardManager = LocalClipboardManager.current
   var activePage by remember { mutableStateOf(SettingsPage.MAIN) }
-  var failureLogsText by remember { mutableStateOf(AppErrorLogger.readLogs(context)) }
+  var failureLogsText by remember { mutableStateOf(platformUi.readFailureLogs()) }
   var copiedFailureLogs by remember { mutableStateOf(false) }
   var copiedSamplePgn by remember { mutableStateOf(false) }
   val isM3 = designLanguage == DesignLanguage.MATERIAL_EXPRESSIVE
@@ -141,11 +138,11 @@ fun SettingsDialog(
   val eloScrollState = rememberScrollState()
   val mistakeScrollState = rememberScrollState()
   val failureLogsScrollState = rememberScrollState()
-  val logEntryCount = remember(failureLogsText) { AppErrorLogger.countEntries(failureLogsText) }
-  androidx.compose.runtime.LaunchedEffect(context) {
+  val logEntryCount = remember(failureLogsText) { platformUi.countFailureLogEntries(failureLogsText) }
+  androidx.compose.runtime.LaunchedEffect(platformUi) {
     failureLogsText = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-      AppErrorLogger.syncDiagnostics(context)
-      AppErrorLogger.readLogs(context)
+      platformUi.syncFailureLogs()
+      platformUi.readFailureLogs()
     }
   }
 
@@ -604,7 +601,7 @@ fun SettingsDialog(
 
         ThemedDivider()
 
-        val logCount = remember(failureLogsText) { AppErrorLogger.countEntries(failureLogsText) }
+        val logCount = remember(failureLogsText) { platformUi.countFailureLogEntries(failureLogsText) }
         val logRowDroplet = if (isWater) rememberWaterDropletState(gridCols = 28, gridRows = 14) else null
         Row(
           modifier = Modifier
@@ -632,7 +629,7 @@ fun SettingsDialog(
               },
             )
             .clickable {
-              failureLogsText = AppErrorLogger.readLogs(context)
+              failureLogsText = platformUi.readFailureLogs()
               copiedFailureLogs = false
               activePage = SettingsPage.FAILURE_LOGS
             }
@@ -669,7 +666,7 @@ fun SettingsDialog(
           )
         }
 
-        if (TestDataHooks.isAvailable) {
+        if (platformUi.sampleDataAvailable) {
           ThemedDivider()
 
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -736,7 +733,7 @@ fun SettingsDialog(
               }
               ThemedDialogActionPill(
                 onClick = {
-                  clipboardManager.setText(AnnotatedString(TestDataHooks.samplePgnForClipboard))
+                  clipboardManager.setText(AnnotatedString(platformUi.samplePgnForClipboard))
                   copiedSamplePgn = true
                 },
                 prominent = copiedSamplePgn,
@@ -811,7 +808,7 @@ fun SettingsDialog(
               }
               OutlinedButton(
                 onClick = {
-                  clipboardManager.setText(AnnotatedString(TestDataHooks.samplePgnForClipboard))
+                  clipboardManager.setText(AnnotatedString(platformUi.samplePgnForClipboard))
                   copiedSamplePgn = true
                 },
                 shape = buttonShape,
@@ -1208,12 +1205,7 @@ fun SettingsDialog(
                     OutlinedButton(
                       onClick = {
                         runCatching {
-                          val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "Chess Lab Failure Logs")
-                            putExtra(Intent.EXTRA_TEXT, failureLogsText)
-                          }
-                          context.startActivity(Intent.createChooser(shareIntent, "Share failure logs"))
+                          platformUi.shareText("Chess Lab Failure Logs", failureLogsText)
                         }
                       },
                       shape = themedControlShape(style, isM3),
@@ -1238,7 +1230,7 @@ fun SettingsDialog(
                     }
                     OutlinedButton(
                       onClick = {
-                        AppErrorLogger.clearLogs(context)
+                        platformUi.clearFailureLogs()
                         failureLogsText = ""
                         copiedFailureLogs = false
                       },

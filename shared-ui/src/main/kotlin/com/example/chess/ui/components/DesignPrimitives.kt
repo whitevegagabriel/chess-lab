@@ -1,6 +1,5 @@
 package com.example.chess.ui.components
 
-import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -94,7 +93,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -103,6 +101,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.chess.model.DesignLanguage
+import com.example.chess.platform.PlatformUi
 import com.example.ui.theme.KnightLabStyle
 import com.example.ui.theme.KnightLabTheme
 import com.example.ui.theme.contrastInkOn
@@ -834,7 +833,7 @@ fun ThemedPrimaryButton(
 ) {
   val style = KnightLabTheme.style
   val hapticsEnabled = KnightLabTheme.hapticsEnabled
-  val view = LocalView.current
+  val haptics = PlatformUi.current.rememberFeedbackHaptics()
   val interactionSource = remember { MutableInteractionSource() }
   val isPressed by interactionSource.collectIsPressedAsState()
 
@@ -844,7 +843,7 @@ fun ThemedPrimaryButton(
 
   LaunchedEffect(isPressed) {
     if (isPressed && enabled && hapticsEnabled) {
-      view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+      haptics.tap()
     }
   }
 
@@ -1123,7 +1122,7 @@ fun ThemedChoiceTile(
 ) {
   val style = KnightLabTheme.style
   val hapticsEnabled = KnightLabTheme.hapticsEnabled
-  val view = LocalView.current
+  val haptics = PlatformUi.current.rememberFeedbackHaptics()
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val isWater = style.language == DesignLanguage.WATERMORPHISM
   val waterState = if (isWater) rememberWaterDropletState(gridCols = 30, gridRows = 20) else null
@@ -1308,7 +1307,7 @@ fun ThemedChoiceTile(
       )
       .clickable {
         if (hapticsEnabled) {
-          view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+          haptics.tick()
         }
         onClick()
       },
@@ -1343,7 +1342,7 @@ fun ThemedStrengthSlider(
 ) {
   val style = KnightLabTheme.style
   val hapticsEnabled = KnightLabTheme.hapticsEnabled
-  val view = LocalView.current
+  val haptics = PlatformUi.current.rememberFeedbackHaptics()
   val currentMax by rememberUpdatedState(maxIndex.coerceAtLeast(1))
   val currentCallback by rememberUpdatedState(onValueIndexChange)
   val lastNotch = remember { mutableStateOf(valueIndex) }
@@ -1431,7 +1430,7 @@ fun ThemedStrengthSlider(
           }
           val next = xToIndex(offset.x)
           if (next != lastNotch.value && hapticsEnabled) {
-            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            haptics.tick()
           }
           lastNotch.value = next
           currentCallback(next)
@@ -1484,7 +1483,7 @@ fun ThemedStrengthSlider(
           }
           val next = xToIndex(change.position.x)
           if (next != lastNotch.value && hapticsEnabled) {
-            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            haptics.tick()
           }
           lastNotch.value = next
           currentCallback(next)

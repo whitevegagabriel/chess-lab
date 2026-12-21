@@ -14,7 +14,7 @@ import com.example.chess.platform.PlatformTarget
   target = PlatformTarget.ANDROID,
   capability = PlatformCapability.STOCKFISH_ENGINE,
   dropInContract = "iOS: cinterop static lib + Obj-C bridge; Desktop: UciProcessChessEngine or JNI; Web: Wasm Web Worker",
-  notes = "Android loads libstockfish.so built per ABI (arm64-v8a, armeabi-v7a, x86_64) with smallnet_only.patch, limits.nodes, and limits.searchmoves support.",
+  notes = "Android loads libstockfish.so built per ABI (arm64-v8a, armeabi-v7a, x86_64) from unpatched Stockfish 17.1 dual-net NNUE with limits.nodes and limits.searchmoves support.",
 )
 object StockfishJni {
   val loadError: Throwable?

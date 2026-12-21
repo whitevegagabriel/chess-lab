@@ -1,6 +1,6 @@
 package com.example.chess.ui.screens
 
-import androidx.activity.compose.BackHandler
+import com.example.chess.platform.PlatformBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -165,7 +165,7 @@ fun GameScreen(
   onBoardAnimatingChanged: (Boolean) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
-  BackHandler(onBack = onNavigateBack)
+  PlatformBackHandler(onBack = onNavigateBack)
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val isWater = style.language == DesignLanguage.WATERMORPHISM

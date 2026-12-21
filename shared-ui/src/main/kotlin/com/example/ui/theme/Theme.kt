@@ -1,14 +1,11 @@
 package com.example.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -16,13 +13,13 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.chess.model.DesignLanguage
 import com.example.chess.model.MaterialPalette
 import com.example.chess.model.ThemeBrightness
+import com.example.chess.platform.PlatformUi
 
 @Immutable
 data class KnightLabStyle(
@@ -729,9 +726,7 @@ fun rememberPlatformDynamicScheme(
   isDark: Boolean,
 ): ColorScheme? {
   if (palette != MaterialPalette.DYNAMIC) return null
-  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
-  val context = LocalContext.current
-  return if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+  return PlatformUi.current.rememberDynamicColorScheme(isDark)
 }
 
 @Composable

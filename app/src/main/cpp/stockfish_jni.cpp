@@ -24,8 +24,10 @@
 namespace {
 
 constexpr const char* kLogTag = "StockfishJNI";
+constexpr const char* kBigNetFilename = "nn-1c0000000000.nnue";
 constexpr const char* kSmallNetFilename = "nn-37f18f62d772.nnue";
-constexpr std::streamoff kMinNnueBytes = 1000000;
+constexpr std::streamoff kMinBigNnueBytes = 50000000;
+constexpr std::streamoff kMinSmallNnueBytes = 1000000;
 
 std::once_flag gStaticInitOnce;
 std::mutex gEnginePtrMutex;
@@ -265,17 +267,21 @@ Java_com_example_chess_engine_StockfishJni_nativeInit(
         dirPath.push_back('/');
     }
 
-    std::string nnueFullPath = dirPath + kSmallNetFilename;
-    {
-        std::ifstream nnueCheck(nnueFullPath, std::ios::binary | std::ios::ate);
-        if (!nnueCheck.is_open() || nnueCheck.tellg() < kMinNnueBytes) {
+    auto checkNnueFile = [](const std::string& path, std::streamoff minBytes) {
+        std::ifstream nnueCheck(path, std::ios::binary | std::ios::ate);
+        if (!nnueCheck.is_open() || nnueCheck.tellg() < minBytes) {
             __android_log_print(
                 ANDROID_LOG_ERROR,
                 kLogTag,
                 "Missing or invalid NNUE file at %s",
-                nnueFullPath.c_str());
-            return JNI_FALSE;
+                path.c_str());
+            return false;
         }
+        return true;
+    };
+    if (!checkNnueFile(dirPath + kBigNetFilename, kMinBigNnueBytes) ||
+        !checkNnueFile(dirPath + kSmallNetFilename, kMinSmallNnueBytes)) {
+        return JNI_FALSE;
     }
 
     std::call_once(gStaticInitOnce, []() {
@@ -295,6 +301,7 @@ Java_com_example_chess_engine_StockfishJni_nativeInit(
     setOptionValue(*newEngine, "Hash", "32");
     setOptionValue(*newEngine, "Threads", "1");
     setOptionValue(*newEngine, "UCI_ShowWDL", "true");
+    newEngine->verify_networks();
 
     {
         std::lock_guard<std::mutex> searchLock(gSearchMutex);

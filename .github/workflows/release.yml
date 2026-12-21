@@ -1,0 +1,282 @@
+name: Release Artifacts (Android, Linux, Windows)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to rebuild and republish (e.g. v1.2.0)'
+        required: true
+        type: string
+
+# If a release tag is force-moved to a new commit SHA while a previous build is still running,
+# cancel the stale run so only the latest SHA's binaries are uploaded to the release.
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  STOCKFISH_VERSION: sf_17.1
+  STOCKFISH_LINUX_ARCHIVE: stockfish-ubuntu-x86-64-avx2.tar
+  STOCKFISH_LINUX_URL: https://github.com/official-stockfish/Stockfish/releases/download/sf_17.1/stockfish-ubuntu-x86-64-avx2.tar
+  STOCKFISH_WINDOWS_ARCHIVE: stockfish-windows-x86-64-avx2.zip
+  STOCKFISH_WINDOWS_URL: https://github.com/official-stockfish/Stockfish/releases/download/sf_17.1/stockfish-windows-x86-64-avx2.zip
+
+jobs:
+  prepare:
+    name: Resolve Release Tag & Version
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      semver: ${{ steps.meta.outputs.semver }}
+      commit_sha: ${{ steps.meta.outputs.commit_sha }}
+    steps:
+      - name: Checkout target ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.sha }}
+
+      - name: Compute release metadata
+        id: meta
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          SEMVER="${TAG#v}"
+          if ! [[ "$SEMVER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            SEMVER="1.0.0"
+          fi
+          SHA="$(git rev-parse HEAD)"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "semver=$SEMVER" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "Releasing tag=$TAG semver=$SEMVER sha=$SHA"
+
+  android:
+    name: Build Android (APK + AAB)
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify pinned Stockfish 17.1 dual-net binaries & NNUE assets
+        run: bash app/src/main/cpp/build_android_all.sh --verify-only
+
+      - name: Build unsigned Android release packages (APK + AAB)
+        run: |
+          TAG="${{ needs.prepare.outputs.tag }}"
+          cat > "$RUNNER_TEMP/unsigned-release.init.gradle" << 'EOF'
+          allprojects { proj ->
+            if (proj.path == ':app') {
+              proj.afterEvaluate {
+                def androidExt = proj.extensions.findByName('android')
+                if (androidExt != null) {
+                  androidExt.buildTypes.getByName('release').signingConfig = null
+                }
+              }
+            }
+          }
+          EOF
+          ./gradlew -I "$RUNNER_TEMP/unsigned-release.init.gradle" :app:assembleRelease :app:bundleRelease --no-daemon
+          mkdir -p dist-android
+          APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
+          AAB="$(find app/build/outputs/bundle/release -maxdepth 1 -name '*.aab' | head -n 1)"
+          if [[ -z "$APK" ]]; then
+            echo "::error::Unsigned release APK not found in app/build/outputs/apk/release"
+            exit 1
+          fi
+          if [[ -z "$AAB" ]]; then
+            echo "::error::Unsigned release AAB not found in app/build/outputs/bundle/release"
+            exit 1
+          fi
+          cp "$APK" "dist-android/ChessLab-${TAG}-android-unsigned.apk"
+          cp "$AAB" "dist-android/ChessLab-${TAG}-android-unsigned.aab"
+          for pkg in dist-android/*.apk dist-android/*.aab; do
+            if unzip -l "$pkg" | grep -qiE 'META-INF/.*\.(RSA|DSA|EC|SF)$'; then
+              echo "::error::Expected unsigned package but found signature entries in $pkg"
+              exit 1
+            fi
+          done
+
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-artifacts
+          path: dist-android/*
+          if-no-files-found: error
+
+  linux:
+    name: Build Linux Desktop (DEB + Portable)
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+
+      - name: Install jpackage / deb dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dpkg-dev fakeroot libasound2t64 || sudo apt-get install -y --no-install-recommends dpkg-dev fakeroot libasound2
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Bundle pinned Stockfish 17.1 Linux binary
+        run: |
+          mkdir -p .tools/sf_linux desktopApp/stockfish-bundle/linux
+          curl -fL "$STOCKFISH_LINUX_URL" -o ".tools/${STOCKFISH_LINUX_ARCHIVE}"
+          tar -xf ".tools/${STOCKFISH_LINUX_ARCHIVE}" -C .tools/sf_linux
+          cp .tools/sf_linux/stockfish/stockfish-ubuntu-x86-64-avx2 desktopApp/stockfish-bundle/linux/stockfish
+          chmod +x desktopApp/stockfish-bundle/linux/stockfish
+
+      - name: Package native Linux DEB and portable app-image
+        run: |
+          TAG="${{ needs.prepare.outputs.tag }}"
+          VER="${{ needs.prepare.outputs.semver }}"
+          ./gradlew :desktopApp:packageDeb :desktopApp:createReleaseDistributable \
+            -PstockfishBundleDir="$PWD/desktopApp/stockfish-bundle" \
+            -PdesktopVersion="$VER" \
+            --no-daemon
+          mkdir -p dist-linux
+          cp desktopApp/build/compose/binaries/main-release/deb/*.deb "dist-linux/ChessLab-${TAG}-linux-x64.deb" || \
+            cp desktopApp/build/compose/binaries/main/deb/*.deb "dist-linux/ChessLab-${TAG}-linux-x64.deb"
+          APP_DIR="desktopApp/build/compose/binaries/main-release/app/chess-lab"
+          if [[ ! -d "$APP_DIR" ]]; then
+            APP_DIR="desktopApp/build/compose/binaries/main/app/chess-lab"
+          fi
+          tar -czf "dist-linux/ChessLab-${TAG}-linux-x64-portable.tar.gz" -C "$(dirname "$APP_DIR")" "$(basename "$APP_DIR")"
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-artifacts
+          path: dist-linux/*
+          if-no-files-found: error
+
+  windows:
+    name: Build Windows Desktop (MSI + EXE + Portable)
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - name: Checkout commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Bundle pinned Stockfish 17.1 Windows binary
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path ".tools/sf_win", "desktopApp/stockfish-bundle/windows" | Out-Null
+          Invoke-WebRequest -Uri $env:STOCKFISH_WINDOWS_URL -OutFile ".tools/$env:STOCKFISH_WINDOWS_ARCHIVE"
+          Expand-Archive -Path ".tools/$env:STOCKFISH_WINDOWS_ARCHIVE" -DestinationPath ".tools/sf_win" -Force
+          Copy-Item ".tools/sf_win/stockfish/stockfish-windows-x86-64-avx2.exe" "desktopApp/stockfish-bundle/windows/stockfish.exe" -Force
+
+      - name: Package native Windows MSI, EXE, and portable zip
+        shell: pwsh
+        run: |
+          $tag = "${{ needs.prepare.outputs.tag }}"
+          $ver = "${{ needs.prepare.outputs.semver }}"
+          $bundleDir = (Resolve-Path "desktopApp/stockfish-bundle").Path
+          .\gradlew.bat :desktopApp:packageMsi :desktopApp:packageExe :desktopApp:createReleaseDistributable `
+            "-PstockfishBundleDir=$bundleDir" `
+            "-PdesktopVersion=$ver" `
+            --no-daemon
+          New-Item -ItemType Directory -Force -Path "dist-windows" | Out-Null
+          $msi = Get-ChildItem -Path "desktopApp/build/compose/binaries" -Recurse -Filter "*.msi" | Select-Object -First 1
+          $exe = Get-ChildItem -Path "desktopApp/build/compose/binaries" -Recurse -Filter "*.exe" | Where-Object { $_.FullName -match '\\exe\\' } | Select-Object -First 1
+          if ($msi) { Copy-Item $msi.FullName "dist-windows/ChessLab-${tag}-windows-x64.msi" -Force }
+          if ($exe) { Copy-Item $exe.FullName "dist-windows/ChessLab-${tag}-windows-x64.exe" -Force }
+          $appDir = Get-ChildItem -Path "desktopApp/build/compose/binaries" -Recurse -Directory -Filter "ChessLab" | Where-Object { $_.FullName -match '\\app\\' } | Select-Object -First 1
+          if (-not $appDir) { throw "Portable Windows app-image directory not found" }
+          Compress-Archive -Path "$($appDir.FullName)\*" -DestinationPath "dist-windows/ChessLab-${tag}-windows-x64-portable.zip" -Force
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: dist-windows/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish / Overwrite GitHub Release
+    needs: [prepare, android, linux, windows]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout target commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt and release-meta.json
+        run: |
+          TAG="${{ needs.prepare.outputs.tag }}"
+          SHA="${{ needs.prepare.outputs.commit_sha }}"
+          BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          (
+            cd release-assets
+            sha256sum * > SHA256SUMS.txt
+          )
+          cat > release-assets/release-meta.json <<EOF
+          {
+            "tag": "${TAG}",
+            "commit_sha": "${SHA}",
+            "built_at": "${BUILT_AT}",
+            "signed": false,
+            "stockfish_version": "${STOCKFISH_VERSION}",
+            "engine_profile_id": "canonical_full_d12"
+          }
+          EOF
+          ls -lh release-assets
+
+      - name: Create or update GitHub Release and clobber stale artifacts
+        run: |
+          TAG="${{ needs.prepare.outputs.tag }}"
+          SHA="${{ needs.prepare.outputs.commit_sha }}"
+          SHORT_SHA="${SHA:0:8}"
+          NOTES="Automated **unsigned** release build for \`${TAG}\` from commit \`${SHORT_SHA}\` (${STOCKFISH_VERSION} dual-net NNUE, profile \`canonical_full_d12\`). Sign locally with your own keys before publishing/installing signed builds."
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Chess Lab ${TAG}" --notes "$NOTES" --target "$SHA"
+          else
+            gh release edit "$TAG" --notes "$NOTES" --target "$SHA"
+          fi
+          gh release upload "$TAG" release-assets/* --clobber

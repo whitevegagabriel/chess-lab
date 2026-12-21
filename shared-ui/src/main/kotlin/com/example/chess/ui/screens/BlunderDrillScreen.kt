@@ -1,7 +1,7 @@
 package com.example.chess.ui.screens
 
-import android.view.HapticFeedbackConstants
-import androidx.activity.compose.BackHandler
+import com.example.chess.platform.PlatformBackHandler
+import com.example.chess.platform.PlatformUi
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -81,7 +81,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -203,7 +202,7 @@ fun BlunderDrillScreen(
   onBoardAnimatingChanged: (Boolean) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
-  BackHandler(onBack = onNavigateBack)
+  PlatformBackHandler(onBack = onNavigateBack)
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val currentCard = state.currentCard
@@ -315,7 +314,7 @@ fun BlunderDrillScreen(
 
           val swipeScope = rememberCoroutineScope()
           val hapticsEnabled = KnightLabTheme.hapticsEnabled
-          val view = LocalView.current
+          val haptics = PlatformUi.current.rememberFeedbackHaptics()
           val density = LocalDensity.current
           val offsetX = remember(currentCard.cardId) { Animatable(0f) }
           val dealScale = remember(currentCard.cardId) { Animatable(0.95f) }
@@ -433,7 +432,7 @@ fun BlunderDrillScreen(
                     val threshold = (cardWidthPx * 0.27f).coerceAtLeast(with(density) { 84.dp.toPx() })
                     val nowCrossed = abs(nextX) >= threshold
                     if (nowCrossed && !crossedThreshold && hapticsEnabled) {
-                      view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                      haptics.tick()
                     }
                     crossedThreshold = nowCrossed
                   }

@@ -1,6 +1,6 @@
 package com.example.chess.ui.screens
 
-import androidx.activity.compose.BackHandler
+import com.example.chess.platform.PlatformBackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -500,7 +500,7 @@ fun AnalysisScreen(
   onSelectReviewSides: (ReviewSide) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
-  BackHandler(onBack = onNavigateBack)
+  PlatformBackHandler(onBack = onNavigateBack)
   val style = KnightLabTheme.style
   var showSettingsDialog by remember { mutableStateOf(false) }
 

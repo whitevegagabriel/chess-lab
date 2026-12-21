@@ -2,87 +2,27 @@ package com.example.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.chess.model.DesignLanguage
+import com.example.chess.platform.PlatformUi
 
-val RobotoFlexFamily = FontFamily(
-  Font(R.font.roboto_flex, FontWeight.Normal),
-  Font(R.font.roboto_flex, FontWeight.Medium),
-  Font(R.font.roboto_flex, FontWeight.SemiBold),
-  Font(R.font.roboto_flex, FontWeight.Bold),
-)
-
-val DmSansFamily = FontFamily(
-  Font(R.font.dm_sans, FontWeight.Normal),
-  Font(R.font.dm_sans, FontWeight.Medium),
-  Font(R.font.dm_sans, FontWeight.SemiBold),
-  Font(R.font.dm_sans, FontWeight.Bold),
-)
-
-val SpaceGroteskFamily = FontFamily(
-  Font(R.font.space_grotesk, FontWeight.Normal),
-  Font(R.font.space_grotesk, FontWeight.Medium),
-  Font(R.font.space_grotesk, FontWeight.SemiBold),
-  Font(R.font.space_grotesk, FontWeight.Bold),
-)
-
-val InterFamily = FontFamily(
-  Font(R.font.inter, FontWeight.Normal),
-  Font(R.font.inter, FontWeight.Medium),
-  Font(R.font.inter, FontWeight.SemiBold),
-  Font(R.font.inter, FontWeight.Bold),
-)
-
-val JetBrainsMonoFamily = FontFamily(
-  Font(R.font.jetbrains_mono, FontWeight.Normal),
-  Font(R.font.jetbrains_mono, FontWeight.Medium),
-  Font(R.font.jetbrains_mono, FontWeight.Bold),
-)
-
-val IbmPlexMonoFamily = FontFamily(
-  Font(R.font.ibm_plex_mono, FontWeight.Normal),
-  Font(R.font.ibm_plex_mono, FontWeight.Medium),
-  Font(R.font.ibm_plex_mono, FontWeight.Bold),
-)
-
-val NunitoFamily = FontFamily(
-  Font(R.font.nunito, FontWeight.Normal),
-  Font(R.font.nunito, FontWeight.Medium),
-  Font(R.font.nunito, FontWeight.SemiBold),
-  Font(R.font.nunito, FontWeight.Bold),
-)
-
-val OutfitFamily = FontFamily(
-  Font(R.font.outfit, FontWeight.Normal),
-  Font(R.font.outfit, FontWeight.Medium),
-  Font(R.font.outfit, FontWeight.SemiBold),
-  Font(R.font.outfit, FontWeight.Bold),
-)
-
-val PlusJakartaSansFamily = FontFamily(
-  Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-  Font(R.font.plus_jakarta_sans, FontWeight.Medium),
-  Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-  Font(R.font.plus_jakarta_sans, FontWeight.Bold),
-)
-
-val CinzelFamily = FontFamily(
-  Font(R.font.cinzel, FontWeight.Normal),
-  Font(R.font.cinzel, FontWeight.Medium),
-  Font(R.font.cinzel, FontWeight.SemiBold),
-  Font(R.font.cinzel, FontWeight.Bold),
-)
-
-val EbGaramondFamily = FontFamily(
-  Font(R.font.eb_garamond, FontWeight.Normal),
-  Font(R.font.eb_garamond, FontWeight.Medium),
-  Font(R.font.eb_garamond, FontWeight.SemiBold),
-  Font(R.font.eb_garamond, FontWeight.Bold),
-)
+val RobotoFlexFamily: FontFamily by lazy { PlatformUi.current.loadFontFamily("roboto_flex") }
+val DmSansFamily: FontFamily by lazy { PlatformUi.current.loadFontFamily("dm_sans") }
+val SpaceGroteskFamily: FontFamily by lazy { PlatformUi.current.loadFontFamily("space_grotesk") }
+val InterFamily: FontFamily by lazy { PlatformUi.current.loadFontFamily("inter") }
+val JetBrainsMonoFamily: FontFamily by lazy {
+  PlatformUi.current.loadFontFamily("jetbrains_mono", includeSemiBold = false)
+}
+val IbmPlexMonoFamily: FontFamily by lazy {
+  PlatformUi.current.loadFontFamily("ibm_plex_mono", includeSemiBold = false)
+}
+val NunitoFamily: FontFamily by lazy { PlatformUi.current.loadFontFamily("nunito") }
+val OutfitFamily: FontFamily by lazy { PlatformUi.current.loadFontFamily("outfit") }
+val PlusJakartaSansFamily: FontFamily by lazy { PlatformUi.current.loadFontFamily("plus_jakarta_sans") }
+val CinzelFamily: FontFamily by lazy { PlatformUi.current.loadFontFamily("cinzel") }
+val EbGaramondFamily: FontFamily by lazy { PlatformUi.current.loadFontFamily("eb_garamond") }
 
 fun typographyFor(language: DesignLanguage): Typography {
   if (language == DesignLanguage.MATERIAL_EXPRESSIVE) {

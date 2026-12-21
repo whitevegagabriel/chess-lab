@@ -8,45 +8,45 @@ import com.example.chess.model.MistakeReviewThreshold
 import com.example.chess.model.RatingScale
 import com.example.chess.model.ThemeBrightness
 
-class AppPreferences(context: Context) {
+class AppPreferences(context: Context) : PreferencesStore {
   private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-  fun isHapticsEnabled(): Boolean = prefs.getBoolean(KEY_HAPTICS_ENABLED, true)
+  override fun isHapticsEnabled(): Boolean = prefs.getBoolean(KEY_HAPTICS_ENABLED, true)
 
-  fun setHapticsEnabled(enabled: Boolean) {
+  override fun setHapticsEnabled(enabled: Boolean) {
     prefs.edit().putBoolean(KEY_HAPTICS_ENABLED, enabled).apply()
   }
 
-  fun isShowBestLines(): Boolean = prefs.getBoolean(KEY_SHOW_BEST_LINES, true)
+  override fun isShowBestLines(): Boolean = prefs.getBoolean(KEY_SHOW_BEST_LINES, true)
 
-  fun setShowBestLines(enabled: Boolean) {
+  override fun setShowBestLines(enabled: Boolean) {
     prefs.edit().putBoolean(KEY_SHOW_BEST_LINES, enabled).apply()
   }
 
-  fun isShowMoveRatings(): Boolean = prefs.getBoolean(KEY_SHOW_MOVE_RATINGS, true)
+  override fun isShowMoveRatings(): Boolean = prefs.getBoolean(KEY_SHOW_MOVE_RATINGS, true)
 
-  fun setShowMoveRatings(enabled: Boolean) {
+  override fun setShowMoveRatings(enabled: Boolean) {
     prefs.edit().putBoolean(KEY_SHOW_MOVE_RATINGS, enabled).apply()
   }
 
-  fun getRatingScale(): RatingScale {
+  override fun getRatingScale(): RatingScale {
     val raw = prefs.getString(KEY_RATING_SCALE, RatingScale.CHESS_COM.name)
     return runCatching { RatingScale.valueOf(raw ?: RatingScale.CHESS_COM.name) }
       .getOrDefault(RatingScale.CHESS_COM)
   }
 
-  fun setRatingScale(scale: RatingScale) {
+  override fun setRatingScale(scale: RatingScale) {
     prefs.edit().putString(KEY_RATING_SCALE, scale.name).apply()
   }
 
-  fun getSelectedBotBaseElo(): Int =
+  override fun getSelectedBotBaseElo(): Int =
     prefs.getInt(KEY_BOT_BASE_ELO, BotDifficultyCatalog.defaultLevel.baseRating)
 
-  fun setSelectedBotBaseElo(baseElo: Int) {
+  override fun setSelectedBotBaseElo(baseElo: Int) {
     prefs.edit().putInt(KEY_BOT_BASE_ELO, baseElo).apply()
   }
 
-  fun getDesignLanguage(): DesignLanguage {
+  override fun getDesignLanguage(): DesignLanguage {
     if (!prefs.getBoolean(KEY_M3_EXPRESSIVE_ROLLOUT, false)) {
       prefs.edit()
         .putBoolean(KEY_M3_EXPRESSIVE_ROLLOUT, true)
@@ -58,43 +58,43 @@ class AppPreferences(context: Context) {
     return DesignLanguage.fromStoredName(raw)
   }
 
-  fun setDesignLanguage(language: DesignLanguage) {
+  override fun setDesignLanguage(language: DesignLanguage) {
     prefs.edit()
       .putBoolean(KEY_M3_EXPRESSIVE_ROLLOUT, true)
       .putString(KEY_DESIGN_LANGUAGE, language.name)
       .apply()
   }
 
-  fun getMaterialPalette(): MaterialPalette {
+  override fun getMaterialPalette(): MaterialPalette {
     val raw = prefs.getString(KEY_MATERIAL_PALETTE, MaterialPalette.EXPRESSIVE_COBALT.name)
     return runCatching {
       MaterialPalette.valueOf(raw ?: MaterialPalette.EXPRESSIVE_COBALT.name)
     }.getOrDefault(MaterialPalette.EXPRESSIVE_COBALT)
   }
 
-  fun setMaterialPalette(palette: MaterialPalette) {
+  override fun setMaterialPalette(palette: MaterialPalette) {
     prefs.edit().putString(KEY_MATERIAL_PALETTE, palette.name).apply()
   }
 
-  fun getThemeBrightness(): ThemeBrightness {
+  override fun getThemeBrightness(): ThemeBrightness {
     val raw = prefs.getString(KEY_THEME_BRIGHTNESS, ThemeBrightness.SYSTEM.name)
     return runCatching {
       ThemeBrightness.valueOf(raw ?: ThemeBrightness.SYSTEM.name)
     }.getOrDefault(ThemeBrightness.SYSTEM)
   }
 
-  fun setThemeBrightness(brightness: ThemeBrightness) {
+  override fun setThemeBrightness(brightness: ThemeBrightness) {
     prefs.edit().putString(KEY_THEME_BRIGHTNESS, brightness.name).apply()
   }
 
-  fun getMistakeReviewThreshold(): MistakeReviewThreshold {
+  override fun getMistakeReviewThreshold(): MistakeReviewThreshold {
     val raw = prefs.getString(KEY_MISTAKE_REVIEW_THRESHOLD, MistakeReviewThreshold.MISTAKES.name)
     return runCatching {
       MistakeReviewThreshold.valueOf(raw ?: MistakeReviewThreshold.MISTAKES.name)
     }.getOrDefault(MistakeReviewThreshold.MISTAKES)
   }
 
-  fun setMistakeReviewThreshold(threshold: MistakeReviewThreshold) {
+  override fun setMistakeReviewThreshold(threshold: MistakeReviewThreshold) {
     prefs.edit().putString(KEY_MISTAKE_REVIEW_THRESHOLD, threshold.name).apply()
   }
 
