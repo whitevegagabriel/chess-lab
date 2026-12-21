@@ -74,20 +74,32 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-
-      - name: Set up Android SDK command-line tools
-        uses: android-actions/setup-android@v3
+        with:
+          gradle-version: '9.3.1'
 
       - name: Install pinned NDK from stockfish_build.lock
         run: |
           source app/src/main/cpp/stockfish_build.lock
-          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           NDK_PATH="$SDK_ROOT/ndk/$NDK_VERSION"
           if [[ ! -x "$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" ]]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+            if [[ ! -x "$SDKMANAGER" ]]; then
+              SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1)"
+            fi
+            if [[ -z "$SDKMANAGER" || ! -x "$SDKMANAGER" ]]; then
+              echo "::error::sdkmanager not found under $SDK_ROOT/cmdline-tools"
+              exit 1
+            fi
+            echo "Using sdkmanager: $SDKMANAGER"
             set +o pipefail
-            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" >/dev/null || true
+            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "ndk;$NDK_VERSION" >/dev/null || true
             set -o pipefail
           fi
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "NDK_DIR=$NDK_PATH" >> "$GITHUB_ENV"
           test -x "$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
 
       - name: Ensure dual-net NNUE assets are present (verified against lockfile)
@@ -131,7 +143,7 @@ jobs:
             }
           }
           EOF
-          ./gradlew -I "$RUNNER_TEMP/unsigned-release.init.gradle" :app:assembleRelease :app:bundleRelease --no-daemon
+          gradle -I "$RUNNER_TEMP/unsigned-release.init.gradle" :app:assembleRelease :app:bundleRelease --no-daemon
           mkdir -p dist-android
           APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
           AAB="$(find app/build/outputs/bundle/release -maxdepth 1 -name '*.aab' | head -n 1)"
@@ -182,6 +194,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Bundle pinned Stockfish 17.1 Linux binary
         run: |
@@ -195,7 +209,7 @@ jobs:
         run: |
           TAG="${{ needs.prepare.outputs.tag }}"
           VER="${{ needs.prepare.outputs.semver }}"
-          ./gradlew :desktopApp:packageDeb :desktopApp:createReleaseDistributable \
+          gradle :desktopApp:packageDeb :desktopApp:createReleaseDistributable \
             -PstockfishBundleDir="$PWD/desktopApp/stockfish-bundle" \
             -PdesktopVersion="$VER" \
             --no-daemon
@@ -233,6 +247,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Bundle pinned Stockfish 17.1 Windows binary
         shell: pwsh
@@ -248,7 +264,7 @@ jobs:
           $tag = "${{ needs.prepare.outputs.tag }}"
           $ver = "${{ needs.prepare.outputs.semver }}"
           $bundleDir = (Resolve-Path "desktopApp/stockfish-bundle").Path
-          .\gradlew.bat :desktopApp:packageMsi :desktopApp:packageExe :desktopApp:createReleaseDistributable `
+          gradle :desktopApp:packageMsi :desktopApp:packageExe :desktopApp:createReleaseDistributable `
             "-PstockfishBundleDir=$bundleDir" `
             "-PdesktopVersion=$ver" `
             --no-daemon
