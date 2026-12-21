@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+      - '[0-9]*'
   workflow_dispatch:
     inputs:
       tag:
@@ -73,6 +74,44 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@v3
+
+      - name: Install pinned NDK from stockfish_build.lock
+        run: |
+          source app/src/main/cpp/stockfish_build.lock
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          NDK_PATH="$SDK_ROOT/ndk/$NDK_VERSION"
+          if [[ ! -x "$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" ]]; then
+            set +o pipefail
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" >/dev/null || true
+            set -o pipefail
+          fi
+          test -x "$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+
+      - name: Ensure dual-net NNUE assets are present (verified against lockfile)
+        run: |
+          source app/src/main/cpp/stockfish_build.lock
+          mkdir -p app/src/main/assets
+          fetch_nnue() {
+            local file="$1"
+            local expected="$2"
+            local dest="app/src/main/assets/$file"
+            if [[ ! -f "$dest" ]]; then
+              echo "Downloading missing $file from Stockfish CDN..."
+              curl -fL "https://tests.stockfishchess.org/api/nn/$file" -o "$dest"
+            fi
+            local actual
+            actual="$(sha256sum "$dest" | awk '{print $1}')"
+            if [[ "$actual" != "$expected" ]]; then
+              echo "::error::SHA-256 mismatch for $file (expected $expected, got $actual)"
+              exit 1
+            fi
+            echo "[ok] $file ($actual)"
+          }
+          fetch_nnue "$BIG_NNUE_FILENAME" "$BIG_NNUE_SHA256"
+          fetch_nnue "$SMALL_NNUE_FILENAME" "$SMALL_NNUE_SHA256"
 
       - name: Verify pinned Stockfish 17.1 dual-net binaries & NNUE assets
         run: bash app/src/main/cpp/build_android_all.sh --verify-only
