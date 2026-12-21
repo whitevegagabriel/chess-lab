@@ -214,11 +214,21 @@ jobs:
             -PdesktopVersion="$VER" \
             --no-daemon
           mkdir -p dist-linux
-          cp desktopApp/build/compose/binaries/main-release/deb/*.deb "dist-linux/ChessLab-${TAG}-linux-x64.deb" || \
-            cp desktopApp/build/compose/binaries/main/deb/*.deb "dist-linux/ChessLab-${TAG}-linux-x64.deb"
-          APP_DIR="desktopApp/build/compose/binaries/main-release/app/chess-lab"
-          if [[ ! -d "$APP_DIR" ]]; then
-            APP_DIR="desktopApp/build/compose/binaries/main/app/chess-lab"
+          echo "Generated binaries under desktopApp/build/compose/binaries:"
+          find desktopApp/build/compose/binaries -maxdepth 4 -print || true
+          DEB_FILE="$(find desktopApp/build/compose/binaries -type f -name '*.deb' | head -n 1)"
+          if [[ -z "$DEB_FILE" ]]; then
+            echo "::error::Generated .deb package not found under desktopApp/build/compose/binaries"
+            exit 1
+          fi
+          cp "$DEB_FILE" "dist-linux/ChessLab-${TAG}-linux-x64.deb"
+          APP_DIR="$(find desktopApp/build/compose/binaries -mindepth 3 -maxdepth 3 -type d -path '*/main-release/app/*' | head -n 1)"
+          if [[ -z "$APP_DIR" ]]; then
+            APP_DIR="$(find desktopApp/build/compose/binaries -mindepth 3 -maxdepth 3 -type d -path '*/app/*' | head -n 1)"
+          fi
+          if [[ -z "$APP_DIR" || ! -d "$APP_DIR" ]]; then
+            echo "::error::Portable Linux app-image directory not found under desktopApp/build/compose/binaries"
+            exit 1
           fi
           tar -czf "dist-linux/ChessLab-${TAG}-linux-x64-portable.tar.gz" -C "$(dirname "$APP_DIR")" "$(basename "$APP_DIR")"
 
