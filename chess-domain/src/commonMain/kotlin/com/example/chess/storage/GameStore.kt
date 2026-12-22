@@ -1,0 +1,104 @@
+package com.example.chess.storage
+
+import com.example.chess.engine.BlunderAnalyzer
+import com.example.chess.engine.EngineSearchResult
+import com.example.chess.model.AnalyzedMove
+import com.example.chess.model.ReviewSide
+import com.example.chess.model.SavedGame
+import com.example.chess.platform.PlatformTextStore
+import com.example.chess.platform.ioDispatcher
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+interface GameStore {
+  suspend fun loadAllGames(): List<SavedGame>
+  suspend fun loadGame(id: String): SavedGame?
+  suspend fun saveGame(game: SavedGame)
+  suspend fun updateAnalysis(
+    gameId: String,
+    analysis: List<AnalyzedMove>,
+    analysisVersion: Int = BlunderAnalyzer.CURRENT_ANALYSIS_VERSION,
+    analysisProfileId: String? = null,
+    positionEvals: Map<String, EngineSearchResult>? = null,
+  ): SavedGame?
+  suspend fun updateReviewSettings(
+    gameId: String,
+    mistakeReviewEnabled: Boolean? = null,
+    reviewSides: ReviewSide? = null,
+  ): SavedGame?
+  suspend fun deleteGame(id: String)
+}
+
+/**
+ * Single source of truth for game JSON/PGN persistence logic across Android, Desktop, and iOS.
+ */
+open class TextStoreGameStore(
+  private val textStore: PlatformTextStore,
+) : GameStore {
+  private val json = Json {
+    prettyPrint = true
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+  }
+
+  override suspend fun loadAllGames(): List<SavedGame> = withContext(ioDispatcher) {
+    textStore.listRelativePaths(GAMES_DIR, "json")
+      .mapNotNull { path ->
+        val raw = textStore.readText(path) ?: return@mapNotNull null
+        runCatching { json.decodeFromString<SavedGame>(raw) }.getOrNull()
+      }
+      .sortedByDescending { it.createdAtMillis }
+  }
+
+  override suspend fun loadGame(id: String): SavedGame? = withContext(ioDispatcher) {
+    val raw = textStore.readText("$GAMES_DIR/$id.json") ?: return@withContext null
+    runCatching { json.decodeFromString<SavedGame>(raw) }.getOrNull()
+  }
+
+  override suspend fun saveGame(game: SavedGame): Unit = withContext(ioDispatcher) {
+    textStore.writeText("$GAMES_DIR/${game.id}.json", json.encodeToString(game))
+    textStore.writeText("$GAMES_DIR/${game.id}.pgn", game.pgn)
+  }
+
+  override suspend fun updateAnalysis(
+    gameId: String,
+    analysis: List<AnalyzedMove>,
+    analysisVersion: Int,
+    analysisProfileId: String?,
+    positionEvals: Map<String, EngineSearchResult>?,
+  ): SavedGame? = withContext(ioDispatcher) {
+    val existing = loadGame(gameId) ?: return@withContext null
+    val updated = existing.copy(
+      analysis = analysis,
+      analysisVersion = analysisVersion,
+      analysisProfileId = analysisProfileId ?: existing.analysisProfileId,
+      positionEvals = positionEvals ?: existing.positionEvals,
+    )
+    saveGame(updated)
+    updated
+  }
+
+  override suspend fun updateReviewSettings(
+    gameId: String,
+    mistakeReviewEnabled: Boolean?,
+    reviewSides: ReviewSide?,
+  ): SavedGame? = withContext(ioDispatcher) {
+    val existing = loadGame(gameId) ?: return@withContext null
+    val updated = existing.copy(
+      mistakeReviewEnabled = mistakeReviewEnabled ?: existing.mistakeReviewEnabled,
+      reviewSides = reviewSides ?: existing.reviewSides,
+    )
+    saveGame(updated)
+    updated
+  }
+
+  override suspend fun deleteGame(id: String): Unit = withContext(ioDispatcher) {
+    textStore.delete("$GAMES_DIR/$id.json")
+    textStore.delete("$GAMES_DIR/$id.pgn")
+  }
+
+  companion object {
+    const val GAMES_DIR = "saved_games"
+  }
+}

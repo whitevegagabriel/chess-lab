@@ -140,7 +140,7 @@ fun SettingsDialog(
   val failureLogsScrollState = rememberScrollState()
   val logEntryCount = remember(failureLogsText) { platformUi.countFailureLogEntries(failureLogsText) }
   androidx.compose.runtime.LaunchedEffect(platformUi) {
-    failureLogsText = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    failureLogsText = kotlinx.coroutines.withContext(com.example.chess.platform.ioDispatcher) {
       platformUi.syncFailureLogs()
       platformUi.readFailureLogs()
     }

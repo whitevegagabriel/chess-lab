@@ -329,6 +329,23 @@ class ChessEngineAndAnalyzerTest {
         evalCalls++
         return stubEngine.evaluatePositionMultiPv(fen, depth, timeLimitMs, multiPv)
       }
+      override suspend fun evaluatePositionWithProfile(
+        fen: String,
+        profile: com.example.chess.engine.EngineProfileSpec,
+        multiPvOverride: Int?,
+        depthOverride: Int?,
+        nodesOverride: Long?,
+        timeLimitMsOverride: Long?,
+      ): com.example.chess.engine.EngineSearchResult {
+        val targetMultiPv = multiPvOverride ?: profile.multiPv
+        val targetDepth = depthOverride ?: profile.depth
+        val targetTimeMs = timeLimitMsOverride ?: profile.safetyMovetimeMs
+        return if (targetMultiPv > 1 && supportsMultiPv) {
+          evaluatePositionMultiPv(fen, targetDepth, targetTimeMs, targetMultiPv)
+        } else {
+          evaluatePosition(fen, targetDepth, targetTimeMs)
+        }
+      }
     }
     val precomputed = mapOf(
       startFen to stubEngine.evaluatePosition(startFen, 2, 150L),
@@ -372,6 +389,23 @@ class ChessEngineAndAnalyzerTest {
         }
         return baseEngine.evaluatePositionMultiPv(fen, depth, timeLimitMs, multiPv)
       }
+      override suspend fun evaluatePositionWithProfile(
+        fen: String,
+        profile: com.example.chess.engine.EngineProfileSpec,
+        multiPvOverride: Int?,
+        depthOverride: Int?,
+        nodesOverride: Long?,
+        timeLimitMsOverride: Long?,
+      ): com.example.chess.engine.EngineSearchResult {
+        val targetMultiPv = multiPvOverride ?: profile.multiPv
+        val targetDepth = depthOverride ?: profile.depth
+        val targetTimeMs = timeLimitMsOverride ?: profile.safetyMovetimeMs
+        return if (targetMultiPv > 1 && supportsMultiPv) {
+          evaluatePositionMultiPv(fen, targetDepth, targetTimeMs, targetMultiPv)
+        } else {
+          evaluatePosition(fen, targetDepth, targetTimeMs)
+        }
+      }
     }
     val recovered = BlunderAnalyzer(flakyEngine).analyzeGame(listOf(m1))
     assertEquals(1, recovered.size)
@@ -394,6 +428,23 @@ class ChessEngineAndAnalyzerTest {
           throw IllegalStateException("Permanent engine error")
         }
         return baseEngine.evaluatePositionMultiPv(fen, depth, timeLimitMs, multiPv)
+      }
+      override suspend fun evaluatePositionWithProfile(
+        fen: String,
+        profile: com.example.chess.engine.EngineProfileSpec,
+        multiPvOverride: Int?,
+        depthOverride: Int?,
+        nodesOverride: Long?,
+        timeLimitMsOverride: Long?,
+      ): com.example.chess.engine.EngineSearchResult {
+        val targetMultiPv = multiPvOverride ?: profile.multiPv
+        val targetDepth = depthOverride ?: profile.depth
+        val targetTimeMs = timeLimitMsOverride ?: profile.safetyMovetimeMs
+        return if (targetMultiPv > 1 && supportsMultiPv) {
+          evaluatePositionMultiPv(fen, targetDepth, targetTimeMs, targetMultiPv)
+        } else {
+          evaluatePosition(fen, targetDepth, targetTimeMs)
+        }
       }
     }
     val capturedValid = mutableListOf<String>()

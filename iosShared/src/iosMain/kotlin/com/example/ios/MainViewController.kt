@@ -1,0 +1,49 @@
+package com.example.ios
+
+import androidx.compose.ui.window.ComposeUIViewController
+import com.example.chess.storage.SharedPreferencesStore
+import com.example.chess.storage.TextStoreDrillProgressStore
+import com.example.chess.storage.TextStoreGameStore
+import com.example.chess.ui.ChessLabAppRoot
+import com.example.chess.ui.viewmodel.ChessViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import platform.UIKit.UIViewController
+
+private var activeViewModel: ChessViewModel? = null
+private val pendingExternalPgn = MutableStateFlow<String?>(null)
+
+/**
+ * Allows SwiftUI's `.onOpenURL` handler to import a `.pgn` opened from Files / Mail / AirDrop
+ * directly into the shared Compose Analysis screen.
+ */
+fun importExternalPgn(rawPgn: String) {
+  if (rawPgn.isNotBlank()) {
+    pendingExternalPgn.value = rawPgn
+  }
+}
+
+/**
+ * Creates the single-source-of-truth Chess Lab Compose UIViewController hosted by SwiftUI.
+ */
+fun createChessLabViewController(host: IosHostBridge): UIViewController {
+  IosPlatformUi.install(host)
+
+  val textStore = IosHostTextStore(host)
+  val viewModel = activeViewModel ?: ChessViewModel(
+    engine = IosChessEngine(host),
+    repository = TextStoreGameStore(textStore),
+    drillRepository = TextStoreDrillProgressStore(textStore),
+    appPreferences = SharedPreferencesStore(
+      kv = IosHostKeyValueStore(host),
+      defaultHapticsEnabled = true,
+    ),
+  ).also { activeViewModel = it }
+
+  return ComposeUIViewController {
+    ChessLabAppRoot(
+      viewModel = viewModel,
+      externalPgnToImport = pendingExternalPgn,
+      onConsumeExternalPgn = { pendingExternalPgn.value = null },
+    )
+  }
+}

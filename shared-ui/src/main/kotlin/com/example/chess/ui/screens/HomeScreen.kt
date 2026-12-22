@@ -128,10 +128,9 @@ import com.example.chess.ui.components.themedPanelShape
 import com.example.chess.ui.components.waterDropletContainer
 import com.example.chess.ui.components.wizardDiamondShape
 import com.example.ui.theme.KnightLabTheme
+import com.example.chess.platform.currentTimeMillis
+import com.example.chess.platform.formatEpochShortDate
 import com.example.ui.theme.contrastInkOn
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 private enum class HomePopover {
   VS_BOT_SETUP,
@@ -280,7 +279,7 @@ fun HomeScreen(
           val hasCards = drillSummary.totalCards > 0
           val nextReviewWait = if (hasCards && !hasDue) {
             drillSummary.nextDueAtMillis?.let {
-              BlunderDrillManager.formatRemainingTime(it, System.currentTimeMillis())
+              BlunderDrillManager.formatRemainingTime(it, currentTimeMillis())
             }
           } else null
 
@@ -1441,7 +1440,7 @@ private fun SavedGameRow(
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   var menuExpanded by remember { mutableStateOf(false) }
 
-  val dateStr = SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(game.createdAtMillis))
+  val dateStr = formatEpochShortDate(game.createdAtMillis)
   val opponentTitle = when (game.mode) {
     GameMode.LOCAL_PASS_AND_PLAY -> "Pass & Play"
     GameMode.IMPORTED_PGN -> "${game.whiteName ?: "White"} vs ${game.blackName ?: "Black"}"

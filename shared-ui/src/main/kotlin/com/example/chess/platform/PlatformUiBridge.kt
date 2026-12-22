@@ -9,6 +9,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import com.example.chess.model.SavedGame
 import com.example.chess.ui.haptics.ChessHaptic
+import kotlin.concurrent.Volatile
 
 /**
  * Optional platform shader driver for [com.example.chess.ui.components.WaterDropletState].
@@ -60,7 +61,7 @@ interface PlatformUiProvider {
   val sampleGameIdPrefix: String get() = "debug_sample_"
   val samplePgnForClipboard: String get() = ""
 
-  fun buildSampleGames(nowMillis: Long = System.currentTimeMillis()): List<SavedGame> = emptyList()
+  fun buildSampleGames(nowMillis: Long = currentTimeMillis()): List<SavedGame> = emptyList()
 
   @Composable
   fun BackHandler(enabled: Boolean, onBack: () -> Unit)

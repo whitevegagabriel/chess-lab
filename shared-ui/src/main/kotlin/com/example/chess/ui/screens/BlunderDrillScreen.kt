@@ -1561,7 +1561,7 @@ private fun DrillSessionCompleteView(
   val hasAttemptedAnything =
     state.completedCleanCount > 0 || state.hintSolvedCount > 0 || state.failedCount > 0 || state.skippedCount > 0
   val nextReviewWait = state.nextDueAtMillis?.let {
-    BlunderDrillManager.formatRemainingTime(it, System.currentTimeMillis())
+    BlunderDrillManager.formatRemainingTime(it, com.example.chess.platform.currentTimeMillis())
   }
 
   Column(

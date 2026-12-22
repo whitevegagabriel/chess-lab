@@ -65,7 +65,7 @@ compose.desktop {
     mainClass = "com.example.desktop.MainKt"
 
     nativeDistributions {
-      targetFormats(TargetFormat.Deb, TargetFormat.Msi, TargetFormat.Exe)
+      targetFormats(TargetFormat.Deb, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Dmg)
       packageName = "ChessLab"
       packageVersion = desktopPackageVersion
       description = "Chess Lab — Analysis, Play vs Stockfish 17.1, and Blunder Drills"
@@ -92,6 +92,7 @@ compose.desktop {
         menuGroup = "Games"
         shortcut = true
         appCategory = "Game"
+        iconFile.set(project.file("packaging/icon.png"))
       }
 
       windows {
@@ -100,6 +101,17 @@ compose.desktop {
         perUserInstall = true
         dirChooser = true
         upgradeUuid = "9b2f7e4a-5c11-4f88-a7d3-2e6f1c9d0b54"
+        iconFile.set(project.file("packaging/icon.ico"))
+      }
+
+      macOS {
+        packageName = "ChessLab"
+        bundleID = "com.aistudio.chess.knightlab.qzxvrm"
+        appCategory = "public.app-category.board-games"
+        iconFile.set(project.file("packaging/icon.icns"))
+        signing {
+          sign.set(false)
+        }
       }
     }
   }

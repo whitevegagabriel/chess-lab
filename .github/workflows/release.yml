@@ -1,4 +1,4 @@
-name: Release Artifacts (Android, Linux, Windows)
+name: Release Artifacts (Android, Linux, Windows, macOS, iOS, Web)
 
 on:
   push:
@@ -27,6 +27,8 @@ env:
   STOCKFISH_LINUX_URL: https://github.com/official-stockfish/Stockfish/releases/download/sf_17.1/stockfish-ubuntu-x86-64-avx2.tar
   STOCKFISH_WINDOWS_ARCHIVE: stockfish-windows-x86-64-avx2.zip
   STOCKFISH_WINDOWS_URL: https://github.com/official-stockfish/Stockfish/releases/download/sf_17.1/stockfish-windows-x86-64-avx2.zip
+  STOCKFISH_MACOS_ARCHIVE: stockfish-macos-m1-apple-silicon.tar
+  STOCKFISH_MACOS_URL: https://github.com/official-stockfish/Stockfish/releases/download/sf_17.1/stockfish-macos-m1-apple-silicon.tar
 
 jobs:
   prepare:
@@ -294,9 +296,273 @@ jobs:
           path: dist-windows/*
           if-no-files-found: error
 
+  macos:
+    name: Build macOS Desktop (Unsigned DMG + Portable)
+    needs: prepare
+    runs-on: macos-latest
+    steps:
+      - name: Checkout commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Bundle pinned Stockfish 17.1 macOS binary
+        run: |
+          mkdir -p .tools/sf_mac desktopApp/stockfish-bundle/macos
+          curl -fL "$STOCKFISH_MACOS_URL" -o ".tools/${STOCKFISH_MACOS_ARCHIVE}"
+          tar -xf ".tools/${STOCKFISH_MACOS_ARCHIVE}" -C .tools/sf_mac
+          SF_BIN="$(find .tools/sf_mac -type f -name 'stockfish*' | head -n 1)"
+          if [[ -z "$SF_BIN" ]]; then
+            echo "::error::Extracted macOS Stockfish binary not found"
+            exit 1
+          fi
+          cp "$SF_BIN" desktopApp/stockfish-bundle/macos/stockfish
+          chmod +x desktopApp/stockfish-bundle/macos/stockfish
+
+      - name: Package unsigned native macOS DMG and portable app bundle
+        run: |
+          TAG="${{ needs.prepare.outputs.tag }}"
+          VER="${{ needs.prepare.outputs.semver }}"
+          gradle :desktopApp:packageDmg :desktopApp:createReleaseDistributable \
+            -PstockfishBundleDir="$PWD/desktopApp/stockfish-bundle" \
+            -PdesktopVersion="$VER" \
+            --no-daemon
+          mkdir -p dist-macos
+          echo "Generated binaries under desktopApp/build/compose/binaries:"
+          find desktopApp/build/compose/binaries -maxdepth 4 -print || true
+          DMG_FILE="$(find desktopApp/build/compose/binaries -type f -name '*.dmg' | head -n 1)"
+          if [[ -z "$DMG_FILE" ]]; then
+            echo "::error::Generated .dmg package not found under desktopApp/build/compose/binaries"
+            exit 1
+          fi
+          cp "$DMG_FILE" "dist-macos/ChessLab-${TAG}-macos-arm64.dmg"
+          APP_BUNDLE="$(find desktopApp/build/compose/binaries -mindepth 3 -maxdepth 3 -type d -path '*/main-release/app/*.app' | head -n 1)"
+          if [[ -z "$APP_BUNDLE" ]]; then
+            APP_BUNDLE="$(find desktopApp/build/compose/binaries -mindepth 3 -maxdepth 3 -type d -path '*/app/*.app' | head -n 1)"
+          fi
+          if [[ -z "$APP_BUNDLE" || ! -d "$APP_BUNDLE" ]]; then
+            echo "::error::Portable macOS .app bundle not found under desktopApp/build/compose/binaries"
+            exit 1
+          fi
+          ditto -c -k --keepParent "$APP_BUNDLE" "dist-macos/ChessLab-${TAG}-macos-arm64-portable.zip"
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-artifacts
+          path: dist-macos/*
+          if-no-files-found: error
+
+  ios:
+    name: Build iOS (Shared Compose + Unsigned IPA)
+    needs: prepare
+    runs-on: macos-latest
+    steps:
+      - name: Checkout commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Stage shared TTF fonts for iOS bundle
+        run: |
+          rm -rf iosApp/fonts
+          mkdir -p iosApp/fonts
+          cp app/src/main/res/font/*.ttf iosApp/fonts/
+
+      - name: Ensure dual-net NNUE assets for iOS bundle (verified against lockfile)
+        run: |
+          source app/src/main/cpp/stockfish_build.lock
+          mkdir -p iosApp/nnue
+          fetch_nnue() {
+            local file="$1"
+            local expected="$2"
+            local dest="iosApp/nnue/$file"
+            if [[ -f "app/src/main/assets/$file" ]]; then
+              cp "app/src/main/assets/$file" "$dest"
+            fi
+            if [[ ! -f "$dest" ]]; then
+              echo "Downloading $file from Stockfish CDN..."
+              curl -fL "https://tests.stockfishchess.org/api/nn/$file" -o "$dest"
+            fi
+            local actual
+            actual="$(shasum -a 256 "$dest" | awk '{print $1}')"
+            if [[ "$actual" != "$expected" ]]; then
+              echo "Checksum mismatch for existing $dest; re-downloading..."
+              curl -fL "https://tests.stockfishchess.org/api/nn/$file" -o "$dest"
+              actual="$(shasum -a 256 "$dest" | awk '{print $1}')"
+            fi
+            if [[ "$actual" != "$expected" ]]; then
+              echo "::error::SHA-256 mismatch for $file (expected $expected, got $actual)"
+              exit 1
+            fi
+            echo "[ok] $file ($actual)"
+          }
+          fetch_nnue "$BIG_NNUE_FILENAME" "$BIG_NNUE_SHA256"
+          fetch_nnue "$SMALL_NNUE_FILENAME" "$SMALL_NNUE_SHA256"
+
+      - name: Build shared KMP Compose framework (ChessLabShared.framework)
+        run: |
+          gradle :iosShared:linkReleaseFrameworkIosArm64 --no-daemon
+          rm -rf iosApp/frameworks/ChessLabShared.framework
+          mkdir -p iosApp/frameworks
+          cp -R iosShared/build/bin/iosArm64/releaseFramework/ChessLabShared.framework iosApp/frameworks/ChessLabShared.framework
+
+      - name: Build static Stockfish 17.1 dual-net NNUE library for iOS
+        run: bash iosApp/stockfish/build_ios_static.sh --sdk iphoneos --min-ios 16.0
+
+      - name: Generate Xcode project and build unsigned iOS app
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen generate --spec iosApp/project.yml
+          xcodebuild \
+            -project iosApp/ChessLab.xcodeproj \
+            -scheme ChessLab \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath iosApp/build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package unsigned IPA for sideloading (AltStore / Sideloadly)
+        run: |
+          TAG="${{ needs.prepare.outputs.tag }}"
+          APP_PATH="iosApp/build/Build/Products/Release-iphoneos/ChessLab.app"
+          if [[ ! -d "$APP_PATH" ]]; then
+            echo "::error::Expected iOS app bundle not found at $APP_PATH"
+            find iosApp/build -maxdepth 5 -name '*.app' || true
+            exit 1
+          fi
+          STAGE_DIR="$RUNNER_TEMP/ipa-stage"
+          rm -rf "$STAGE_DIR" dist-ios
+          mkdir -p "$STAGE_DIR/Payload" dist-ios
+          cp -R "$APP_PATH" "$STAGE_DIR/Payload/ChessLab.app"
+          (
+            cd "$STAGE_DIR"
+            zip -qry "$GITHUB_WORKSPACE/dist-ios/ChessLab-${TAG}-ios-unsigned.ipa" Payload
+          )
+          ls -lh dist-ios
+
+      - name: Upload iOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-artifacts
+          path: dist-ios/*
+          if-no-files-found: error
+
+  web:
+    name: Build Web (Kotlin/Wasm + Stockfish 17.1 Dual-Net NNUE)
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Set up Node.js for Stockfish WASM asset staging
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Stage Stockfish 17.1 full dual-net single-threaded WASM worker assets
+        run: |
+          rm -rf webApp/src/wasmJsMain/resources/stockfish
+          mkdir -p .tools/sf_wasm webApp/src/wasmJsMain/resources/stockfish
+          npm --prefix .tools/sf_wasm install --no-save stockfish@17.1.0
+          JS_SRC="$(find .tools/sf_wasm/node_modules/stockfish/src -maxdepth 1 -type f -name 'stockfish-17.1-single-*.js' | head -n 1)"
+          if [[ -z "$JS_SRC" ]]; then
+            echo "::error::Could not locate stockfish-17.1-single-*.js in stockfish@17.1.0"
+            find .tools/sf_wasm/node_modules/stockfish/src -maxdepth 2 -print || true
+            exit 1
+          fi
+          BASE_PREFIX="${JS_SRC%.js}"
+          cp "$JS_SRC" webApp/src/wasmJsMain/resources/stockfish/stockfish-17.1-single.js
+          PART_COUNT=0
+          for part in "${BASE_PREFIX}"-part-*.wasm; do
+            if [[ -f "$part" ]]; then
+              PART_SUFFIX="${part#${BASE_PREFIX}-}"
+              cp "$part" "webApp/src/wasmJsMain/resources/stockfish/stockfish-17.1-single-${PART_SUFFIX}"
+              PART_COUNT=$((PART_COUNT + 1))
+            fi
+          done
+          if [[ "$PART_COUNT" -lt 1 ]]; then
+            echo "::error::No WASM part files found matching ${BASE_PREFIX}-part-*.wasm"
+            exit 1
+          fi
+          ls -lh webApp/src/wasmJsMain/resources/stockfish
+          sha256sum webApp/src/wasmJsMain/resources/stockfish/*
+
+      - name: Build Kotlin/Wasm production browser distribution
+        run: |
+          TAG="${{ needs.prepare.outputs.tag }}"
+          gradle :webApp:wasmJsBrowserDistribution --no-daemon
+          DIST_DIR="webApp/build/dist/wasmJs/productionExecutable"
+          if [[ ! -f "$DIST_DIR/index.html" || ! -f "$DIST_DIR/chessLab.js" ]]; then
+            echo "::error::Expected Web distribution files missing in $DIST_DIR"
+            find webApp/build/dist -maxdepth 4 -print || true
+            exit 1
+          fi
+          if [[ ! -f "$DIST_DIR/stockfish/stockfish-17.1-single.js" || ! -f "$DIST_DIR/stockfish/stockfish-17.1-single-part-0.wasm" ]]; then
+            echo "::error::Full dual-net Stockfish WASM assets missing from $DIST_DIR/stockfish/"
+            ls -la "$DIST_DIR/stockfish/" || true
+            exit 1
+          fi
+          mkdir -p dist-web
+          (
+            cd "$DIST_DIR"
+            zip -qry "$GITHUB_WORKSPACE/dist-web/ChessLab-${TAG}-web-wasm.zip" .
+          )
+          ls -lh dist-web
+
+      - name: Upload Web artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-artifacts
+          path: dist-web/*
+          if-no-files-found: error
+
   publish:
     name: Publish / Overwrite GitHub Release
-    needs: [prepare, android, linux, windows]
+    needs: [prepare, android, linux, windows, macos, ios, web]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}

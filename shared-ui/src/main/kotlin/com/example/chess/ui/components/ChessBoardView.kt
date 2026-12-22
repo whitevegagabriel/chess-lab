@@ -2086,7 +2086,7 @@ private fun DrawScope.drawBoardArrow(
     cap = StrokeCap.Round,
   )
 
-  val wingAngle = Math.toRadians(30.0)
+  val wingAngle = kotlin.math.PI / 6.0
   val p1 = Offset(
     to.x - (headLen * cos(angle - wingAngle)).toFloat(),
     to.y - (headLen * sin(angle - wingAngle)).toFloat(),

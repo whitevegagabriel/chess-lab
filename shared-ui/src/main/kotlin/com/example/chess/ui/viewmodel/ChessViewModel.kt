@@ -15,6 +15,9 @@ import com.example.chess.engine.PgnParser
 import com.example.chess.platform.ChessEngineUnavailableException
 import com.example.chess.platform.PlatformLogger
 import com.example.chess.platform.PlatformUi
+import com.example.chess.platform.createConcurrentMutableMap
+import com.example.chess.platform.currentTimeMillis
+import com.example.chess.platform.randomUuidString
 import com.example.chess.model.AnalyzedMove
 import com.example.chess.model.BlunderDrillCard
 import com.example.chess.model.BlunderDrillSummary
@@ -72,7 +75,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.UUID
 import kotlin.random.Random
 
 data class HomeSetupState(
@@ -142,7 +144,7 @@ class ChessViewModel(
 
   private var drillProgressByCardId: Map<String, DrillCardProgress> = emptyMap()
   private val liveEvalTracker = LivePositionEvalTracker()
-  private val branchEvalCache = java.util.concurrent.ConcurrentHashMap<String, EngineSearchResult>()
+  private val branchEvalCache = createConcurrentMutableMap<String, EngineSearchResult>()
   private var liveBoard = Board()
   private var moveRecords = mutableListOf<MoveRecord>()
   private var botJob: Job? = null
@@ -327,7 +329,7 @@ class ChessViewModel(
     if (!PlatformUi.current.sampleDataAvailable) return
     sampleAnalysisJob?.cancel()
     viewModelScope.launch {
-      val samples = PlatformUi.current.buildSampleGames(System.currentTimeMillis())
+      val samples = PlatformUi.current.buildSampleGames(currentTimeMillis())
       for (sample in samples) {
         repository.saveGame(sample)
       }
@@ -406,7 +408,7 @@ class ChessViewModel(
   }
 
   private fun refreshDrillSummary(games: List<SavedGame>) {
-    val now = System.currentTimeMillis()
+    val now = currentTimeMillis()
     val threshold = _mistakeReviewThreshold.value
     val summary = BlunderDrillManager.summarizeDeck(
       savedGames = games,
@@ -446,7 +448,7 @@ class ChessViewModel(
     val nextDueAt = summary.nextDueAtMillis
     if (nextDueAt != null) {
       drillDueRefreshJob = viewModelScope.launch {
-        val waitMs = (nextDueAt - System.currentTimeMillis()).coerceAtLeast(50L)
+        val waitMs = (nextDueAt - currentTimeMillis()).coerceAtLeast(50L)
         delay(waitMs)
         refreshDrillSummary(_homeState.value.savedGames)
       }
@@ -637,7 +639,7 @@ class ChessViewModel(
     liveBoard = Board()
     moveRecords = mutableListOf()
     val initialMs = timeControl.initialSeconds * 1000L
-    val newId = UUID.randomUUID().toString().take(8)
+    val newId = randomUuidString().take(8)
     liveEvalTracker.reset(newId, liveBoard.fen)
 
     _gameState.value = GameUiState(
@@ -677,10 +679,10 @@ class ChessViewModel(
   private fun startClockLoop() {
     clockJob?.cancel()
     clockJob = viewModelScope.launch {
-      var lastTick = System.currentTimeMillis()
+      var lastTick = currentTimeMillis()
       while (isActive) {
         delay(100L)
-        val now = System.currentTimeMillis()
+        val now = currentTimeMillis()
         val delta = now - lastTick
         lastTick = now
 
@@ -839,7 +841,7 @@ class ChessViewModel(
     _gameState.update { it.copy(isBotThinking = true, engineError = null) }
 
     botJob = viewModelScope.launch {
-      val start = System.currentTimeMillis()
+      val start = currentTimeMillis()
       val result = try {
         engine.chooseBotMove(fen, level)
       } catch (ce: CancellationException) {
@@ -854,7 +856,7 @@ class ChessViewModel(
         afterCapture = afterCapture,
         afterPromotion = afterPromotion,
       )
-      val elapsed = System.currentTimeMillis() - start
+      val elapsed = currentTimeMillis() - start
       if (elapsed < minReplyDelayMs) delay(minReplyDelayMs - elapsed)
       if (waitForAnimation && _isBoardAnimating.value) {
         withTimeoutOrNull(1800L) {
@@ -1134,7 +1136,7 @@ class ChessViewModel(
 
     val saved = SavedGame(
       id = state.gameId,
-      createdAtMillis = System.currentTimeMillis(),
+      createdAtMillis = currentTimeMillis(),
       mode = state.mode,
       botStrength = if (state.mode == GameMode.VS_BOT) state.botLevel.nearestPreset else null,
       botElo = if (state.mode == GameMode.VS_BOT) state.botLevel.baseRating else null,
@@ -1209,7 +1211,7 @@ class ChessViewModel(
     val blackName = if (state.mode == GameMode.LOCAL_PASS_AND_PLAY) "Black (Local)" else "Computer"
     val saved = SavedGame(
       id = state.gameId,
-      createdAtMillis = System.currentTimeMillis(),
+      createdAtMillis = currentTimeMillis(),
       mode = state.mode,
       botStrength = if (state.mode == GameMode.VS_BOT) state.botLevel.nearestPreset else null,
       botElo = if (state.mode == GameMode.VS_BOT) state.botLevel.baseRating else null,
@@ -2211,7 +2213,7 @@ class ChessViewModel(
       if (drillProgressByCardId.isEmpty()) {
         drillProgressByCardId = drillRepository.loadAllProgress()
       }
-      val now = System.currentTimeMillis()
+      val now = currentTimeMillis()
       val allCards = BlunderDrillManager.extractCards(games, _ratingScale.value, _mistakeReviewThreshold.value)
       val scopedCards = if (gameId != null) {
         allCards.filter { it.gameId == gameId }
@@ -2622,7 +2624,7 @@ class ChessViewModel(
         return@launch
       }
 
-      val now = System.currentTimeMillis()
+      val now = currentTimeMillis()
       val (resolvedProgress, resolvedQueueAction) = BlunderDrillManager.resolveOutcomeProgress(
         existing = drillProgressByCardId[card.cardId],
         cardId = card.cardId,
@@ -2729,7 +2731,7 @@ class ChessViewModel(
     _drillState.update { it.copy(isBotThinking = true) }
 
     drillBotJob = viewModelScope.launch {
-      val start = System.currentTimeMillis()
+      val start = currentTimeMillis()
       val result = try {
         engine.chooseBotMove(fen, level)
       } catch (ce: CancellationException) {
@@ -2752,7 +2754,7 @@ class ChessViewModel(
         afterCapture = afterCapture,
         afterPromotion = afterPromotion,
       )
-      val elapsed = System.currentTimeMillis() - start
+      val elapsed = currentTimeMillis() - start
       if (elapsed < minReplyDelayMs) delay(minReplyDelayMs - elapsed)
       if (waitForAnimation && _isBoardAnimating.value) {
         withTimeoutOrNull(1800L) {

@@ -113,8 +113,9 @@ import com.example.ui.theme.contrastInkOn
 import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Piece
 import com.github.bhlangonijr.chesslib.Side
+import com.example.chess.platform.currentTimeMillis
+import com.example.chess.platform.formatSignedTenths
 import com.github.bhlangonijr.chesslib.Square
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.exp
 
@@ -983,7 +984,7 @@ internal fun GameReportSummaryCard(
           }
         } else {
           val waitText = state.nextDrillDueAtMillis?.let {
-            BlunderDrillManager.formatRemainingTime(it, System.currentTimeMillis())
+            BlunderDrillManager.formatRemainingTime(it, currentTimeMillis())
           }
           Text(
             text = if (waitText != null) {
@@ -1444,9 +1445,5 @@ internal fun formatEvalCp(cp: Int): String {
     return if (cp > 0) "+M$moves" else "-M$moves"
   }
   val pawns = cp / 100.0
-  return if (cp >= 0) {
-    String.format(Locale.US, "+%.1f", pawns)
-  } else {
-    String.format(Locale.US, "%.1f", pawns)
-  }
+  return formatSignedTenths(pawns)
 }

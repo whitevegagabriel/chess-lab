@@ -89,8 +89,8 @@ import com.example.chess.ui.components.rememberWaterDropletState
 import com.example.chess.ui.components.themedChipShape
 import com.example.chess.ui.components.themedControlShape
 import com.example.chess.ui.components.waterDropletContainer
+import com.example.chess.platform.formatClockMmSs
 import com.example.ui.theme.KnightLabTheme
-import java.util.Locale
 
 data class PendingPromotion(
   val fromSquare: Int,
@@ -616,7 +616,7 @@ internal fun winnerSideFromResult(result: String): PieceColor? = when (result.tr
 
 internal fun formatGameOutcome(result: String, resultReason: String): String {
   val trimmed = resultReason.trim()
-  val lower = trimmed.lowercase(Locale.US)
+  val lower = trimmed.lowercase()
   val winner = when (result.trim()) {
     "1-0" -> "White"
     "0-1" -> "Black"
@@ -632,7 +632,7 @@ internal fun formatGameOutcome(result: String, resultReason: String): String {
       lower.contains("time") -> "$winner won on time"
       lower.contains("abandon") -> "$winner won by abandonment"
       lower.contains("forfeit") -> "$winner won by forfeit"
-      tailMatch != null -> "$winner won ${tailMatch.groupValues[1].lowercase(Locale.US)} ${tailMatch.groupValues[2].trim()}"
+      tailMatch != null -> "$winner won ${tailMatch.groupValues[1].lowercase()} ${tailMatch.groupValues[2].trim()}"
       else -> "$winner won • $trimmed"
     }
   }
@@ -921,9 +921,4 @@ private fun BottomActionButton(
   }
 }
 
-private fun formatClock(ms: Long): String {
-  val totalSeconds = ((ms + 999L) / 1000L).coerceAtLeast(0L)
-  val minutes = totalSeconds / 60L
-  val seconds = totalSeconds % 60L
-  return String.format(Locale.US, "%02d:%02d", minutes, seconds)
-}
+private fun formatClock(ms: Long): String = formatClockMmSs(ms)
