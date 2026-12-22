@@ -350,10 +350,20 @@ internal class WebPlatformUi(
 
     fun preloadFontsAndInstall(onReady: (WebPlatformUi) -> Unit) {
       val loaded = LinkedHashMap<String, ByteArray>()
-      var remaining = SHARED_FONT_NAMES.size
-      if (remaining == 0) {
-        onReady(install(loaded))
-        return
+      var remaining = SHARED_FONT_NAMES.size + 1
+      fun completeOne() {
+        remaining -= 1
+        if (remaining == 0) {
+          onReady(install(loaded))
+        }
+      }
+      jsFetchText("./openings/eco_openings.tsv") { tsv ->
+        if (!tsv.isNullOrBlank()) {
+          com.example.chess.engine.registerWebEcoOpeningsTsv(tsv)
+        } else {
+          jsConsoleError("[OpeningBook] Failed to preload required ./openings/eco_openings.tsv")
+        }
+        completeOne()
       }
       for (fontName in SHARED_FONT_NAMES) {
         jsFetchBinaryBase64("./font/$fontName.ttf") { b64 ->
@@ -362,10 +372,7 @@ internal class WebPlatformUi(
               if (bytes.isNotEmpty()) loaded[fontName] = bytes
             }
           }
-          remaining -= 1
-          if (remaining == 0) {
-            onReady(install(loaded))
-          }
+          completeOne()
         }
       }
     }

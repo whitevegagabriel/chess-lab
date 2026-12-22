@@ -22,7 +22,7 @@ val copySharedWebIcon by tasks.registering(Copy::class) {
 }
 
 val copySharedEcoOpenings by tasks.registering(Copy::class) {
-  from("../app/src/main/resources/openings/eco_openings.tsv")
+  from("../chess-domain/src/commonMain/resources/openings/eco_openings.tsv")
   into(generatedWebResourcesDir.map { it.dir("openings") })
 }
 
@@ -42,12 +42,9 @@ kotlin {
 
   sourceSets {
     commonMain {
-      // Single source of truth: compiles the exact same Compose UI, theme, and ViewModel
-      // directory used by :app (Android), :desktopApp (Linux/Windows/macOS), and :iosShared (iOS).
-      kotlin.srcDir("../shared-ui/src/main/kotlin")
-
       dependencies {
         implementation(project(":chess-domain"))
+        implementation(project(":shared-ui"))
         implementation(compose.runtime)
         implementation(compose.foundation)
         implementation(compose.ui)

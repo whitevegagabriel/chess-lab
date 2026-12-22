@@ -2,8 +2,12 @@
 
 ## Modules
 
-- `:app` — Android Jetpack Compose app (`com.aistudio.chess.knightlab.qzxvrm`).
-- `:chess-domain` — Pure-JVM chess rules, engine abstraction, `BlunderAnalyzer`, `EngineProfileSpec`, and `@CrossPlatformGap` contracts (keep Android-free).
+- `:app` — Android Jetpack Compose host (`com.aistudio.chess.knightlab.qzxvrm`) with JNI dual-net Stockfish 17.1 (`libstockfish.so`).
+- `:chess-domain` — Kotlin Multiplatform (`jvm`, `iosArm64`, `iosSimulatorArm64`, `wasmJs`) chess rules, engine abstraction, `BlunderAnalyzer`, `EngineProfileSpec`, `BaseNativeStockfishEngine`, `OpeningBook`, and canonical `src/commonMain/resources/openings/eco_openings.tsv`.
+- `:shared-ui` — Kotlin/Compose Multiplatform library module (`jvm`, `iosArm64`, `iosSimulatorArm64`, `wasmJs`) hosting the single-source-of-truth UI, theme, `ChessViewModel`, and `ChessLabAppRoot` (consumed as `project(":shared-ui")` by `:desktopApp`, `:iosShared`, and `:webApp`; `:app` compiles `../shared-ui/src/main/kotlin` directly to stay on `compileSdk = 36` / Compose BOM `2024.09.00` until upgrading to API 37 / Compose 1.13).
+- `:desktopApp` — Compose Desktop host (Linux, Windows, macOS) driving Stockfish 17.1 over UCI (`UciProcessChessEngine`).
+- `:iosShared` — KMP static `ChessLabShared.framework` bridging SwiftUI (`iosApp/`) to `:shared-ui` and the static Stockfish 17.1 dual-net NNUE library.
+- `:webApp` — Kotlin/Wasm (`wasmJs`) browser host driving the full dual-net Stockfish 17.1 single-threaded WASM Web Worker (`stockfish-17.1-single.js` + `part-0..5.wasm`).
 - `:analyzer-cli` — Headless Linux CLI driving Stockfish over UCI (`UciProcessChessEngine`).
 
 ## Rebuilding / Verifying Stockfish Native Binaries
@@ -17,8 +21,9 @@ Do **not** hand-compile `libstockfish.so` or replace the NNUE assets without upd
 - Generated verification manifest: `app/src/main/cpp/stockfish_build_manifest.json`
 - Manual CI workflow: `.github/workflows/build-stockfish.yml`
 
-## Cross-Platform Parity & Gaps
+## Cross-Platform Parity & Conventions
 
-- iOS and Web/Wasm targets are intentionally left unimplemented with explicit `@CrossPlatformGap` annotations and `CrossPlatformGapException` stubs in `chess-domain/.../platform/CrossPlatformGaps.kt`.
-- Keep `.tools/` untracked (gitignored).
+- All four app platforms (Android, Desktop, iOS, Web) run the same Stockfish 17.1 dual-net NNUE (`nn-1c0000000000.nnue` + `nn-37f18f62d772.nnue`), the same `OpeningBook` + `eco_openings.tsv` (fails loudly if missing — no silent fallback), and `:shared-ui`.
+- Release artifacts are intentionally **unsigned**; the Web bundle is also deployed to GitHub Pages via `.github/workflows/release.yml`.
+- Keep `.tools/` and `webApp/src/wasmJsMain/resources/stockfish/` untracked (gitignored).
 - Never modify `signingConfigs`, `applicationId`, or `metadata.json` `majorCapabilities`.

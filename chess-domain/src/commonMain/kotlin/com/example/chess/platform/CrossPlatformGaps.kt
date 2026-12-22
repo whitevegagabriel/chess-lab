@@ -135,22 +135,22 @@ object CrossPlatformGaps {
     gap = CrossPlatformGapDescriptor(
       target = PlatformTarget.IOS,
       capability = PlatformCapability.STOCKFISH_ENGINE,
-      summary = "iOS Stockfish 17.1 NNUE drop-in is not compiled/linked yet",
-      dropInContract = "iosMain: compile static libstockfish.a for iosArm64/iosSimulatorArm64, expose C header via Kotlin/Native cinterop, bundle $REQUIRED_NNUE_FILENAME in NSBundle, and implement ChessEngine",
-      blockingConstraint = "Requires Xcode static framework C-interop bridge plus GNU GPLv3 compliance review for App Store distribution",
+      summary = "iOS Stockfish 17.1 dual-net engine bridge is unavailable in this build",
+      dropInContract = "iosShared: wire IosChessEngine (BaseNativeStockfishEngine) to static libstockfish.a and dual-net NNUE files in NSBundle",
+      blockingConstraint = "Expected only if the static native library or NNUE bundle assets are missing",
     ),
-    userMessage = "Stockfish engine drop-in for iOS is not wired yet (requires cinterop static library and GPLv3 distribution compliance).",
+    userMessage = "Stockfish engine is unavailable in this iOS build.",
   )
 
   fun webWasmEngineNotYetWired(): ChessEngineUnavailableException = ChessEngineUnavailableException(
     gap = CrossPlatformGapDescriptor(
       target = PlatformTarget.WEB_WASM,
       capability = PlatformCapability.STOCKFISH_ENGINE,
-      summary = "Web/Wasm Stockfish Worker drop-in is not wired yet",
-      dropInContract = "wasmJsMain: implement ChessEngine communicating with dedicated stockfish.wasm Web Worker and $REQUIRED_NNUE_FILENAME",
-      blockingConstraint = "Requires dedicated Web Worker bridge and COOP/COEP headers if multi-threaded SharedArrayBuffer pthreads are used",
+      summary = "Web/Wasm Stockfish 17.1 dual-net Web Worker is unavailable in this build",
+      dropInContract = "webApp: serve stockfish-17.1-single.js and stockfish-17.1-single-part-*.wasm next to the app bundle",
+      blockingConstraint = "Expected only if the single-threaded dual-net WASM worker assets are missing",
     ),
-    userMessage = "Stockfish engine drop-in for Web/Wasm is not wired yet.",
+    userMessage = "Stockfish WASM engine assets are unavailable in this web build.",
   )
 
   fun desktopEngineBinaryMissing(searchedLocations: List<String>): ChessEngineUnavailableException =
@@ -169,9 +169,9 @@ object CrossPlatformGaps {
     gap = CrossPlatformGapDescriptor(
       target = PlatformTarget.IOS,
       capability = PlatformCapability.LOGGING,
-      summary = "iOS structured logger handler is not wired yet",
-      dropInContract = "Install an os.Logger / NSLog handler via PlatformLogger.setErrorHandler",
-      blockingConstraint = "Requires iosMain platform binding (deferred while iOS target is unimplemented)",
+      summary = "iOS structured logger handler is not installed",
+      dropInContract = "Install IosPlatformUi (registers os.Logger / NSLog handler via PlatformLogger.setErrorHandler)",
+      blockingConstraint = "No iOS logger handler registered at startup",
     ),
   )
 
@@ -179,9 +179,9 @@ object CrossPlatformGaps {
     gap = CrossPlatformGapDescriptor(
       target = PlatformTarget.WEB_WASM,
       capability = PlatformCapability.LOGGING,
-      summary = "Web/Wasm console logger handler is not wired yet",
-      dropInContract = "Install a console.error handler via PlatformLogger.setErrorHandler",
-      blockingConstraint = "Requires wasmJsMain platform binding (deferred while Web target is unimplemented)",
+      summary = "Web/Wasm console logger handler is not installed",
+      dropInContract = "Install WebPlatformUi (registers console.error handler via PlatformLogger.setErrorHandler)",
+      blockingConstraint = "No Web logger handler registered at startup",
     ),
   )
 
@@ -207,14 +207,14 @@ object CrossPlatformGaps {
       CrossPlatformGapDescriptor(
         target = target,
         capability = PlatformCapability.LOCAL_STORAGE,
-        summary = "Persistent text/JSON artifact store is not wired yet for ${target.displayName}",
+        summary = "Persistent text/JSON artifact store is not installed for ${target.displayName}",
         dropInContract = when (target) {
-          PlatformTarget.IOS -> "iosMain: back PlatformTextStore with NSFileManager Application Support directory"
-          PlatformTarget.WEB_WASM -> "wasmJsMain: back PlatformTextStore with IndexedDB / OPFS or browser file download"
-          PlatformTarget.ANDROID -> "androidMain: back PlatformTextStore with Context.filesDir"
-          PlatformTarget.DESKTOP_JVM -> "desktopMain: back PlatformTextStore with java.io.File under XDG / user data dir"
+          PlatformTarget.IOS -> "iosShared: back PlatformTextStore with NSFileManager Application Support directory"
+          PlatformTarget.WEB_WASM -> "webApp: back PlatformTextStore with localStorage (LocalStorageTextStore)"
+          PlatformTarget.ANDROID -> "app: back PlatformTextStore with Context.filesDir"
+          PlatformTarget.DESKTOP_JVM -> "desktopApp: back PlatformTextStore with java.io.File under XDG / user data dir"
         },
-        blockingConstraint = "Deferred while ${target.displayName} storage adapter is unimplemented",
+        blockingConstraint = "No ${target.displayName} storage adapter installed",
       ),
     )
 

@@ -25,14 +25,14 @@ import kotlin.random.Random
  * Real Stockfish 17.1 NNUE engine driver over standard UCI stdin/stdout pipes.
  * Used for Desktop JVM targets and real-engine JVM unit/calibration tests.
  * Never falls back silently when the Stockfish binary is missing or exits unexpectedly.
- * iOS and Web/Wasm cannot spawn subprocesses and must use CrossPlatformGaps.iosEngineNotYetWired()
- * / CrossPlatformGaps.webWasmEngineNotYetWired() drop-in ChessEngine implementations instead.
+ * iOS and Web/Wasm cannot spawn subprocesses and use `IosChessEngine` (static cinterop via
+ * [BaseNativeStockfishEngine]) and `WebStockfishEngine` (full dual-net WASM Web Worker) instead.
  */
 @CrossPlatformGap(
   target = PlatformTarget.DESKTOP_JVM,
   capability = PlatformCapability.PROCESS_EXECUTION,
-  dropInContract = "Desktop JVM uses ProcessBuilder UCI pipes; iOS must use static cinterop ChessEngine; Web/Wasm must use Web Worker WASM ChessEngine",
-  notes = "Uses java.io.File and ProcessBuilder — not directly portable to Kotlin/Native (iOS) or Kotlin/Wasm (Web).",
+  dropInContract = "Desktop JVM uses ProcessBuilder UCI pipes; iOS uses static libstockfish.a via BaseNativeStockfishEngine; Web/Wasm uses WebStockfishEngine WASM Web Worker",
+  notes = "Uses java.io.File and ProcessBuilder — intentionally scoped to Desktop JVM and analyzer-cli.",
 )
 class UciProcessChessEngine(
   private val binaryPath: String,

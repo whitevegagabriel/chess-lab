@@ -1142,14 +1142,14 @@ class ChessEngineAndAnalyzerTest {
     assertTrue(iosErr is ChessEngineUnavailableException)
     val iosGap = (iosErr as ChessEngineUnavailableException).gap
     assertEquals(PlatformTarget.IOS, iosGap.target)
-    assertTrue(iosGap.dropInContract.contains("cinterop"))
+    assertTrue(iosGap.dropInContract.contains("IosChessEngine"))
     assertTrue(iosErr.userMessage.isNotBlank())
 
     val webErr = runCatching { webEngine.findBestMove(startFen, 6, 200L) }.exceptionOrNull()
     assertTrue(webErr is ChessEngineUnavailableException)
     val webGap = (webErr as ChessEngineUnavailableException).gap
     assertEquals(PlatformTarget.WEB_WASM, webGap.target)
-    assertTrue(webGap.dropInContract.contains("wasmJsMain"))
+    assertTrue(webGap.dropInContract.contains("stockfish-17.1-single.js"))
 
     // StockfishChessEngine on host JVM (without loaded Android native JNI lib) must fail explicitly, never fall back
     val brokenProviderEngine = StockfishChessEngine(

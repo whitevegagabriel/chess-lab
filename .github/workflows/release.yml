@@ -20,6 +20,8 @@ concurrency:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 env:
   STOCKFISH_VERSION: sf_17.1
@@ -385,11 +387,12 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Stage shared TTF fonts for iOS bundle
+      - name: Stage shared TTF fonts and ECO openings for iOS bundle
         run: |
-          rm -rf iosApp/fonts
-          mkdir -p iosApp/fonts
+          rm -rf iosApp/fonts iosApp/openings
+          mkdir -p iosApp/fonts iosApp/openings
           cp app/src/main/res/font/*.ttf iosApp/fonts/
+          cp chess-domain/src/commonMain/resources/openings/eco_openings.tsv iosApp/openings/eco_openings.tsv
 
       - name: Ensure dual-net NNUE assets for iOS bundle (verified against lockfile)
         run: |
@@ -559,6 +562,45 @@ jobs:
           name: web-artifacts
           path: dist-web/*
           if-no-files-found: error
+
+  deploy-pages:
+    name: Deploy Web to GitHub Pages
+    needs: [prepare, web]
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download Web artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: web-artifacts
+          path: web-download
+
+      - name: Extract Web bundle for GitHub Pages
+        run: |
+          mkdir -p _site
+          WEB_ZIP="$(find web-download -maxdepth 1 -name '*.zip' | head -n 1)"
+          if [[ -z "$WEB_ZIP" ]]; then
+            echo "::error::Web artifact zip not found in web-download"
+            exit 1
+          fi
+          unzip -q "$WEB_ZIP" -d _site
+          # Prevent Jekyll from stripping underscore-prefixed or special static assets.
+          touch _site/.nojekyll
+          ls -lh _site
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
 
   publish:
     name: Publish / Overwrite GitHub Release

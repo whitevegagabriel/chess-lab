@@ -19,12 +19,6 @@ java {
   targetCompatibility = JavaVersion.VERSION_11
 }
 
-sourceSets {
-  main {
-    kotlin.srcDir("../shared-ui/src/main/kotlin")
-  }
-}
-
 // Reuse the exact same bundled TTF fonts that Android ships in app/src/main/res/font/
 val copySharedFonts by tasks.registering(Copy::class) {
   from(rootProject.file("app/src/main/res/font"))
@@ -50,6 +44,7 @@ val desktopPackageVersion: String = providers.gradleProperty("desktopVersion").o
 
 dependencies {
   implementation(project(":chess-domain"))
+  implementation(project(":shared-ui"))
   implementation(compose.desktop.currentOs)
   implementation(libs.compose.cmp.material3)
   implementation(libs.compose.cmp.material.icons.extended)

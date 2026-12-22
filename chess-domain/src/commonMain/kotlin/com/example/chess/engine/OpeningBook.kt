@@ -186,7 +186,11 @@ object OpeningBook {
   }
 
   private fun loadEcoTsvIntoTrie(root: TrieNode) {
-    val tsvText = loadEcoOpeningsTsvText() ?: return
+    val tsvText = loadEcoOpeningsTsvText()
+      ?: error(
+        "Required ECO opening book resource 'openings/eco_openings.tsv' is missing on this platform. " +
+          "Bundle it with the app instead of falling back to a reduced opening book.",
+      )
     for (rawLine in tsvText.lineSequence()) {
       val line = rawLine.trim()
       if (line.isEmpty() || line.startsWith("#")) continue

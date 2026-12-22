@@ -20,12 +20,9 @@ kotlin {
 
   sourceSets {
     commonMain {
-      // Single source of truth: compiles the exact same Compose UI, theme, and ViewModel
-      // directory that :app (Android) and :desktopApp (Linux/Windows/macOS) compile.
-      kotlin.srcDir("../shared-ui/src/main/kotlin")
-
       dependencies {
-        implementation(project(":chess-domain"))
+        api(project(":chess-domain"))
+        api(project(":shared-ui"))
         implementation(compose.runtime)
         implementation(compose.foundation)
         implementation(compose.ui)
