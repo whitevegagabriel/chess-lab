@@ -28,6 +28,15 @@ interface GameStore {
     reviewSides: ReviewSide? = null,
   ): SavedGame?
   suspend fun deleteGame(id: String)
+  suspend fun replaceAllGames(games: List<SavedGame>) {
+    val keepIds = games.map { it.id }.toSet()
+    for (existing in loadAllGames()) {
+      if (existing.id !in keepIds) deleteGame(existing.id)
+    }
+    for (game in games) {
+      saveGame(game)
+    }
+  }
 }
 
 /**
@@ -48,7 +57,7 @@ open class TextStoreGameStore(
         val raw = textStore.readText(path) ?: return@mapNotNull null
         runCatching { json.decodeFromString<SavedGame>(raw) }.getOrNull()
       }
-      .sortedByDescending { it.createdAtMillis }
+      .sortedByDescending { if (it.isInProgress) it.updatedAtMillis else it.createdAtMillis }
   }
 
   override suspend fun loadGame(id: String): SavedGame? = withContext(ioDispatcher) {

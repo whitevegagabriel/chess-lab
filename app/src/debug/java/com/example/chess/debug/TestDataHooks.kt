@@ -105,7 +105,7 @@ object TestDataHooks {
   }
 
   private fun buildMissedMateSample(createdAtMillis: Long): SavedGame {
-    // 12-move Vienna Attack where 12. d4?? misses immediate 12. Qxf7#
+    // 12-move Vienna Attack where 12. c3?? misses immediate 12. Qxf7#
     val moves = buildMovesFromUcis(
       listOf(
         "e2e4", "e7e5",
@@ -119,7 +119,7 @@ object TestDataHooks {
         "c3e2", "f6h5",
         "g3f3", "c6d4",
         "e2d4", "c5d4",
-        "d3d4",
+        "c2c3",
       ),
     )
     return SavedGame(
@@ -142,8 +142,15 @@ object TestDataHooks {
     for ((idx, uci) in ucis.withIndex()) {
       val fenBefore = board.fen
       val isWhite = board.sideToMove == Side.WHITE
-      val move = requireNotNull(ChessHelpers.uciToMove(uci, board.sideToMove)) {
+      val parsed = requireNotNull(ChessHelpers.uciToMove(uci, board.sideToMove)) {
         "Invalid sample UCI: $uci at $fenBefore"
+      }
+      val move = requireNotNull(
+        board.legalMoves().firstOrNull {
+          it.from == parsed.from && it.to == parsed.to && it.promotion == parsed.promotion
+        },
+      ) {
+        "Illegal sample move: $uci at $fenBefore"
       }
       val san = ChessHelpers.computeSan(board, move)
       check(board.doMove(move, true)) { "Illegal sample move: $uci at $fenBefore" }

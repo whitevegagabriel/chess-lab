@@ -42,10 +42,18 @@ class AndroidNnueDirectoryProvider(
     val target = File(dir, filename)
     if (!target.exists() || target.length() < minValidBytes) {
       val tmp = File(dir, "$filename.tmp")
-      appContext.assets.open(filename).use { input ->
-        tmp.outputStream().use { output ->
-          input.copyTo(output)
+      try {
+        appContext.assets.open(filename).use { input ->
+          tmp.outputStream().use { output ->
+            input.copyTo(output)
+          }
         }
+      } catch (e: java.io.FileNotFoundException) {
+        tmp.delete()
+        throw CrossPlatformGaps.androidNnueInitFailed(
+          detail = "Missing bundled asset $filename",
+          cause = e,
+        )
       }
       if (target.exists()) target.delete()
       if (!tmp.renameTo(target)) {

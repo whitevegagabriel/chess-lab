@@ -290,6 +290,19 @@ class BlunderDrillTest {
   }
 
   @Test
+  fun debugSampleGamesAreLegalAndRoundTripThroughStateArchive() {
+    val sampleGames = TestDataHooks.buildSampleGames(nowMillis = 2_000_000L)
+    assertEquals(3, sampleGames.size)
+    val encoded = com.example.chess.backup.StateArchiveCodec.encodeArchive(
+      games = sampleGames,
+      drillProgressByCardId = emptyMap(),
+      exportedAtMillis = 2_000_000L,
+    )
+    val decoded = com.example.chess.backup.StateArchiveCodec.decodeArchive(encoded)
+    assertTrue("Expected sample games to decode cleanly, got $decoded", decoded is com.example.chess.backup.StateArchiveDecodeResult.Success)
+  }
+
+  @Test
   fun debugSampleGamesExtractThreeValidSolvableDrillCards() = runTest {
     assertTrue(TestDataHooks.isAvailable)
     val sampleGames = TestDataHooks.buildSampleGames(nowMillis = 2_000_000L)
@@ -327,7 +340,7 @@ class BlunderDrillTest {
         assertEquals("Expected clean pass for ${card.cardId}", DrillOutcome.CLEAN_PASS, grade.outcome)
       }
 
-      val mateCard = cards.first { it.gameId == "${TestDataHooks.SAMPLE_GAME_ID_PREFIX}missed_mate" && it.playerMovedSan == "d4" }
+      val mateCard = cards.first { it.gameId == "${TestDataHooks.SAMPLE_GAME_ID_PREFIX}missed_mate" && it.playerMovedSan == "c3" }
       val mateBoard = Board().apply { loadFromFen(mateCard.fenBefore) }
       val mateMove = ChessHelpers.uciToMove(mateCard.bestMoveUci, mateBoard.sideToMove)!!
       assertTrue(mateBoard.doMove(mateMove, true))

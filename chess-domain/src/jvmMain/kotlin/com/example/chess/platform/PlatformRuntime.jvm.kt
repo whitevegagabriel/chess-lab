@@ -13,7 +13,7 @@ actual fun currentTimeMillis(): Long = System.currentTimeMillis()
 actual fun randomUuidString(): String = UUID.randomUUID().toString()
 
 actual fun formatEpochShortDate(epochMillis: Long): String =
-  SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(epochMillis))
+  SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(epochMillis))
 
 actual fun <K : Any, V : Any> createConcurrentMutableMap(): MutableMap<K, V> =
   ConcurrentHashMap()

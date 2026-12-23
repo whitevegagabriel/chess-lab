@@ -60,6 +60,7 @@ object BlunderDrillManager {
   ): List<BlunderDrillCard> {
     val cards = mutableListOf<BlunderDrillCard>()
     for (game in savedGames) {
+      if (game.isInProgress) continue
       if (!game.isMistakeReviewEnabled) continue
       val analysis = game.analysis ?: continue
       val gameLabel = formatGameLabel(game, ratingScale)
@@ -139,7 +140,7 @@ object BlunderDrillManager {
       }
     }
     val unanalyzedCount = savedGames.count {
-      it.isMistakeReviewEnabled && it.analysis == null && it.moves.isNotEmpty()
+      !it.isInProgress && it.isMistakeReviewEnabled && it.analysis == null && it.moves.isNotEmpty()
     }
     return BlunderDrillSummary(
       totalCards = cards.size,

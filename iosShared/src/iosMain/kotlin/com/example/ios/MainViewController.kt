@@ -4,6 +4,7 @@ import androidx.compose.ui.window.ComposeUIViewController
 import com.example.chess.storage.SharedPreferencesStore
 import com.example.chess.storage.TextStoreDrillProgressStore
 import com.example.chess.storage.TextStoreGameStore
+import com.example.chess.storage.TextStoreSnapshotStore
 import com.example.chess.ui.ChessLabAppRoot
 import com.example.chess.ui.viewmodel.ChessViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +38,7 @@ fun createChessLabViewController(host: IosHostBridge): UIViewController {
       kv = IosHostKeyValueStore(host),
       defaultHapticsEnabled = true,
     ),
+    snapshotStore = TextStoreSnapshotStore(textStore),
   ).also { activeViewModel = it }
 
   return ComposeUIViewController {

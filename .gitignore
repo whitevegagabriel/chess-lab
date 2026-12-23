@@ -18,3 +18,4 @@ local.properties
 debug.keystore
 .tools/
 webApp/src/wasmJsMain/resources/stockfish/
+app/src/main/assets/nn-1c0000000000.nnue

@@ -2,26 +2,25 @@ name: Release Artifacts (Android, Linux, Windows, macOS, iOS, Web)
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
       - '[0-9]*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag to rebuild and republish (e.g. v1.2.0)'
+        description: 'Existing tag or "nightly" to rebuild and republish (e.g. v1.2.0 or nightly)'
         required: true
         type: string
 
-# If a release tag is force-moved to a new commit SHA while a previous build is still running,
-# cancel the stale run so only the latest SHA's binaries are uploaded to the release.
+# Cancel superseded runs on the same channel/tag without letting nightly cancel a versioned release.
 concurrency:
-  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || (github.ref_type == 'branch' && 'nightly' || github.ref_name) }}
   cancel-in-progress: true
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
 
 env:
   STOCKFISH_VERSION: sf_17.1
@@ -40,25 +39,39 @@ jobs:
       tag: ${{ steps.meta.outputs.tag }}
       semver: ${{ steps.meta.outputs.semver }}
       commit_sha: ${{ steps.meta.outputs.commit_sha }}
+      is_nightly: ${{ steps.meta.outputs.is_nightly }}
     steps:
       - name: Checkout target ref
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.sha }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag != 'nightly' && inputs.tag || github.sha }}
 
       - name: Compute release metadata
         id: meta
         run: |
-          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
-          SEMVER="${TAG#v}"
-          if ! [[ "$SEMVER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            SEMVER="1.0.0"
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ inputs.tag }}"
+          elif [[ "${{ github.ref_type }}" == "branch" ]]; then
+            TAG="nightly"
+          else
+            TAG="${{ github.ref_name }}"
+          fi
+          if [[ "$TAG" == "nightly" ]]; then
+            IS_NIGHTLY="true"
+            SEMVER="0.0.0"
+          else
+            IS_NIGHTLY="false"
+            SEMVER="${TAG#v}"
+            if ! [[ "$SEMVER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              SEMVER="1.0.0"
+            fi
           fi
           SHA="$(git rev-parse HEAD)"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "semver=$SEMVER" >> "$GITHUB_OUTPUT"
           echo "commit_sha=$SHA" >> "$GITHUB_OUTPUT"
-          echo "Releasing tag=$TAG semver=$SEMVER sha=$SHA"
+          echo "is_nightly=$IS_NIGHTLY" >> "$GITHUB_OUTPUT"
+          echo "Releasing tag=$TAG is_nightly=$IS_NIGHTLY semver=$SEMVER sha=$SHA"
 
   android:
     name: Build Android (APK + AAB)
@@ -564,12 +577,13 @@ jobs:
           if-no-files-found: error
 
   deploy-pages:
-    name: Deploy Web to GitHub Pages
+    name: Deploy Web to GitHub Pages (gh-pages branch)
     needs: [prepare, web]
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    # Serialize pushes so a release tag and a main push never race each other updating gh-pages.
+    concurrency:
+      group: github-pages-deploy
+      cancel-in-progress: false
     steps:
       - name: Download Web artifact
         uses: actions/download-artifact@v4
@@ -577,30 +591,52 @@ jobs:
           name: web-artifacts
           path: web-download
 
-      - name: Extract Web bundle for GitHub Pages
+      - name: Publish Web bundle to gh-pages (/ for releases, /edge/ for main)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IS_NIGHTLY: ${{ needs.prepare.outputs.is_nightly }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          COMMIT_SHA: ${{ needs.prepare.outputs.commit_sha }}
         run: |
-          mkdir -p _site
           WEB_ZIP="$(find web-download -maxdepth 1 -name '*.zip' | head -n 1)"
           if [[ -z "$WEB_ZIP" ]]; then
             echo "::error::Web artifact zip not found in web-download"
             exit 1
           fi
-          unzip -q "$WEB_ZIP" -d _site
-          # Prevent Jekyll from stripping underscore-prefixed or special static assets.
-          touch _site/.nojekyll
-          ls -lh _site
 
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+          REPO_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          rm -rf gh-pages-repo
+          if git ls-remote --exit-code --heads "$REPO_URL" gh-pages >/dev/null 2>&1; then
+            git clone --depth 1 --branch gh-pages "$REPO_URL" gh-pages-repo
+          else
+            mkdir -p gh-pages-repo
+            git -C gh-pages-repo init -b gh-pages
+            git -C gh-pages-repo remote add origin "$REPO_URL"
+          fi
 
-      - name: Upload GitHub Pages artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
+          if [[ "$IS_NIGHTLY" == "true" ]]; then
+            rm -rf gh-pages-repo/edge
+            mkdir -p gh-pages-repo/edge
+            unzip -q "$WEB_ZIP" -d gh-pages-repo/edge
+            COMMIT_MSG="Deploy latest main (edge) from ${COMMIT_SHA:0:8}"
+          else
+            # Replace root files while preserving /edge/ and .git.
+            find gh-pages-repo -mindepth 1 -maxdepth 1 ! -name '.git' ! -name 'edge' -exec rm -rf {} +
+            unzip -q "$WEB_ZIP" -d gh-pages-repo
+            COMMIT_MSG="Deploy release ${RELEASE_TAG} from ${COMMIT_SHA:0:8}"
+          fi
+          touch gh-pages-repo/.nojekyll
 
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+          cd gh-pages-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to deploy to gh-pages."
+            exit 0
+          fi
+          git commit -m "$COMMIT_MSG"
+          git push origin gh-pages
 
   publish:
     name: Publish / Overwrite GitHub Release
@@ -642,14 +678,24 @@ jobs:
           ls -lh release-assets
 
       - name: Create or update GitHub Release and clobber stale artifacts
+        env:
+          IS_NIGHTLY: ${{ needs.prepare.outputs.is_nightly }}
         run: |
           TAG="${{ needs.prepare.outputs.tag }}"
           SHA="${{ needs.prepare.outputs.commit_sha }}"
           SHORT_SHA="${SHA:0:8}"
-          NOTES="Automated **unsigned** release build for \`${TAG}\` from commit \`${SHORT_SHA}\` (${STOCKFISH_VERSION} dual-net NNUE, profile \`canonical_full_d12\`). Sign locally with your own keys before publishing/installing signed builds."
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "Chess Lab ${TAG}" --notes "$NOTES" --target "$SHA"
+          if [[ "$IS_NIGHTLY" == "true" ]]; then
+            TITLE="Chess Lab Nightly (latest main)"
+            NOTES="Rolling **unsigned** build from \`main\` commit \`${SHORT_SHA}\` (${STOCKFISH_VERSION} dual-net NNUE, profile \`canonical_full_d12\`). Updated automatically on every push to \`main\`. Versioned releases remain separate snapshots."
+            FLAGS=(--prerelease --latest=false)
           else
-            gh release edit "$TAG" --notes "$NOTES" --target "$SHA"
+            TITLE="Chess Lab ${TAG}"
+            NOTES="Automated **unsigned** release build for \`${TAG}\` from commit \`${SHORT_SHA}\` (${STOCKFISH_VERSION} dual-net NNUE, profile \`canonical_full_d12\`). Sign locally with your own keys before publishing/installing signed builds."
+            FLAGS=()
+          fi
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TITLE" --notes "$NOTES" --target "$SHA" "${FLAGS[@]}"
+          else
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --target "$SHA" "${FLAGS[@]}"
           fi
           gh release upload "$TAG" release-assets/* --clobber

@@ -147,6 +147,53 @@ class DesktopPlatformUi(
     }
   }
 
+  @Composable
+  override fun rememberBackupFilePicker(onResult: (String?) -> Unit): () -> Unit {
+    val latestCallback = androidx.compose.runtime.rememberUpdatedState(onResult)
+    return androidx.compose.runtime.remember {
+      {
+        val dialog = FileDialog(null as Frame?, "Import Chess Lab Backup", FileDialog.LOAD).apply {
+          isVisible = true
+        }
+        val selectedFile = if (dialog.directory != null && dialog.file != null) {
+          File(dialog.directory, dialog.file)
+        } else {
+          null
+        }
+        val text = selectedFile?.let { file ->
+          runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
+        }
+        latestCallback.value(text)
+      }
+    }
+  }
+
+  @Composable
+  override fun rememberBackupFileExporter(
+    defaultFileName: String,
+    onResult: (Boolean) -> Unit,
+  ): (String) -> Unit {
+    val latestCallback = androidx.compose.runtime.rememberUpdatedState(onResult)
+    return androidx.compose.runtime.remember(defaultFileName) {
+      { content ->
+        val dialog = FileDialog(null as Frame?, "Export Chess Lab Backup", FileDialog.SAVE).apply {
+          file = defaultFileName
+          isVisible = true
+        }
+        val selectedFile = if (dialog.directory != null && dialog.file != null) {
+          File(dialog.directory, dialog.file)
+        } else {
+          null
+        }
+        val ok = selectedFile != null && runCatching {
+          selectedFile.writeText(content, Charsets.UTF_8)
+          true
+        }.getOrDefault(false)
+        latestCallback.value(ok)
+      }
+    }
+  }
+
   override fun loadFontFamily(name: String, includeSemiBold: Boolean): FontFamily {
     val key = "$name:$includeSemiBold"
     return fontCache.computeIfAbsent(key) {

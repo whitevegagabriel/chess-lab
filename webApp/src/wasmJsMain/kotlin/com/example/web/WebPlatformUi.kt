@@ -156,6 +156,73 @@ private external fun jsFetchBinaryBase64(url: String, onDone: (String?) -> Unit)
 )
 private external fun jsFetchText(url: String, onDone: (String?) -> Unit)
 
+@JsFun(
+  """(fileName, content) => {
+    try {
+      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      a.style.position = 'fixed';
+      a.style.left = '-9999px';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return true;
+    } catch (e) {
+      console.error('Backup download failed', e);
+      return false;
+    }
+  }""",
+)
+private external fun jsDownloadTextFile(fileName: String, content: String): Boolean
+
+@JsFun(
+  """(onResult) => {
+    try {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.chesslab,.txt,text/plain';
+      input.style.position = 'fixed';
+      input.style.left = '-9999px';
+      let done = false;
+      const finish = (val) => {
+        if (done) return;
+        done = true;
+        if (input.parentNode) input.parentNode.removeChild(input);
+        onResult(val);
+      };
+      input.addEventListener('change', () => {
+        const file = input.files && input.files[0];
+        if (!file) { finish(null); return; }
+        const reader = new FileReader();
+        reader.onload = () => finish(typeof reader.result === 'string' ? reader.result : null);
+        reader.onerror = () => finish(null);
+        reader.readAsText(file, 'utf-8');
+      });
+      input.addEventListener('cancel', () => finish(null));
+      document.body.appendChild(input);
+      input.click();
+    } catch (e) {
+      console.error('Backup picker failed', e);
+      onResult(null);
+    }
+  }""",
+)
+private external fun jsPickBackupFile(onResult: (String?) -> Unit)
+
+@JsFun(
+  """(onHide) => {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') onHide();
+    });
+    window.addEventListener('pagehide', () => onHide());
+  }""",
+)
+internal external fun jsRegisterPageHideListener(onHide: () -> Unit)
+
 @JsFun("() => { const el = document.getElementById('chesslab-loading'); if (el) { el.classList.add('hidden'); setTimeout(() => el.remove(), 260); } }")
 internal external fun jsHideLoadingSplash()
 
@@ -291,6 +358,27 @@ internal class WebPlatformUi(
     val latestCallback = rememberUpdatedState(onResult)
     return remember {
       { jsPickPgnFile { text -> latestCallback.value(text) } }
+    }
+  }
+
+  @Composable
+  override fun rememberBackupFilePicker(onResult: (String?) -> Unit): () -> Unit {
+    val latestCallback = rememberUpdatedState(onResult)
+    return remember {
+      { jsPickBackupFile { text -> latestCallback.value(text) } }
+    }
+  }
+
+  @Composable
+  override fun rememberBackupFileExporter(
+    defaultFileName: String,
+    onResult: (Boolean) -> Unit,
+  ): (String) -> Unit {
+    val latestCallback = rememberUpdatedState(onResult)
+    return remember(defaultFileName) {
+      { content ->
+        latestCallback.value(jsDownloadTextFile(defaultFileName, content))
+      }
     }
   }
 

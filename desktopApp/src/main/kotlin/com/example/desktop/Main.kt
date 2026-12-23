@@ -19,6 +19,7 @@ import com.example.chess.platform.CrossPlatformGaps
 import com.example.chess.storage.FileDrillProgressStore
 import com.example.chess.storage.FileGameStore
 import com.example.chess.storage.FilePreferencesStore
+import com.example.chess.storage.FileSnapshotStore
 import com.example.chess.ui.ChessLabAppRoot
 import com.example.chess.ui.viewmodel.ChessViewModel
 import java.awt.Dimension
@@ -125,6 +126,7 @@ fun main() {
     repository = FileGameStore(appDataDir),
     drillRepository = FileDrillProgressStore(appDataDir),
     appPreferences = FilePreferencesStore(appDataDir),
+    snapshotStore = FileSnapshotStore({ appDataDir }),
   )
 
   Runtime.getRuntime().addShutdownHook(
@@ -138,6 +140,7 @@ fun main() {
 
     Window(
       onCloseRequest = {
+        viewModel.pauseActiveGame()
         runCatching { uciEngine?.close() }
         exitApplication()
       },

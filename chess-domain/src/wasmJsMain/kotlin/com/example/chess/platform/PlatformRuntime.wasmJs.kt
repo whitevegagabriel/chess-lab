@@ -16,7 +16,7 @@ private external fun jsRandomUuidOrEmpty(): String
   """(epochMs) => {
     try {
       const d = new Date(epochMs);
-      return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(d);
+      return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(d);
     } catch (e) {
       return '';
     }

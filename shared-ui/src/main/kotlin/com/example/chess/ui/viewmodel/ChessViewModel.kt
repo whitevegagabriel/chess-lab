@@ -37,9 +37,14 @@ import com.example.chess.model.SavedGame
 import com.example.chess.model.SideChoice
 import com.example.chess.model.ThemeBrightness
 import com.example.chess.model.TimeControl
+import com.example.chess.backup.StateArchiveCodec
+import com.example.chess.backup.StateArchiveDecodeResult
 import com.example.chess.storage.DrillProgressStore
 import com.example.chess.storage.GameStore
 import com.example.chess.storage.PreferencesStore
+import com.example.chess.storage.SnapshotRestoreResult
+import com.example.chess.storage.SnapshotStore
+import com.example.chess.storage.SnapshotSummary
 import com.example.chess.ui.components.BoardArrow
 import com.example.chess.ui.components.BoardTransitionMode
 import com.example.chess.ui.components.PieceColor
@@ -74,6 +79,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.random.Random
 
@@ -90,6 +97,7 @@ class ChessViewModel(
   private val repository: GameStore,
   private val drillRepository: DrillProgressStore,
   private val appPreferences: PreferencesStore,
+  private val snapshotStore: SnapshotStore? = null,
 ) : ViewModel() {
   private val analyzer = BlunderAnalyzer(engine)
 
@@ -114,6 +122,9 @@ class ChessViewModel(
 
   private val _hasSampleData = MutableStateFlow(false)
   val hasSampleData: StateFlow<Boolean> = _hasSampleData.asStateFlow()
+
+  private val _snapshots = MutableStateFlow<List<SnapshotSummary>>(emptyList())
+  val snapshots: StateFlow<List<SnapshotSummary>> = _snapshots.asStateFlow()
 
   private val _hapticsEnabled = MutableStateFlow(appPreferences.isHapticsEnabled())
   val hapticsEnabled: StateFlow<Boolean> = _hapticsEnabled.asStateFlow()
@@ -162,6 +173,8 @@ class ChessViewModel(
   private var drillBotJob: Job? = null
   private var drillDueRefreshJob: Job? = null
   private var gameSavedId: String? = null
+  private var activeGameCreatedAtMillis: Long = 0L
+  private val inProgressSaveMutex = Mutex()
   private val _isBoardAnimating = MutableStateFlow(false)
 
   fun setBoardAnimating(animating: Boolean) {
@@ -187,6 +200,7 @@ class ChessViewModel(
       drillProgressByCardId = drillRepository.loadAllProgress()
       val games = repository.loadAllGames()
       applyLoadedGames(games)
+      refreshSnapshots()
     }
   }
 
@@ -500,7 +514,9 @@ class ChessViewModel(
     if (result is PgnParseResult.Success) {
       viewModelScope.launch {
         repository.saveGame(result.game)
-        refreshSavedGames()
+        val games = repository.loadAllGames()
+        applyLoadedGames(games)
+        createSnapshotSafe(games, drillProgressByCardId)
       }
       openAnalysisForSavedGame(result.game)
     }
@@ -640,6 +656,7 @@ class ChessViewModel(
     moveRecords = mutableListOf()
     val initialMs = timeControl.initialSeconds * 1000L
     val newId = randomUuidString().take(8)
+    activeGameCreatedAtMillis = currentTimeMillis()
     liveEvalTracker.reset(newId, liveBoard.fen)
 
     _gameState.value = GameUiState(
@@ -697,6 +714,7 @@ class ChessViewModel(
             finishGame(result = "0-1", reason = "White ran out of time")
             break
           }
+          persistInProgressGameAsync()
         } else {
           val remaining = (current.blackTimeRemainingMs - delta).coerceAtLeast(0L)
           _gameState.update { it.copy(blackTimeRemainingMs = remaining) }
@@ -705,6 +723,7 @@ class ChessViewModel(
             finishGame(result = "1-0", reason = "Black ran out of time")
             break
           }
+          persistInProgressGameAsync()
         }
       }
     }
@@ -816,6 +835,8 @@ class ChessViewModel(
     )
 
     if (checkTerminalState()) return
+
+    persistInProgressGameAsync()
 
     val state = _gameState.value
     if (state.mode == GameMode.VS_BOT && state.isWhiteTurn != (state.playerSide == PieceColor.WHITE)) {
@@ -979,6 +1000,17 @@ class ChessViewModel(
     }
     emitHaptic(ChessHaptic.STEP)
     syncBoardToGameState(lastFrom, lastTo, transitionMode = BoardTransitionMode.JUMP_GLIDE)
+    if (moveRecords.isEmpty()) {
+      val emptyId = state.gameId
+      viewModelScope.launch {
+        inProgressSaveMutex.withLock {
+          repository.deleteGame(emptyId)
+        }
+        refreshSavedGames()
+      }
+    } else {
+      persistInProgressGameAsync()
+    }
     scheduleLiveAnalysisWorker()
   }
 
@@ -1032,6 +1064,7 @@ class ChessViewModel(
   fun flipBoard() {
     emitHaptic(ChessHaptic.STEP)
     _gameState.update { it.copy(flipped = !it.flipped, boardTransitionMode = BoardTransitionMode.NONE) }
+    persistInProgressGameAsync()
   }
 
   fun selectGameInspectPly(ply: Int) {
@@ -1136,12 +1169,17 @@ class ChessViewModel(
 
     val saved = SavedGame(
       id = state.gameId,
-      createdAtMillis = currentTimeMillis(),
+      createdAtMillis = activeGameCreatedAtMillis.takeIf { it > 0L } ?: currentTimeMillis(),
+      updatedAtMillis = currentTimeMillis(),
+      isInProgress = false,
       mode = state.mode,
       botStrength = if (state.mode == GameMode.VS_BOT) state.botLevel.nearestPreset else null,
       botElo = if (state.mode == GameMode.VS_BOT) state.botLevel.baseRating else null,
       playerSideName = state.playerSide.name,
       timeControl = state.timeControl,
+      whiteTimeRemainingMs = state.whiteTimeRemainingMs,
+      blackTimeRemainingMs = state.blackTimeRemainingMs,
+      flipped = state.flipped,
       result = result,
       resultReason = reason,
       pgn = pgn,
@@ -1151,8 +1189,12 @@ class ChessViewModel(
     gameSavedId = saved.id
 
     val saveJob = viewModelScope.launch {
-      repository.saveGame(saved)
-      refreshSavedGames()
+      inProgressSaveMutex.withLock {
+        repository.saveGame(saved)
+      }
+      val games = repository.loadAllGames()
+      applyLoadedGames(games)
+      createSnapshotSafe(games, drillProgressByCardId)
     }
     pendingSaveJob = saveJob
 
@@ -2974,5 +3016,293 @@ class ChessViewModel(
       checkSquare = checkSq,
       arrows = arrows,
     )
+  }
+
+  // ---- Resumable In-Progress Games ----
+
+  private fun buildInProgressSnapshot(): SavedGame? {
+    val state = _gameState.value
+    val moves = moveRecords.toList()
+    if (state.gameId.isEmpty() || state.isGameOver || moves.isEmpty()) return null
+    if (gameSavedId == state.gameId) return null
+
+    val now = currentTimeMillis()
+    val created = activeGameCreatedAtMillis.takeIf { it > 0L } ?: now
+    val scale = _ratingScale.value
+    val whiteName = when {
+      state.mode == GameMode.LOCAL_PASS_AND_PLAY -> "White (Local)"
+      state.playerSide == PieceColor.WHITE -> "You"
+      else -> "Chess Lab (${scale.formatRating(state.botLevel.baseRating)})"
+    }
+    val blackName = when {
+      state.mode == GameMode.LOCAL_PASS_AND_PLAY -> "Black (Local)"
+      state.playerSide == PieceColor.BLACK -> "You"
+      else -> "Chess Lab (${scale.formatRating(state.botLevel.baseRating)})"
+    }
+    val pgn = ChessHelpers.buildPgn(
+      moves = moves,
+      result = "*",
+      whiteName = whiteName,
+      blackName = blackName,
+    )
+
+    return SavedGame(
+      id = state.gameId,
+      createdAtMillis = created,
+      updatedAtMillis = now,
+      isInProgress = true,
+      mode = state.mode,
+      botStrength = if (state.mode == GameMode.VS_BOT) state.botLevel.nearestPreset else null,
+      botElo = if (state.mode == GameMode.VS_BOT) state.botLevel.baseRating else null,
+      playerSideName = state.playerSide.name,
+      timeControl = state.timeControl,
+      whiteTimeRemainingMs = state.whiteTimeRemainingMs,
+      blackTimeRemainingMs = state.blackTimeRemainingMs,
+      flipped = state.flipped,
+      result = "*",
+      resultReason = "In progress",
+      pgn = pgn,
+      moves = moves,
+      analysis = null,
+      whiteName = whiteName,
+      blackName = blackName,
+    )
+  }
+
+  private fun persistInProgressGameAsync() {
+    val snapshot = buildInProgressSnapshot() ?: return
+    // Update in-memory Home list immediately so returning to Home shows the latest move/clock right away.
+    val currentList = _homeState.value.savedGames
+    val updatedList = (listOf(snapshot) + currentList.filterNot { it.id == snapshot.id })
+      .sortedByDescending { if (it.isInProgress) it.updatedAtMillis else it.createdAtMillis }
+    _homeState.update { it.copy(savedGames = updatedList) }
+
+    viewModelScope.launch {
+      inProgressSaveMutex.withLock {
+        if (gameSavedId == snapshot.id) return@withLock
+        repository.saveGame(snapshot)
+      }
+    }
+  }
+
+  private var isGameScreenActive: Boolean = false
+
+  fun setGameScreenActive(active: Boolean) {
+    isGameScreenActive = active
+    if (!active) {
+      pauseActiveGame()
+    }
+  }
+
+  fun pauseActiveGame() {
+    clockJob?.cancel()
+    clockJob = null
+    botJob?.cancel()
+    botJob = null
+    liveAnalysisJob?.cancel()
+    liveAnalysisJob = null
+    _gameState.update { if (it.isBotThinking) it.copy(isBotThinking = false) else it }
+    persistInProgressGameAsync()
+  }
+
+  fun resumeActiveGameIfNeeded() {
+    if (!isGameScreenActive) return
+    val state = _gameState.value
+    if (state.gameId.isEmpty() || state.isGameOver) return
+    if (state.timeControl != TimeControl.UNTIMED && clockJob?.isActive != true) {
+      startClockLoop()
+    }
+    if (state.mode == GameMode.VS_BOT &&
+      state.isWhiteTurn != (state.playerSide == PieceColor.WHITE) &&
+      botJob?.isActive != true
+    ) {
+      triggerBotMove(waitForAnimation = false)
+    } else if (liveAnalysisJob?.isActive != true) {
+      scheduleLiveAnalysisWorker()
+    }
+  }
+
+  fun resumeSavedGame(saved: SavedGame) {
+    botJob?.cancel()
+    clockJob?.cancel()
+    liveAnalysisJob?.cancel()
+    postGameAnalysisJob?.cancel()
+    liveAnalysisAbandonedGameId = null
+    gameSavedId = null
+
+    val rebuiltBoard = Board()
+    val rebuiltMoves = mutableListOf<MoveRecord>()
+    var lastFrom: Int? = null
+    var lastTo: Int? = null
+    for ((idx, rec) in saved.moves.withIndex()) {
+      val parsed = ChessHelpers.uciToMove(rec.uci, rebuiltBoard.sideToMove) ?: break
+      val matched = rebuiltBoard.legalMoves().firstOrNull {
+        it.from == parsed.from && it.to == parsed.to && it.promotion == parsed.promotion
+      } ?: break
+      val fenBefore = rebuiltBoard.fen
+      val isWhite = rebuiltBoard.sideToMove == Side.WHITE
+      val san = ChessHelpers.computeSan(rebuiltBoard, matched)
+      rebuiltBoard.doMove(matched, true)
+      val uci = ChessHelpers.moveToUci(matched)
+      rebuiltMoves.add(
+        MoveRecord(
+          ply = idx + 1,
+          san = san,
+          uci = uci,
+          fenBefore = fenBefore,
+          fenAfter = rebuiltBoard.fen,
+          isWhiteMove = isWhite,
+        ),
+      )
+      lastFrom = ChessHelpers.squareToIndex(matched.from)
+      lastTo = ChessHelpers.squareToIndex(matched.to)
+    }
+
+    liveBoard = rebuiltBoard
+    moveRecords = rebuiltMoves
+    activeGameCreatedAtMillis = saved.createdAtMillis
+    liveEvalTracker.reset(saved.id, liveBoard.fen)
+
+    val botLevel = saved.resolvedBotBaseElo?.let { BotDifficultyCatalog.byBaseRating(it) }
+      ?: BotDifficultyCatalog.defaultLevel
+    val mat = ChessHelpers.computeCapturesAndMaterial(liveBoard)
+    val checkSq = if (liveBoard.isKingAttacked) {
+      liveBoard.getKingSquare(liveBoard.sideToMove)?.let { ChessHelpers.squareToIndex(it) }
+    } else null
+    val initialFallbackMs = saved.timeControl.initialSeconds * 1000L
+    val whiteMs = if (saved.timeControl != TimeControl.UNTIMED && saved.whiteTimeRemainingMs > 0L) {
+      saved.whiteTimeRemainingMs
+    } else initialFallbackMs
+    val blackMs = if (saved.timeControl != TimeControl.UNTIMED && saved.blackTimeRemainingMs > 0L) {
+      saved.blackTimeRemainingMs
+    } else initialFallbackMs
+
+    _gameState.value = GameUiState(
+      gameId = saved.id,
+      mode = saved.mode,
+      botLevel = botLevel,
+      botDifficulty = botLevel.nearestPreset,
+      playerSide = saved.playerSide,
+      timeControl = saved.timeControl,
+      flipped = saved.flipped,
+      pieces = ChessHelpers.boardToUiPieces(liveBoard),
+      isWhiteTurn = liveBoard.sideToMove == Side.WHITE,
+      lastMoveFrom = lastFrom,
+      lastMoveTo = lastTo,
+      checkSquare = checkSq,
+      moves = rebuiltMoves.toList(),
+      whiteTimeRemainingMs = whiteMs,
+      blackTimeRemainingMs = blackMs,
+      whiteCaptured = mat.whiteCaptured,
+      blackCaptured = mat.blackCaptured,
+      whiteMaterialDiff = mat.whiteMaterialDiff,
+      boardTransitionMode = BoardTransitionMode.NONE,
+    )
+
+    if (saved.timeControl != TimeControl.UNTIMED) {
+      startClockLoop()
+    }
+
+    viewModelScope.launch {
+      runCatching { engine.resetNewGame() }
+        .onFailure { t ->
+          if (t is CancellationException) throw t
+          PlatformLogger.logError("Stockfish", "Engine resetNewGame failed on resume", t)
+          _gameState.update { it.copy(engineError = userFacingEngineError(t, "Chess engine initialization failed.")) }
+        }
+    }
+
+    val isBotTurn = saved.mode == GameMode.VS_BOT &&
+      (liveBoard.sideToMove == Side.WHITE) != (saved.playerSide == PieceColor.WHITE)
+    if (isBotTurn) {
+      triggerBotMove(waitForAnimation = false)
+    } else {
+      scheduleLiveAnalysisWorker()
+    }
+  }
+
+  // ---- Content-Addressed Snapshots & Portable Backup Archives ----
+
+  suspend fun refreshSnapshots() {
+    val store = snapshotStore ?: return
+    _snapshots.value = runCatching { store.listSnapshots() }.getOrDefault(emptyList())
+  }
+
+  private suspend fun createSnapshotSafe(
+    games: List<SavedGame>,
+    drills: Map<String, DrillCardProgress>,
+  ) {
+    val store = snapshotStore ?: return
+    runCatching {
+      store.createSnapshot(games, drills)
+      _snapshots.value = store.listSnapshots()
+    }.onFailure { t ->
+      PlatformLogger.logError("Snapshots", "Failed creating snapshot", t)
+    }
+  }
+
+  fun exportStateArchiveString(): String {
+    return StateArchiveCodec.encodeArchive(
+      games = _homeState.value.savedGames,
+      drillProgressByCardId = drillProgressByCardId,
+    )
+  }
+
+  private fun cancelActiveGameJobsBeforeReplace() {
+    clockJob?.cancel()
+    clockJob = null
+    botJob?.cancel()
+    botJob = null
+    liveAnalysisJob?.cancel()
+    liveAnalysisJob = null
+    postGameAnalysisJob?.cancel()
+    postGameAnalysisJob = null
+    gameSavedId = null
+    activeGameCreatedAtMillis = 0L
+    liveBoard = Board()
+    moveRecords = mutableListOf()
+    _gameState.value = GameUiState()
+  }
+
+  suspend fun importStateArchive(rawInput: String): StateArchiveDecodeResult {
+    val decoded = StateArchiveCodec.decodeArchive(rawInput)
+    if (decoded is StateArchiveDecodeResult.Error) return decoded
+    val archive = (decoded as StateArchiveDecodeResult.Success).archive
+
+    cancelActiveGameJobsBeforeReplace()
+    // Snapshot current state before replacing so any import is undoable.
+    inProgressSaveMutex.withLock {
+      val currentGames = repository.loadAllGames()
+      createSnapshotSafe(currentGames, drillProgressByCardId)
+      repository.replaceAllGames(archive.games)
+      drillProgressByCardId = archive.drillProgress
+      drillRepository.saveAllProgress(archive.drillProgress)
+    }
+    applyLoadedGames(archive.games)
+    refreshSnapshots()
+    emitHaptic(ChessHaptic.STEP)
+    return decoded
+  }
+
+  suspend fun restoreSnapshot(snapshotId: String): SnapshotRestoreResult {
+    val store = snapshotStore
+      ?: return SnapshotRestoreResult.Error("Snapshot storage is not configured on this platform.")
+    val result = store.restoreSnapshot(snapshotId)
+    if (result is SnapshotRestoreResult.Error) return result
+    val archive = (result as SnapshotRestoreResult.Success).archive
+
+    cancelActiveGameJobsBeforeReplace()
+    // Snapshot current state right before restoring so restore itself is undoable.
+    inProgressSaveMutex.withLock {
+      val currentGames = repository.loadAllGames()
+      createSnapshotSafe(currentGames, drillProgressByCardId)
+      repository.replaceAllGames(archive.games)
+      drillProgressByCardId = archive.drillProgress
+      drillRepository.saveAllProgress(archive.drillProgress)
+    }
+    applyLoadedGames(archive.games)
+    refreshSnapshots()
+    emitHaptic(ChessHaptic.STEP)
+    return result
   }
 }

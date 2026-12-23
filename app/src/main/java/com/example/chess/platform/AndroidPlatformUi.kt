@@ -118,6 +118,34 @@ class AndroidPlatformUi(
     return { launcher.launch(arrayOf("*/*")) }
   }
 
+  @Composable
+  override fun rememberBackupFileExporter(
+    defaultFileName: String,
+    onResult: (Boolean) -> Unit,
+  ): (String) -> Unit {
+    val context = LocalContext.current
+    val pendingTextRef = remember { arrayOfNulls<String>(1) }
+    val launcher = rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri: Uri? ->
+      val content = pendingTextRef[0]
+      pendingTextRef[0] = null
+      if (uri == null || content == null) {
+        onResult(false)
+        return@rememberLauncherForActivityResult
+      }
+      val ok = runCatching {
+        context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(content) }
+        true
+      }.getOrDefault(false)
+      onResult(ok)
+    }
+    return { content ->
+      pendingTextRef[0] = content
+      launcher.launch(defaultFileName)
+    }
+  }
+
   override fun loadFontFamily(name: String, includeSemiBold: Boolean): FontFamily {
     val resId = when (name) {
       "roboto_flex" -> R.font.roboto_flex

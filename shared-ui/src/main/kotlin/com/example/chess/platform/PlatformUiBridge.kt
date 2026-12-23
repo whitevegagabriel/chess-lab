@@ -78,6 +78,19 @@ interface PlatformUiProvider {
   @Composable
   fun rememberPgnFilePicker(onResult: (String?) -> Unit): () -> Unit
 
+  @Composable
+  fun rememberBackupFilePicker(onResult: (String?) -> Unit): () -> Unit =
+    rememberPgnFilePicker(onResult)
+
+  @Composable
+  fun rememberBackupFileExporter(
+    defaultFileName: String,
+    onResult: (Boolean) -> Unit = {},
+  ): (String) -> Unit = { content ->
+    shareText(defaultFileName, content)
+    onResult(true)
+  }
+
   fun loadFontFamily(name: String, includeSemiBold: Boolean = true): FontFamily
 
   fun shareText(subject: String, text: String)

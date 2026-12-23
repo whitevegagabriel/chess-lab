@@ -322,6 +322,11 @@ data class SavedGame(
   val blackName: String? = null,
   val mistakeReviewEnabled: Boolean? = null,
   val reviewSides: ReviewSide? = null,
+  val isInProgress: Boolean = false,
+  val updatedAtMillis: Long = createdAtMillis,
+  val whiteTimeRemainingMs: Long = 0L,
+  val blackTimeRemainingMs: Long = 0L,
+  val flipped: Boolean = false,
 ) {
   val resolvedBotBaseElo: Int?
     get() = botElo ?: botStrength?.baseRating

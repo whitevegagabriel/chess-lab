@@ -23,6 +23,7 @@ import com.example.chess.storage.AppErrorLogger
 import com.example.chess.storage.AppPreferences
 import com.example.chess.storage.BlunderDrillRepository
 import com.example.chess.storage.GameRepository
+import com.example.chess.storage.SnapshotRepository
 import com.example.chess.ui.ChessLabAppRoot
 import com.example.chess.ui.viewmodel.ChessViewModel
 import com.example.ui.theme.rememberPlatformDynamicScheme
@@ -49,6 +50,7 @@ class MainActivity : ComponentActivity() {
               repository = GameRepository(appContext),
               drillRepository = BlunderDrillRepository(appContext),
               appPreferences = AppPreferences(appContext),
+              snapshotStore = SnapshotRepository(appContext),
             ) as T
           }
         },
@@ -89,8 +91,13 @@ class MainActivity : ComponentActivity() {
       val lifecycleOwner = LocalLifecycleOwner.current
       DisposableEffect(lifecycleOwner, chessViewModel) {
         val observer = LifecycleEventObserver { _, event ->
-          if (event == Lifecycle.Event.ON_RESUME) {
-            chessViewModel.refreshDrillSchedule()
+          when (event) {
+            Lifecycle.Event.ON_RESUME -> {
+              chessViewModel.refreshDrillSchedule()
+              chessViewModel.resumeActiveGameIfNeeded()
+            }
+            Lifecycle.Event.ON_PAUSE -> chessViewModel.pauseActiveGame()
+            else -> Unit
           }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

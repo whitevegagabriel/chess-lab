@@ -1,6 +1,7 @@
 package com.example.chess.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -89,6 +90,7 @@ fun ChessLabAppRoot(
     val showBestLines by viewModel.showBestLines.collectAsState()
     val showMoveRatings by viewModel.showMoveRatings.collectAsState()
     val mistakeReviewThreshold by viewModel.mistakeReviewThreshold.collectAsState()
+    val snapshots by viewModel.snapshots.collectAsState()
 
     when (currentRoute) {
       ChessLabRoute.HOME -> HomeScreen(
@@ -120,8 +122,13 @@ fun ChessLabAppRoot(
           navigate(ChessLabRoute.BLUNDER_DRILL)
         },
         onOpenSavedGame = { savedGame ->
-          viewModel.openAnalysisForSavedGame(savedGame)
-          navigate(ChessLabRoute.ANALYSIS)
+          if (savedGame.isInProgress) {
+            viewModel.resumeSavedGame(savedGame)
+            navigate(ChessLabRoute.GAME)
+          } else {
+            viewModel.openAnalysisForSavedGame(savedGame)
+            navigate(ChessLabRoute.ANALYSIS)
+          }
         },
         onDeleteSavedGame = viewModel::deleteSavedGame,
         onToggleSavedGameMistakeReview = viewModel::toggleSavedGameMistakeReview,
@@ -147,9 +154,20 @@ fun ChessLabAppRoot(
         onSelectThemeBrightness = viewModel::setThemeBrightness,
         onInjectSampleData = viewModel::injectSampleBlunders,
         onClearSampleData = viewModel::clearSampleBlunders,
+        snapshots = snapshots,
+        onExportArchive = viewModel::exportStateArchiveString,
+        onImportArchive = viewModel::importStateArchive,
+        onRestoreSnapshot = viewModel::restoreSnapshot,
       )
 
-      ChessLabRoute.GAME -> GameScreen(
+      ChessLabRoute.GAME -> {
+        DisposableEffect(Unit) {
+          viewModel.setGameScreenActive(true)
+          onDispose {
+            viewModel.setGameScreenActive(false)
+          }
+        }
+        GameScreen(
         state = gameState,
         hapticsEnabled = hapticsEnabled,
         showBestLines = showBestLines,
@@ -170,7 +188,10 @@ fun ChessLabAppRoot(
         onSelectThemeBrightness = viewModel::setThemeBrightness,
         onInjectSampleData = viewModel::injectSampleBlunders,
         onClearSampleData = viewModel::clearSampleBlunders,
-        onNavigateBack = ::popBack,
+        onNavigateBack = {
+          viewModel.pauseActiveGame()
+          popBack()
+        },
         onSquareTap = viewModel::onSquareTap,
         onDragMove = viewModel::onDragMove,
         onChoosePromotion = viewModel::choosePromotion,
@@ -186,6 +207,7 @@ fun ChessLabAppRoot(
         onSelectInspectPly = viewModel::selectGameInspectPly,
         onBoardAnimatingChanged = viewModel::setBoardAnimating,
       )
+      }
 
       ChessLabRoute.ANALYSIS -> AnalysisScreen(
         state = analysisState,

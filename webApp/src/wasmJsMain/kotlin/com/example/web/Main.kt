@@ -7,6 +7,7 @@ import androidx.compose.ui.window.ComposeViewport
 import com.example.chess.storage.SharedPreferencesStore
 import com.example.chess.storage.TextStoreDrillProgressStore
 import com.example.chess.storage.TextStoreGameStore
+import com.example.chess.storage.TextStoreSnapshotStore
 import com.example.chess.ui.ChessLabAppRoot
 import com.example.chess.ui.viewmodel.ChessViewModel
 
@@ -25,8 +26,13 @@ fun main() {
         kv = LocalStorageKeyValueStore(),
         defaultHapticsEnabled = false,
       ),
+      snapshotStore = TextStoreSnapshotStore(
+        textStore = textStore,
+        maxTotalBytes = TextStoreSnapshotStore.DEFAULT_WEB_MAX_BYTES,
+      ),
     )
 
+    jsRegisterPageHideListener { viewModel.pauseActiveGame() }
     jsHideLoadingSplash()
     ComposeViewport(jsDocumentBody()) {
       ChessLabAppRoot(viewModel = viewModel)

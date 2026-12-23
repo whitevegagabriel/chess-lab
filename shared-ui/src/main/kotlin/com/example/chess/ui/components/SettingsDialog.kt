@@ -81,12 +81,15 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.chess.backup.StateArchiveDecodeResult
 import com.example.chess.model.DesignLanguage
 import com.example.chess.model.MaterialPalette
 import com.example.chess.model.MistakeReviewThreshold
 import com.example.chess.model.RatingScale
 import com.example.chess.model.ThemeBrightness
 import com.example.chess.platform.PlatformUi
+import com.example.chess.storage.SnapshotRestoreResult
+import com.example.chess.storage.SnapshotSummary
 import com.example.ui.theme.KnightLabTheme
 import com.example.ui.theme.rememberPlatformDynamicScheme
 import com.example.ui.theme.resolveM3IsDark
@@ -98,6 +101,7 @@ private enum class SettingsPage(val title: String) {
   THEME("Theme"),
   ELO_SCALE("Elo rating scale"),
   MISTAKE_THRESHOLD("Flashcards"),
+  BACKUP("Backup & restore"),
   FAILURE_LOGS("Failure logs"),
 }
 
@@ -122,6 +126,15 @@ fun SettingsDialog(
   onSelectThemeBrightness: (ThemeBrightness) -> Unit = {},
   onInjectSampleData: () -> Unit = {},
   onClearSampleData: () -> Unit = {},
+  showBackupSection: Boolean = true,
+  snapshots: List<SnapshotSummary> = emptyList(),
+  onExportArchive: () -> String = { "" },
+  onImportArchive: suspend (String) -> StateArchiveDecodeResult = {
+    StateArchiveDecodeResult.Error("Backup import is not available.")
+  },
+  onRestoreSnapshot: suspend (String) -> SnapshotRestoreResult = {
+    SnapshotRestoreResult.Error("Snapshot restore is not available.")
+  },
   onDismiss: () -> Unit,
 ) {
   val style = KnightLabTheme.style
@@ -137,6 +150,7 @@ fun SettingsDialog(
   val themeScrollState = rememberScrollState()
   val eloScrollState = rememberScrollState()
   val mistakeScrollState = rememberScrollState()
+  val backupScrollState = rememberScrollState()
   val failureLogsScrollState = rememberScrollState()
   val logEntryCount = remember(failureLogsText) { platformUi.countFailureLogEntries(failureLogsText) }
   androidx.compose.runtime.LaunchedEffect(platformUi) {
@@ -180,6 +194,7 @@ fun SettingsDialog(
                 SettingsPage.THEME -> "settings_theme_back_button"
                 SettingsPage.ELO_SCALE -> "settings_elo_back_button"
                 SettingsPage.MISTAKE_THRESHOLD -> "settings_mistake_back_button"
+                SettingsPage.BACKUP -> "settings_backup_back_button"
                 SettingsPage.FAILURE_LOGS -> "settings_failure_logs_back_button"
               },
             ),
@@ -244,6 +259,7 @@ fun SettingsDialog(
           SettingsPage.THEME -> themeScrollState
           SettingsPage.ELO_SCALE -> eloScrollState
           SettingsPage.MISTAKE_THRESHOLD -> mistakeScrollState
+          SettingsPage.BACKUP -> backupScrollState
           SettingsPage.FAILURE_LOGS -> failureLogsScrollState
         }
         val canScrollBackward by remember(activePage) {
@@ -599,6 +615,55 @@ fun SettingsDialog(
           )
         }
 
+        if (showBackupSection) {
+          ThemedDivider()
+
+          val backupRowDroplet = if (isWater) rememberWaterDropletState(gridCols = 28, gridRows = 14) else null
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .then(
+                if (backupRowDroplet != null) {
+                  Modifier.waterDropletContainer(
+                    state = backupRowDroplet,
+                    cornerRadius = style.controlRadius,
+                    baseFill = style.surfaceRecessed,
+                    accentTint = style.accentPrimaryLight,
+                    refractStrengthDp = 4.2f,
+                    fresnelStrength = 0.62f,
+                    restInsetDp = 1.2f,
+                    deformAmplitude = 0.72f,
+                    castShadowAlpha = 0.55f,
+                  )
+                } else {
+                  Modifier
+                    .clip(pickerRowShape)
+                    .background(style.surfaceRecessed)
+                    .then(
+                      if (isM3) Modifier else Modifier.border(1.dp, style.outline, pickerRowShape),
+                    )
+                },
+              )
+              .clickable { activePage = SettingsPage.BACKUP }
+              .padding(horizontal = 12.dp, vertical = 10.dp)
+              .testTag("settings_backup_button"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "Backup & restore",
+              style = MaterialTheme.typography.titleMedium,
+              color = style.textPrimary,
+              modifier = Modifier.weight(1f),
+            )
+            Icon(
+              imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+              contentDescription = "Open backup and restore",
+              tint = style.textSecondary,
+            )
+          }
+        }
+
         ThemedDivider()
 
         val logCount = remember(failureLogsText) { platformUi.countFailureLogEntries(failureLogsText) }
@@ -638,25 +703,19 @@ fun SettingsDialog(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column(
+          Text(
+            text = "Failure logs",
+            style = MaterialTheme.typography.titleMedium,
+            color = style.textPrimary,
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(1.dp),
-          ) {
-            Text(
-              text = "Failure logs",
-              style = MaterialTheme.typography.titleMedium,
-              color = style.textPrimary,
-            )
-            Text(
-              text = if (logCount == 0) {
-                "No crashes or errors recorded"
-              } else {
-                "$logCount recorded ${if (logCount == 1) "entry" else "entries"}. Tap to view"
-              },
-              style = MaterialTheme.typography.labelMedium,
-              color = if (logCount > 0) style.evalMistake else style.textSecondary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
+          )
+          if (logCount > 0) {
+            ThemedTagPill(
+              text = "$logCount",
+              accentColor = style.evalMistake,
+              modifier = Modifier
+                .padding(end = 6.dp)
+                .testTag("settings_failure_logs_count_chip"),
             )
           }
           Icon(
@@ -1250,6 +1309,16 @@ fun SettingsDialog(
                 }
               }
             }
+
+            SettingsPage.BACKUP -> {
+              BackupSettingsPage(
+                scrollState = backupScrollState,
+                snapshots = snapshots,
+                onExportArchive = onExportArchive,
+                onImportArchive = onImportArchive,
+                onRestoreSnapshot = onRestoreSnapshot,
+              )
+            }
           }
           }
 
@@ -1267,7 +1336,7 @@ fun SettingsDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun InfoTooltipButton(
+internal fun InfoTooltipButton(
   tooltipText: String,
   contentDescription: String,
   testTag: String,

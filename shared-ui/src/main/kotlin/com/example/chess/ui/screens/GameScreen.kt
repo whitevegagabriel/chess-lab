@@ -591,6 +591,7 @@ fun GameScreen(
       onSelectThemeBrightness = onSelectThemeBrightness,
       onInjectSampleData = onInjectSampleData,
       onClearSampleData = onClearSampleData,
+      showBackupSection = false,
       onDismiss = { showSettingsDialog = false },
     )
   }

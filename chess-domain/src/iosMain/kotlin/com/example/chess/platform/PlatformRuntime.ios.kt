@@ -17,7 +17,7 @@ actual fun randomUuidString(): String =
 
 actual fun formatEpochShortDate(epochMillis: Long): String {
   val formatter = NSDateFormatter().apply {
-    dateFormat = "MMM d"
+    dateFormat = "MMM d, yyyy"
   }
   return formatter.stringFromDate(NSDate.dateWithTimeIntervalSince1970(epochMillis / 1000.0))
 }
