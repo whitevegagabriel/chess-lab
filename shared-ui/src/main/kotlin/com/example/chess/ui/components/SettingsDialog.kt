@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,7 +60,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -76,11 +76,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupPositionProvider
+import com.example.chess.backup.ImportMode
 import com.example.chess.backup.StateArchiveDecodeResult
 import com.example.chess.model.DesignLanguage
 import com.example.chess.model.MaterialPalette
@@ -129,7 +136,7 @@ fun SettingsDialog(
   showBackupSection: Boolean = true,
   snapshots: List<SnapshotSummary> = emptyList(),
   onExportArchive: () -> String = { "" },
-  onImportArchive: suspend (String) -> StateArchiveDecodeResult = {
+  onImportArchive: suspend (String, ImportMode) -> StateArchiveDecodeResult = { _, _ ->
     StateArchiveDecodeResult.Error("Backup import is not available.")
   },
   onRestoreSnapshot: suspend (String) -> SnapshotRestoreResult = {
@@ -712,7 +719,9 @@ fun SettingsDialog(
           if (logCount > 0) {
             ThemedTagPill(
               text = "$logCount",
-              accentColor = style.evalMistake,
+              accentColor = style.textSecondary,
+              containerColor = style.textSecondary.copy(alpha = 0.14f),
+              contentColor = style.textSecondary,
               modifier = Modifier
                 .padding(end = 6.dp)
                 .testTag("settings_failure_logs_count_chip"),
@@ -1343,16 +1352,44 @@ internal fun InfoTooltipButton(
   modifier: Modifier = Modifier,
 ) {
   val style = KnightLabTheme.style
+  val density = LocalDensity.current
+  val marginPx = with(density) { 12.dp.roundToPx() }
+  val spacingPx = with(density) { 6.dp.roundToPx() }
+  val positionProvider = remember(marginPx, spacingPx) {
+    object : PopupPositionProvider {
+      override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+      ): IntOffset {
+        val desiredX = anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2
+        val maxX = (windowSize.width - popupContentSize.width - marginPx).coerceAtLeast(marginPx)
+        val x = desiredX.coerceIn(marginPx, maxX)
+
+        val aboveY = anchorBounds.top - popupContentSize.height - spacingPx
+        val belowY = anchorBounds.bottom + spacingPx
+        val y = if (aboveY >= marginPx) {
+          aboveY
+        } else {
+          val maxY = (windowSize.height - popupContentSize.height - marginPx).coerceAtLeast(marginPx)
+          belowY.coerceIn(marginPx, maxY)
+        }
+        return IntOffset(x, y)
+      }
+    }
+  }
   val tooltipState = rememberTooltipState(isPersistent = true)
   val scope = rememberCoroutineScope()
 
   TooltipBox(
-    positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+    positionProvider = positionProvider,
     tooltip = {
       PlainTooltip(
         containerColor = style.dialogSurface,
         contentColor = style.textPrimary,
         shadowElevation = 4.dp,
+        modifier = Modifier.widthIn(max = 260.dp),
       ) {
         Text(
           text = tooltipText,

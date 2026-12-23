@@ -125,6 +125,9 @@ open class TextStoreSnapshotStore(
 
   override suspend fun restoreSnapshot(snapshotId: String): SnapshotRestoreResult =
     withContext(ioDispatcher) {
+      if (!SAFE_SNAPSHOT_ID_REGEX.matches(snapshotId)) {
+        return@withContext SnapshotRestoreResult.Error("Invalid snapshot ID '$snapshotId'.")
+      }
       val rawManifest = textStore.readText(manifestPathFor(snapshotId))
         ?: return@withContext SnapshotRestoreResult.Error("Snapshot '$snapshotId' was not found.")
       val manifest = runCatching {
@@ -135,10 +138,13 @@ open class TextStoreSnapshotStore(
 
       val restoredGames = ArrayList<SavedGame>(manifest.gameHashes.size)
       for (hash in manifest.gameHashes) {
+        if (!SAFE_OBJECT_HASH_REGEX.matches(hash)) {
+          return@withContext SnapshotRestoreResult.Error("Snapshot '$snapshotId' contains an invalid object reference.")
+        }
         val rawGame = textStore.readText(objectPathFor(hash))
           ?: return@withContext SnapshotRestoreResult.Error("Snapshot '$snapshotId' is missing game object '$hash'.")
         val canonical = runCatching {
-          json.decodeFromString<CanonicalGamePayload>(rawGame)
+          StateArchiveCodec.validateCanonicalGame(json.decodeFromString<CanonicalGamePayload>(rawGame))
         }.getOrElse {
           return@withContext SnapshotRestoreResult.Error("Snapshot '$snapshotId' contains corrupted game data.")
         }
@@ -153,12 +159,17 @@ open class TextStoreSnapshotStore(
       }
 
       val restoredDrills = if (manifest.drillProgressHash != null) {
+        if (!SAFE_OBJECT_HASH_REGEX.matches(manifest.drillProgressHash)) {
+          return@withContext SnapshotRestoreResult.Error("Snapshot '$snapshotId' contains an invalid flashcard reference.")
+        }
         val rawDrills = textStore.readText(objectPathFor(manifest.drillProgressHash))
           ?: return@withContext SnapshotRestoreResult.Error(
             "Snapshot '$snapshotId' is missing flashcard progress object.",
           )
         runCatching {
-          json.decodeFromString<List<DrillCardProgress>>(rawDrills).associateBy { it.cardId }
+          json.decodeFromString<List<DrillCardProgress>>(rawDrills)
+            .map { StateArchiveCodec.validateDrillProgress(it) }
+            .associateBy { it.cardId }
         }.getOrElse {
           return@withContext SnapshotRestoreResult.Error("Snapshot '$snapshotId' flashcard data is corrupted.")
         }
@@ -169,7 +180,7 @@ open class TextStoreSnapshotStore(
       SnapshotRestoreResult.Success(
         DecodedStateArchive(
           schemaVersion = StateArchiveCodec.CURRENT_SCHEMA_VERSION,
-          exportedAtMillis = manifest.createdAtMillis,
+          exportedAtMillis = manifest.createdAtMillis.coerceAtLeast(0L),
           games = restoredGames.sortedByDescending { if (it.isInProgress) it.updatedAtMillis else it.createdAtMillis },
           drillProgress = restoredDrills,
         ),
@@ -229,6 +240,8 @@ open class TextStoreSnapshotStore(
     const val OBJECTS_DIR = "snapshots/objects"
     const val DEFAULT_WEB_MAX_BYTES = 1_500_000L
     const val DEFAULT_NATIVE_MAX_BYTES = 16_000_000L
+    private val SAFE_SNAPSHOT_ID_REGEX = Regex("^[0-9a-f]{8,64}$")
+    private val SAFE_OBJECT_HASH_REGEX = Regex("^[0-9a-f]{64}$")
 
     private fun manifestPathFor(id: String): String = "$MANIFESTS_DIR/$id.json"
     private fun objectPathFor(hash: String): String = "$OBJECTS_DIR/$hash.json"

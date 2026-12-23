@@ -60,4 +60,5 @@ data class BlunderDrillSummary(
   val masteredCards: Int = 0,
   val unanalyzedGamesCount: Int = 0,
   val nextDueAtMillis: Long? = null,
+  val isAnalyzingInBackground: Boolean = false,
 )

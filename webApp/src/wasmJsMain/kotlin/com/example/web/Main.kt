@@ -17,25 +17,26 @@ private external fun jsDocumentBody(): org.w3c.dom.HTMLElement
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
   WebPlatformUi.preloadFontsAndInstall {
-    val textStore = LocalStorageTextStore()
-    val viewModel = ChessViewModel(
-      engine = WebStockfishEngine(),
-      repository = TextStoreGameStore(textStore),
-      drillRepository = TextStoreDrillProgressStore(textStore),
-      appPreferences = SharedPreferencesStore(
-        kv = LocalStorageKeyValueStore(),
-        defaultHapticsEnabled = false,
-      ),
-      snapshotStore = TextStoreSnapshotStore(
-        textStore = textStore,
-        maxTotalBytes = TextStoreSnapshotStore.DEFAULT_WEB_MAX_BYTES,
-      ),
-    )
+    IndexedDbTextStore.open { textStore ->
+      val viewModel = ChessViewModel(
+        engine = WebStockfishEngine(),
+        repository = TextStoreGameStore(textStore),
+        drillRepository = TextStoreDrillProgressStore(textStore),
+        appPreferences = SharedPreferencesStore(
+          kv = LocalStorageKeyValueStore(),
+          defaultHapticsEnabled = false,
+        ),
+        snapshotStore = TextStoreSnapshotStore(
+          textStore = textStore,
+          maxTotalBytes = TextStoreSnapshotStore.DEFAULT_NATIVE_MAX_BYTES,
+        ),
+      )
 
-    jsRegisterPageHideListener { viewModel.pauseActiveGame() }
-    jsHideLoadingSplash()
-    ComposeViewport(jsDocumentBody()) {
-      ChessLabAppRoot(viewModel = viewModel)
+      jsRegisterPageHideListener { viewModel.pauseActiveGame() }
+      jsHideLoadingSplash()
+      ComposeViewport(jsDocumentBody()) {
+        ChessLabAppRoot(viewModel = viewModel)
+      }
     }
   }
 }

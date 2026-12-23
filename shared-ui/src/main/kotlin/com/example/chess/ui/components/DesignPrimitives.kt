@@ -1953,15 +1953,17 @@ fun ThemedTagPill(
   text: String,
   accentColor: Color,
   modifier: Modifier = Modifier,
+  containerColor: Color = accentColor,
+  contentColor: Color? = null,
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val isWater = style.language == DesignLanguage.WATERMORPHISM
   val shape = themedChipShape(style, isM3)
   val pillDroplet = if (isWater) rememberWaterDropletState(gridCols = 18, gridRows = 12, waveSpeed = 20f) else null
-  val waterInk = lerp(Color(0xFFF6FCFF), accentColor, 0.16f)
+  val waterInk = contentColor ?: lerp(Color(0xFFF6FCFF), accentColor, 0.16f)
   val waterRim = lerp(accentColor, Color(0xFFD6F5FF), 0.28f)
-  val solidInk = contrastInkOn(accentColor)
+  val solidInk = contentColor ?: contrastInkOn(containerColor)
 
   Box(
     modifier = modifier
@@ -1993,7 +1995,7 @@ fun ThemedTagPill(
         } else {
           Modifier
             .clip(shape)
-            .background(accentColor)
+            .background(containerColor)
         },
       )
       .padding(horizontal = 9.dp, vertical = 3.dp),

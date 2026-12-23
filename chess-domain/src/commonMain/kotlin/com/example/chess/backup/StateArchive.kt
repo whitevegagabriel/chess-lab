@@ -65,6 +65,11 @@ data class DecodedStateArchive(
   val drillProgress: Map<String, DrillCardProgress>,
 )
 
+enum class ImportMode {
+  MERGE,
+  REPLACE,
+}
+
 sealed interface StateArchiveDecodeResult {
   data class Success(val archive: DecodedStateArchive) : StateArchiveDecodeResult
   data class Error(val message: String) : StateArchiveDecodeResult
@@ -82,6 +87,56 @@ object StateArchiveCodec {
   const val FORMAT_PREFIX = "CL1"
   const val CURRENT_SCHEMA_VERSION = 1
   private const val CHECKSUM_LENGTH = 12
+
+  // Keep IDs filesystem-safe (under common 255-byte filename limits) and free of path characters.
+  private const val MAX_ID_LENGTH = 128
+
+  private val SAFE_ID_REGEX = Regex("^[A-Za-z0-9_.:-]+$")
+  private val CHECKSUM_HEX_REGEX = Regex("^[0-9a-f]{$CHECKSUM_LENGTH}$")
+  private val ALLOWED_RESULTS = setOf("*", "1-0", "0-1", "1/2-1/2")
+  private val ALLOWED_SIDES = setOf(PieceColor.WHITE.name, PieceColor.BLACK.name)
+
+  internal fun isSafeId(value: String): Boolean =
+    value.isNotEmpty() &&
+      value.length <= MAX_ID_LENGTH &&
+      !value.contains("..") &&
+      SAFE_ID_REGEX.matches(value)
+
+  private fun sanitizeOptionalText(value: String?): String? =
+    value?.filter { ch -> ch >= ' ' && ch != '\u007F' }?.trim()
+
+  private fun sanitizeText(value: String): String =
+    value.filter { ch -> ch >= ' ' && ch != '\u007F' }.trim()
+
+  internal fun validateCanonicalGame(g: CanonicalGamePayload): CanonicalGamePayload {
+    require(isSafeId(g.id)) { "Invalid game ID." }
+    require(g.createdAtMillis >= 0L) { "Game '${g.id}' has a negative creation timestamp." }
+    require(g.updatedAtMillis >= 0L) { "Game '${g.id}' has a negative update timestamp." }
+    require(g.playerSideName in ALLOWED_SIDES) { "Game '${g.id}' has an invalid player side." }
+    require(g.result in ALLOWED_RESULTS) { "Game '${g.id}' has an invalid result '${g.result}'." }
+    require(g.whiteTimeRemainingMs >= 0L && g.blackTimeRemainingMs >= 0L) {
+      "Game '${g.id}' has negative remaining clock time."
+    }
+    if (g.botElo != null) {
+      require(g.botElo >= 0) { "Game '${g.id}' has negative bot Elo." }
+    }
+    return g.copy(
+      whiteName = sanitizeOptionalText(g.whiteName),
+      blackName = sanitizeOptionalText(g.blackName),
+      resultReason = sanitizeText(g.resultReason),
+    )
+  }
+
+  internal fun validateDrillProgress(d: DrillCardProgress): DrillCardProgress {
+    require(isSafeId(d.cardId)) { "Invalid flashcard progress ID." }
+    require(d.cleanStreak >= 0 && d.attempts >= 0 && d.cleanPasses >= 0 && d.failures >= 0 && d.hintSolves >= 0) {
+      "Flashcard '${d.cardId}' has negative progress counters."
+    }
+    require(d.dueAtMillis >= 0L && d.lastReviewedAtMillis >= 0L) {
+      "Flashcard '${d.cardId}' has negative timestamps."
+    }
+    return d
+  }
 
   internal val json = Json {
     prettyPrint = false
@@ -216,6 +271,9 @@ object StateArchiveCodec {
     if (prefix != FORMAT_PREFIX) {
       return StateArchiveDecodeResult.Error("Unsupported backup format '$prefix'.")
     }
+    if (!CHECKSUM_HEX_REGEX.matches(expectedChecksum)) {
+      return StateArchiveDecodeResult.Error("Backup checksum is malformed.")
+    }
     val jsonBytes = runCatching {
       Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).decode(b64)
     }.getOrElse {
@@ -238,26 +296,171 @@ object StateArchiveCodec {
 
     val seenIds = HashSet<String>(payload.games.size)
     val replayedGames = ArrayList<SavedGame>(payload.games.size)
-    for (g in payload.games) {
-      if (g.id.isBlank()) {
-        return StateArchiveDecodeResult.Error("Backup contains a game with an empty ID.")
+    for (rawGame in payload.games) {
+      val validated = runCatching { validateCanonicalGame(rawGame) }.getOrElse { t ->
+        return StateArchiveDecodeResult.Error(t.message ?: "Backup contains an invalid game entry.")
       }
-      if (!seenIds.add(g.id)) {
-        return StateArchiveDecodeResult.Error("Backup contains duplicate game ID '${g.id}'.")
+      if (!seenIds.add(validated.id)) {
+        return StateArchiveDecodeResult.Error("Backup contains duplicate game ID '${validated.id}'.")
       }
-      val replayed = runCatching { replayGameFromCanonical(g) }.getOrElse { t ->
-        return StateArchiveDecodeResult.Error(t.message ?: "Failed to replay game '${g.id}'.")
+      val replayed = runCatching { replayGameFromCanonical(validated) }.getOrElse { t ->
+        return StateArchiveDecodeResult.Error(t.message ?: "Failed to replay game '${validated.id}'.")
       }
       replayedGames.add(replayed)
+    }
+
+    val validatedDrills = LinkedHashMap<String, DrillCardProgress>(payload.drillProgress.size)
+    for (rawDrill in payload.drillProgress) {
+      val validated = runCatching { validateDrillProgress(rawDrill) }.getOrElse { t ->
+        return StateArchiveDecodeResult.Error(t.message ?: "Backup contains invalid flashcard progress.")
+      }
+      if (validatedDrills.put(validated.cardId, validated) != null) {
+        return StateArchiveDecodeResult.Error("Backup contains duplicate flashcard ID '${validated.cardId}'.")
+      }
     }
 
     return StateArchiveDecodeResult.Success(
       DecodedStateArchive(
         schemaVersion = payload.v,
-        exportedAtMillis = payload.exportedAtMillis,
+        exportedAtMillis = payload.exportedAtMillis.coerceAtLeast(0L),
         games = replayedGames.sortedByDescending { if (it.isInProgress) it.updatedAtMillis else it.createdAtMillis },
-        drillProgress = payload.drillProgress.associateBy { it.cardId },
+        drillProgress = validatedDrills,
       ),
     )
+  }
+
+  /**
+   * Returns true when [existing] and [incoming] represent the same chess game inputs
+   * for analysis caching purposes (moves, result, completion state, mode, side, review settings).
+   * Non-chess metadata such as `updatedAtMillis`, remaining clock time, or board orientation
+   * does not invalidate cached Stockfish evaluations.
+   */
+  fun hasMatchingAnalysisInputs(existing: SavedGame, incoming: SavedGame): Boolean {
+    val a = toCanonicalGame(existing)
+    val b = toCanonicalGame(incoming)
+    return a.id == b.id &&
+      a.movesUci == b.movesUci &&
+      a.isInProgress == b.isInProgress &&
+      a.result == b.result &&
+      a.mode == b.mode &&
+      a.botStrength == b.botStrength &&
+      a.botElo == b.botElo &&
+      a.playerSideName == b.playerSideName &&
+      a.timeControl == b.timeControl &&
+      a.whiteName == b.whiteName &&
+      a.blackName == b.blackName &&
+      a.mistakeReviewEnabled == b.mistakeReviewEnabled &&
+      a.reviewSides == b.reviewSides
+  }
+
+  private fun copyCachedAnalysisFrom(source: SavedGame, target: SavedGame): SavedGame {
+    if (source.analysis == null && source.positionEvals == null) return target
+    return target.copy(
+      analysis = source.analysis,
+      analysisVersion = source.analysisVersion,
+      analysisProfileId = source.analysisProfileId,
+      positionEvals = source.positionEvals,
+    )
+  }
+
+  /**
+   * Preserves cached Stockfish analysis/evaluations from [existingGames] onto any
+   * matching games in [incomingGames] (used on Replace imports and snapshot restores).
+   */
+  fun preserveCachedAnalysis(
+    existingGames: List<SavedGame>,
+    incomingGames: List<SavedGame>,
+  ): List<SavedGame> {
+    if (existingGames.isEmpty()) return incomingGames
+    val existingById = existingGames.associateBy { it.id }
+    return incomingGames.map { incoming ->
+      val existing = existingById[incoming.id] ?: return@map incoming
+      if (toCanonicalGame(existing) == toCanonicalGame(incoming)) {
+        existing
+      } else if (hasMatchingAnalysisInputs(existing, incoming)) {
+        copyCachedAnalysisFrom(existing, incoming)
+      } else {
+        incoming
+      }
+    }
+  }
+
+  /**
+   * Merges [incomingGames] into [existingGames] by game ID:
+   * - New game IDs are added without touching existing games.
+   * - Identical games keep the existing copy (preserving cached analysis).
+   * - For divergent copies with the same ID, finished beats in-progress; otherwise the newer
+   *   `updatedAtMillis` wins (tie keeps existing). Cached analysis is retained when inputs match.
+   */
+  fun mergeGames(
+    existingGames: List<SavedGame>,
+    incomingGames: List<SavedGame>,
+  ): List<SavedGame> {
+    val merged = LinkedHashMap<String, SavedGame>(existingGames.size + incomingGames.size)
+    for (existing in existingGames) {
+      merged[existing.id] = existing
+    }
+    for (incoming in incomingGames) {
+      val existing = merged[incoming.id]
+      if (existing == null) {
+        merged[incoming.id] = incoming
+        continue
+      }
+      if (toCanonicalGame(existing) == toCanonicalGame(incoming)) {
+        continue
+      }
+      val incomingWins = when {
+        !incoming.isInProgress && existing.isInProgress -> true
+        incoming.isInProgress && !existing.isInProgress -> false
+        else -> incoming.updatedAtMillis > existing.updatedAtMillis
+      }
+      if (incomingWins) {
+        merged[incoming.id] = if (hasMatchingAnalysisInputs(existing, incoming)) {
+          copyCachedAnalysisFrom(existing, incoming)
+        } else {
+          incoming
+        }
+      }
+    }
+    return merged.values.sortedByDescending { if (it.isInProgress) it.updatedAtMillis else it.createdAtMillis }
+  }
+
+  /**
+   * Merges flashcard progress per card ID in a clock-skew-resistant, idempotent way:
+   * - `attempts` (monotonically increasing) decides `cleanStreak` and `dueAtMillis`, breaking
+   *   ties by `lastReviewedAtMillis` (then keeping existing).
+   * - Cumulative counters (`attempts`, `cleanPasses`, `failures`, `hintSolves`) and
+   *   `lastReviewedAtMillis` take `maxOf` so progress counts are never lost and re-importing
+   *   the same save produces the exact same state.
+   */
+  fun mergeDrillProgress(
+    existing: Map<String, DrillCardProgress>,
+    incoming: Map<String, DrillCardProgress>,
+  ): Map<String, DrillCardProgress> {
+    if (incoming.isEmpty()) return existing
+    val merged = LinkedHashMap<String, DrillCardProgress>(existing)
+    for ((cardId, inc) in incoming) {
+      val cur = merged[cardId]
+      if (cur == null) {
+        merged[cardId] = inc
+        continue
+      }
+      val incomingWinsState = when {
+        inc.attempts != cur.attempts -> inc.attempts > cur.attempts
+        else -> inc.lastReviewedAtMillis > cur.lastReviewedAtMillis
+      }
+      val stateSource = if (incomingWinsState) inc else cur
+      merged[cardId] = DrillCardProgress(
+        cardId = cardId,
+        cleanStreak = stateSource.cleanStreak,
+        attempts = maxOf(cur.attempts, inc.attempts),
+        cleanPasses = maxOf(cur.cleanPasses, inc.cleanPasses),
+        failures = maxOf(cur.failures, inc.failures),
+        hintSolves = maxOf(cur.hintSolves, inc.hintSolves),
+        dueAtMillis = stateSource.dueAtMillis,
+        lastReviewedAtMillis = maxOf(cur.lastReviewedAtMillis, inc.lastReviewedAtMillis),
+      )
+    }
+    return merged
   }
 }

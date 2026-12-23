@@ -89,6 +89,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.chess.backup.ImportMode
 import com.example.chess.backup.StateArchiveDecodeResult
 import com.example.chess.engine.BlunderDrillManager
 import com.example.chess.engine.PgnParseResult
@@ -184,7 +185,7 @@ fun HomeScreen(
   onClearSampleData: () -> Unit = {},
   snapshots: List<SnapshotSummary> = emptyList(),
   onExportArchive: () -> String = { "" },
-  onImportArchive: suspend (String) -> StateArchiveDecodeResult = {
+  onImportArchive: suspend (String, ImportMode) -> StateArchiveDecodeResult = { _, _ ->
     StateArchiveDecodeResult.Error("Backup import is not available.")
   },
   onRestoreSnapshot: suspend (String) -> SnapshotRestoreResult = {
@@ -298,11 +299,10 @@ fun HomeScreen(
           } else null
 
           val mistakeStatusLine = when {
+            drillSummary.isAnalyzingInBackground -> "Analyzing…"
             hasDue -> null
             nextReviewWait != null -> "Next in $nextReviewWait"
             hasCards -> "All caught up"
-            drillSummary.unanalyzedGamesCount > 0 ->
-              "Analyze ${drillSummary.unanalyzedGamesCount} ${if (drillSummary.unanalyzedGamesCount == 1) "game" else "games"}"
             else -> "No flashcards yet"
           }
 

@@ -329,4 +329,155 @@ class StateArchiveAndSnapshotTest {
     )
     assertEquals(0, summary.unanalyzedGamesCount)
   }
+
+  @Test
+  fun preserveCachedAnalysisRetainsIdenticalAndClearsModified() {
+    val analyzed = sampleFinishedGame("fin-1")
+    val unanalyzedSame = analyzed.copy(
+      analysis = null,
+      analysisVersion = 0,
+      analysisProfileId = null,
+      positionEvals = null,
+    )
+    // Identical game keeps cached analysis and evals.
+    val kept = StateArchiveCodec.preserveCachedAnalysis(listOf(analyzed), listOf(unanalyzedSame))
+    assertEquals(analyzed.analysis, kept.single().analysis)
+    assertEquals(analyzed.positionEvals, kept.single().positionEvals)
+
+    // Non-chess metadata change (updatedAtMillis / flipped) also keeps cached analysis.
+    val metadataTweaked = unanalyzedSame.copy(
+      updatedAtMillis = unanalyzedSame.updatedAtMillis + 99_999L,
+      flipped = !unanalyzedSame.flipped,
+    )
+    val keptAfterMeta = StateArchiveCodec.preserveCachedAnalysis(listOf(analyzed), listOf(metadataTweaked))
+    assertEquals(analyzed.analysis, keptAfterMeta.single().analysis)
+    assertEquals(metadataTweaked.updatedAtMillis, keptAfterMeta.single().updatedAtMillis)
+    assertEquals(metadataTweaked.flipped, keptAfterMeta.single().flipped)
+
+    // Changed moves invalidate cached analysis.
+    val changedMoves = unanalyzedSame.copy(
+      moves = replayMoveRecords("d2d4", "d7d5"),
+    )
+    val cleared = StateArchiveCodec.preserveCachedAnalysis(listOf(analyzed), listOf(changedMoves))
+    assertNull(cleared.single().analysis)
+    assertNull(cleared.single().positionEvals)
+  }
+
+  @Test
+  fun mergeGamesAndDrillsCombineDevicesWithoutLosingAnalysisOrNewerProgress() {
+    val existingAnalyzed = sampleFinishedGame("fin-1")
+    val existingInProgress = sampleInProgressGame("ip-1", whiteMs = 500_000L).copy(
+      updatedAtMillis = 1_700_000_120_000L,
+    )
+    val incomingSameNoCache = existingAnalyzed.copy(
+      analysis = null,
+      analysisVersion = 0,
+      analysisProfileId = null,
+      positionEvals = null,
+    )
+    val incomingFinishedVersion = existingInProgress.copy(
+      isInProgress = false,
+      result = "0-1",
+      updatedAtMillis = 1_700_000_110_000L, // Even with earlier timestamp, finished beats in-progress.
+    )
+    val incomingBrandNew = sampleFinishedGame("fin-2").copy(
+      analysis = null,
+      positionEvals = null,
+    )
+
+    val mergedGames = StateArchiveCodec.mergeGames(
+      existingGames = listOf(existingAnalyzed, existingInProgress),
+      incomingGames = listOf(incomingSameNoCache, incomingFinishedVersion, incomingBrandNew),
+    )
+    assertEquals(listOf("fin-1", "fin-2", "ip-1"), mergedGames.map { it.id }.sorted())
+    assertEquals(existingAnalyzed.analysis, mergedGames.first { it.id == "fin-1" }.analysis)
+    assertFalse(mergedGames.first { it.id == "ip-1" }.isInProgress)
+    assertEquals("0-1", mergedGames.first { it.id == "ip-1" }.result)
+
+    val existingDrills = mapOf(
+      "card-a" to DrillCardProgress(cardId = "card-a", cleanStreak = 2, attempts = 3, cleanPasses = 2, failures = 1, dueAtMillis = 900L, lastReviewedAtMillis = 100L),
+      "card-b" to DrillCardProgress(cardId = "card-b", cleanStreak = 1, attempts = 2, cleanPasses = 1, failures = 1, dueAtMillis = 800L, lastReviewedAtMillis = 500L),
+    )
+    val incomingDrills = mapOf(
+      // Skewed clock (newer timestamp) but fewer attempts: existing state wins streak/due, maxOf keeps timestamps/counters.
+      "card-a" to DrillCardProgress(cardId = "card-a", cleanStreak = 0, attempts = 1, cleanPasses = 0, failures = 1, dueAtMillis = 200L, lastReviewedAtMillis = 200L),
+      // More attempts with older skewed clock: incoming wins streak/due.
+      "card-b" to DrillCardProgress(cardId = "card-b", cleanStreak = 3, attempts = 4, cleanPasses = 3, failures = 1, dueAtMillis = 1_500L, lastReviewedAtMillis = 400L),
+      // New card added.
+      "card-c" to DrillCardProgress(cardId = "card-c", attempts = 1, lastReviewedAtMillis = 50L),
+    )
+    val mergedDrills = StateArchiveCodec.mergeDrillProgress(existingDrills, incomingDrills)
+    assertEquals(2, mergedDrills["card-a"]?.cleanStreak)
+    assertEquals(3, mergedDrills["card-a"]?.attempts)
+    assertEquals(900L, mergedDrills["card-a"]?.dueAtMillis)
+    assertEquals(200L, mergedDrills["card-a"]?.lastReviewedAtMillis)
+    assertEquals(3, mergedDrills["card-b"]?.cleanStreak)
+    assertEquals(4, mergedDrills["card-b"]?.attempts)
+    assertEquals(1_500L, mergedDrills["card-b"]?.dueAtMillis)
+    assertEquals(500L, mergedDrills["card-b"]?.lastReviewedAtMillis)
+    assertEquals(50L, mergedDrills["card-c"]?.lastReviewedAtMillis)
+    // Idempotent when re-merging the same incoming save.
+    assertEquals(mergedDrills, StateArchiveCodec.mergeDrillProgress(mergedDrills, incomingDrills))
+  }
+
+  private fun encodeRawJsonForTest(json: String): String {
+    val b64 = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(json.encodeToByteArray())
+    return "CL1.$b64.${Sha256.hex(json).take(12)}"
+  }
+
+  @Test
+  fun stateArchiveAndSnapshotStoreRejectUnsafeUntrustedInputs() = runTest {
+    // Path traversal & unsafe IDs rejected.
+    val traversalId = encodeRawJsonForTest(
+      """{"v":1,"games":[{"id":"../evil","createdAtMillis":1,"mode":"VS_BOT","movesUci":[]}]}""",
+    )
+    assertTrue(StateArchiveCodec.decodeArchive(traversalId) is StateArchiveDecodeResult.Error)
+
+    // Invalid result / negative clock / negative Elo rejected.
+    val badResult = encodeRawJsonForTest(
+      """{"v":1,"games":[{"id":"g1","createdAtMillis":1,"mode":"VS_BOT","result":"<script>","movesUci":[]}]}""",
+    )
+    assertTrue(StateArchiveCodec.decodeArchive(badResult) is StateArchiveDecodeResult.Error)
+
+    val negativeClock = encodeRawJsonForTest(
+      """{"v":1,"games":[{"id":"g1","createdAtMillis":1,"mode":"VS_BOT","whiteTimeRemainingMs":-5,"movesUci":[]}]}""",
+    )
+    assertTrue(StateArchiveCodec.decodeArchive(negativeClock) is StateArchiveDecodeResult.Error)
+
+    val negativeElo = encodeRawJsonForTest(
+      """{"v":1,"games":[{"id":"g1","createdAtMillis":1,"mode":"VS_BOT","botElo":-100,"movesUci":[]}]}""",
+    )
+    assertTrue(StateArchiveCodec.decodeArchive(negativeElo) is StateArchiveDecodeResult.Error)
+
+    // Negative / duplicate / unsafe flashcard IDs rejected.
+    val badDrillId = encodeRawJsonForTest(
+      """{"v":1,"games":[],"drillProgress":[{"cardId":"a/b:1"}]}""",
+    )
+    assertTrue(StateArchiveCodec.decodeArchive(badDrillId) is StateArchiveDecodeResult.Error)
+
+    val dupDrillId = encodeRawJsonForTest(
+      """{"v":1,"games":[],"drillProgress":[{"cardId":"fin-1:1"},{"cardId":"fin-1:1"}]}""",
+    )
+    assertTrue(StateArchiveCodec.decodeArchive(dupDrillId) is StateArchiveDecodeResult.Error)
+
+    val negDrillCounter = encodeRawJsonForTest(
+      """{"v":1,"games":[],"drillProgress":[{"cardId":"fin-1:1","attempts":-1}]}""",
+    )
+    assertTrue(StateArchiveCodec.decodeArchive(negDrillCounter) is StateArchiveDecodeResult.Error)
+
+    // Control characters stripped and text fields capped safely.
+    val controlChars = encodeRawJsonForTest(
+      """{"v":1,"games":[{"id":"g1","createdAtMillis":1,"mode":"VS_BOT","whiteName":"Alice\u0000\nBob","movesUci":[]}]}""",
+    )
+    val decodedCtrl = StateArchiveCodec.decodeArchive(controlChars)
+    assertTrue(decodedCtrl is StateArchiveDecodeResult.Success)
+    assertEquals(
+      "AliceBob",
+      (decodedCtrl as StateArchiveDecodeResult.Success).archive.games.single().whiteName,
+    )
+
+    // SnapshotStore rejects path-traversal snapshot IDs before reading files.
+    val store = TextStoreSnapshotStore(InMemoryTextStore())
+    assertTrue(store.restoreSnapshot("../secret") is SnapshotRestoreResult.Error)
+  }
 }

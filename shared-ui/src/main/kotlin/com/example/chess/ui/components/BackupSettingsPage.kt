@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.chess.backup.DecodedStateArchive
+import com.example.chess.backup.ImportMode
 import com.example.chess.backup.StateArchiveCodec
 import com.example.chess.backup.StateArchiveDecodeResult
 import com.example.chess.model.DesignLanguage
@@ -71,7 +73,7 @@ fun BackupSettingsPage(
   scrollState: ScrollState,
   snapshots: List<SnapshotSummary>,
   onExportArchive: () -> String,
-  onImportArchive: suspend (String) -> StateArchiveDecodeResult,
+  onImportArchive: suspend (String, ImportMode) -> StateArchiveDecodeResult,
   onRestoreSnapshot: suspend (String) -> SnapshotRestoreResult,
 ) {
   val style = KnightLabTheme.style
@@ -207,8 +209,8 @@ fun BackupSettingsPage(
           color = style.textPrimary,
         )
         InfoTooltipButton(
-          tooltipText = "Replaces games and flashcard progress only. A snapshot is saved first so you can undo. Preferences are never overwritten.",
-          contentDescription = "About replacing data",
+          tooltipText = "Merge adds new games and keeps newer changes without deleting anything. Replace mirrors the save file. Identical games keep their analysis, and a snapshot is saved first so you can undo.",
+          contentDescription = "About importing saves",
           testTag = "backup_import_info_button",
         )
       }
@@ -298,33 +300,83 @@ fun BackupSettingsPage(
         ),
       )
 
-      ThemedDialogActionPill(
-        onClick = {
-          errorMessage = null
-          confirmationBanner = null
-          when (val res = StateArchiveCodec.decodeArchive(importDraft)) {
-            is StateArchiveDecodeResult.Error -> errorMessage = res.message
-            is StateArchiveDecodeResult.Success -> pendingImportPreview = importDraft to res.archive
-          }
-        },
-        prominent = true,
-        enabled = importDraft.isNotBlank() && !isBusy,
-        height = 48.dp,
-        modifier = Modifier
-          .fillMaxWidth()
-          .testTag("backup_import_submit_button"),
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Icon(
-          imageVector = Icons.Outlined.Restore,
-          contentDescription = null,
-          modifier = Modifier.size(16.dp),
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-          text = "Replace data",
-          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-          maxLines = 1,
-        )
+        ThemedDialogActionPill(
+          onClick = {
+            errorMessage = null
+            confirmationBanner = null
+            when (val res = StateArchiveCodec.decodeArchive(importDraft)) {
+              is StateArchiveDecodeResult.Error -> errorMessage = res.message
+              is StateArchiveDecodeResult.Success -> {
+                val rawCode = importDraft
+                isBusy = true
+                scope.launch {
+                  when (val importRes = onImportArchive(rawCode, ImportMode.MERGE)) {
+                    is StateArchiveDecodeResult.Error -> errorMessage = importRes.message
+                    is StateArchiveDecodeResult.Success -> {
+                      importDraft = ""
+                      confirmationBanner = RestoreConfirmationBanner(
+                        message = "Save merged.",
+                        canUndo = true,
+                      )
+                    }
+                  }
+                  isBusy = false
+                }
+              }
+            }
+          },
+          prominent = true,
+          enabled = importDraft.isNotBlank() && !isBusy,
+          height = 48.dp,
+          modifier = Modifier
+            .weight(1f)
+            .testTag("backup_merge_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Sync,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = "Merge",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+          )
+        }
+
+        ThemedDialogActionPill(
+          onClick = {
+            errorMessage = null
+            confirmationBanner = null
+            when (val res = StateArchiveCodec.decodeArchive(importDraft)) {
+              is StateArchiveDecodeResult.Error -> errorMessage = res.message
+              is StateArchiveDecodeResult.Success -> pendingImportPreview = importDraft to res.archive
+            }
+          },
+          prominent = false,
+          enabled = importDraft.isNotBlank() && !isBusy,
+          height = 48.dp,
+          modifier = Modifier
+            .weight(1f)
+            .testTag("backup_replace_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Restore,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = "Replace",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+          )
+        }
       }
     }
 
@@ -505,9 +557,7 @@ fun BackupSettingsPage(
     Spacer(modifier = Modifier.height(4.dp))
   }
 
-  pendingImportPreview?.let { (rawCode, preview) ->
-    val inProgressCount = preview.games.count { it.isInProgress }
-    val finishedCount = preview.games.size - inProgressCount
+  pendingImportPreview?.let { (rawCode, _) ->
     ThemedDialog(
       onDismissRequest = { pendingImportPreview = null },
       title = {
@@ -515,13 +565,6 @@ fun BackupSettingsPage(
           text = "Replace data?",
           style = MaterialTheme.typography.titleLarge,
           color = style.textPrimary,
-        )
-      },
-      text = {
-        Text(
-          text = "This will replace your games and flashcards with $finishedCount finished, $inProgressCount in-progress, and ${preview.drillProgress.size} flashcard records. A snapshot of your current data will be saved first so you can undo. Imported games will need to be analyzed again for flashcards.",
-          style = MaterialTheme.typography.bodyMedium,
-          color = style.textSecondary,
         )
       },
       dismissButton = {
@@ -540,12 +583,12 @@ fun BackupSettingsPage(
             isBusy = true
             errorMessage = null
             scope.launch {
-              when (val res = onImportArchive(rawCode)) {
+              when (val res = onImportArchive(rawCode, ImportMode.REPLACE)) {
                 is StateArchiveDecodeResult.Error -> errorMessage = res.message
                 is StateArchiveDecodeResult.Success -> {
                   importDraft = ""
                   confirmationBanner = RestoreConfirmationBanner(
-                    message = "Save replaced (${res.archive.games.size} games).",
+                    message = "Save replaced.",
                     canUndo = true,
                   )
                 }
@@ -571,13 +614,6 @@ fun BackupSettingsPage(
           text = "Restore snapshot?",
           style = MaterialTheme.typography.titleLarge,
           color = style.textPrimary,
-        )
-      },
-      text = {
-        Text(
-          text = "Restore snapshot ${snap.id} from ${formatEpochShortDate(snap.createdAtMillis)}? Your current state will be saved as a new snapshot first so you can undo.",
-          style = MaterialTheme.typography.bodyMedium,
-          color = style.textSecondary,
         )
       },
       dismissButton = {
