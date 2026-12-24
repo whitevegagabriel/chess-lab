@@ -39,7 +39,10 @@ val stockfishBundleDir: String? = providers.gradleProperty("stockfishBundleDir")
 
 val desktopPackageVersion: String = providers.gradleProperty("desktopVersion").orNull
   ?.removePrefix("v")
-  ?.takeIf { it.matches(Regex("""\d+\.\d+\.\d+""")) }
+  ?.takeIf {
+    it.matches(Regex("""\d+\.\d+\.\d+""")) &&
+      (it.substringBefore('.').toIntOrNull() ?: 0) >= 1
+  }
   ?: "1.0.0"
 
 dependencies {

@@ -61,4 +61,26 @@ object StockfishJni {
     searchMoves: String?,
     clearHash: Boolean,
   ): String
+
+  external fun nativeInitSlot(slot: Int, nnueDirPath: String): Boolean
+
+  external fun nativeNewGameSlot(slot: Int)
+
+  external fun nativeStopSlot(slot: Int)
+
+  external fun nativeCloseSlot(slot: Int)
+
+  external fun nativeSearchWithLimitsSlot(
+    slot: Int,
+    fen: String,
+    depth: Int,
+    nodes: Long,
+    movetimeMs: Int,
+    multiPv: Int,
+    limitStrength: Boolean,
+    uciElo: Int,
+    skillLevel: Int,
+    searchMoves: String?,
+    clearHash: Boolean,
+  ): String
 }

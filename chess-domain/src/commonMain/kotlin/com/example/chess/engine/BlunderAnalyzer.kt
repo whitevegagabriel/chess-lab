@@ -15,7 +15,12 @@ import com.github.bhlangonijr.chesslib.Square
 import com.github.bhlangonijr.chesslib.move.Move
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.math.exp
 import kotlin.math.roundToInt
@@ -78,6 +83,7 @@ class LivePositionEvalTracker {
 
 class BlunderAnalyzer(
   private val engine: ChessEngine,
+  private val workerPool: AnalysisEnginePool? = null,
 ) {
 
   companion object {
@@ -263,58 +269,234 @@ class BlunderAnalyzer(
     )
 
     val totalPositions = moves.size + 1
-    val resultsByFen = ArrayList<EngineSearchResult>(totalPositions)
-    val evalMemo = HashMap<String, EngineSearchResult>(precomputedEvals)
-
-    suspend fun evalFen(fen: String): EngineSearchResult {
-      evalMemo[fen]?.let { return it }
-      val useProfile = profileOverride != null || effectiveProfile.isNodeBounded || effectiveProfile.clearHashPerPosition
-      val res = evaluatePositionWithRetry(
-        engine = engine,
-        fen = fen,
-        depth = analysisDepth,
-        timeLimitMs = analysisTimeMs,
-        maxRetries = MAX_STEP_RETRIES,
-        multiPv = multiPvCount,
-        profile = if (useProfile) effectiveProfile else null,
-      )
-      evalMemo[fen] = res
-      onPositionEvaluated(fen, res)
-      return res
+    val allFens = ArrayList<String>(totalPositions).apply {
+      add(moves.first().fenBefore)
+      for (m in moves) {
+        add(m.fenAfter)
+      }
     }
+    val useProfile = profileOverride != null || effectiveProfile.isNodeBounded || effectiveProfile.clearHashPerPosition
+    val evalMemo = HashMap<String, EngineSearchResult>(precomputedEvals)
+    val effectivePool = workerPool
 
-    resultsByFen.add(evalFen(moves.first().fenBefore))
-    onProgress(1, totalPositions)
+    val resultsByFen: List<EngineSearchResult> = if (effectivePool == null || effectivePool.effectiveMaxWorkers <= 1) {
+      val sequentialResults = ArrayList<EngineSearchResult>(totalPositions)
+      suspend fun evalFen(fen: String): EngineSearchResult {
+        evalMemo[fen]?.let { return it }
+        val res = evaluatePositionWithRetry(
+          engine = engine,
+          fen = fen,
+          depth = analysisDepth,
+          timeLimitMs = analysisTimeMs,
+          maxRetries = MAX_STEP_RETRIES,
+          multiPv = multiPvCount,
+          profile = if (useProfile) effectiveProfile else null,
+        )
+        evalMemo[fen] = res
+        onPositionEvaluated(fen, res)
+        return res
+      }
 
-    for (i in moves.indices) {
-      resultsByFen.add(evalFen(moves[i].fenAfter))
-      onProgress(i + 2, totalPositions)
+      for ((idx, fen) in allFens.withIndex()) {
+        sequentialResults.add(evalFen(fen))
+        onProgress(idx + 1, totalPositions)
+      }
+      sequentialResults
+    } else {
+      val slotCounts = LinkedHashMap<String, Int>()
+      for (fen in allFens) {
+        slotCounts[fen] = (slotCounts[fen] ?: 0) + 1
+      }
+      val stateMutex = Mutex()
+      var completedSlots = allFens.count { it in evalMemo }
+      if (completedSlots > 0) {
+        onProgress(completedSlots, totalPositions)
+      }
+      val missingFens = slotCounts.keys.filter { it !in evalMemo }
+
+      coroutineScope {
+        missingFens.map { fen ->
+          async {
+            val res = effectivePool.withWorker { worker ->
+              evaluatePositionWithRetry(
+                engine = worker,
+                fen = fen,
+                depth = analysisDepth,
+                timeLimitMs = analysisTimeMs,
+                maxRetries = MAX_STEP_RETRIES,
+                multiPv = multiPvCount,
+                profile = if (useProfile) effectiveProfile else null,
+              )
+            }
+            stateMutex.withLock {
+              evalMemo[fen] = res
+              onPositionEvaluated(fen, res)
+              completedSlots += slotCounts[fen] ?: 1
+              onProgress(completedSlots, totalPositions)
+            }
+          }
+        }.awaitAll()
+      }
+      allFens.map { evalMemo.getValue(it) }
     }
 
     var stillInBook = true
+    if (effectivePool == null || effectivePool.effectiveMaxWorkers <= 1) {
+      return@withContext moves.mapIndexed { index, move ->
+        val beforeSearch = resultsByFen[index]
+        val afterSearch = resultsByFen[index + 1]
+        val bookEntry = if (stillInBook && index < OpeningBook.MAX_BOOK_PLIES) {
+          OpeningBook.lookupMove(move.fenBefore, move.uci)
+        } else {
+          null
+        }
+        val classified = classifyWithSameRootVerification(
+          move = move,
+          beforeSearch = beforeSearch,
+          afterSearch = afterSearch,
+          moveIndexInGame = index,
+          openingBookEntry = bookEntry,
+          profile = effectiveProfile,
+        )
+        if (classified.quality != MoveQuality.BOOK) {
+          stillInBook = false
+        }
+        classified
+      }
+    }
 
-    moves.mapIndexed { index, move ->
+    // Phase 2a: Pre-check opening-book entries and gather all moves that could need same-root verification.
+    val rawBookEntries = arrayOfNulls<OpeningBookEntry>(moves.size)
+    val verifyCandidates = mutableListOf<Pair<Int, String>>()
+    var possibleStillInBook = true
+    for ((index, move) in moves.withIndex()) {
       val beforeSearch = resultsByFen[index]
       val afterSearch = resultsByFen[index + 1]
-
-      val bookEntry = if (stillInBook && index < OpeningBook.MAX_BOOK_PLIES) {
+      val rawBook = if (possibleStillInBook && index < OpeningBook.MAX_BOOK_PLIES) {
         OpeningBook.lookupMove(move.fenBefore, move.uci)
       } else {
         null
       }
-      val classified = classifyWithSameRootVerification(
+      rawBookEntries[index] = rawBook
+      val initialWithBook = classifySingleMove(
+        move = move,
+        beforeSearch = beforeSearch,
+        afterSearch = afterSearch,
+        moveIndexInGame = index,
+        openingBookEntry = rawBook,
+      )
+      val initialNoBook = if (rawBook != null) {
+        classifySingleMove(
+          move = move,
+          beforeSearch = beforeSearch,
+          afterSearch = afterSearch,
+          moveIndexInGame = index,
+          openingBookEntry = null,
+        )
+      } else {
+        initialWithBook
+      }
+      val candidateBestUci = shouldRunSameRootVerification(
+        targetEngine = engine,
+        move = move,
+        beforeSearch = beforeSearch,
+        afterSearch = afterSearch,
+        initial = initialWithBook,
+      ) ?: shouldRunSameRootVerification(
+        targetEngine = engine,
+        move = move,
+        beforeSearch = beforeSearch,
+        afterSearch = afterSearch,
+        initial = initialNoBook,
+      )
+      if (candidateBestUci != null) {
+        verifyCandidates.add(index to candidateBestUci)
+      }
+      val moverMateAgainstBefore = beforeSearch.isMateScore &&
+        ((move.isWhiteMove && beforeSearch.scoreWhiteCp < -5000) ||
+          (!move.isWhiteMove && beforeSearch.scoreWhiteCp > 5000))
+      val moverMateAgainstAfter = afterSearch.isMateScore &&
+        ((move.isWhiteMove && afterSearch.scoreWhiteCp < -5000) ||
+          (!move.isWhiteMove && afterSearch.scoreWhiteCp > 5000))
+      val canStayInBook = rawBook != null &&
+        !(moverMateAgainstAfter && !moverMateAgainstBefore) &&
+        (initialWithBook.quality == MoveQuality.BOOK || candidateBestUci != null)
+      if (!canStayInBook) {
+        possibleStillInBook = false
+      }
+    }
+
+    // Phase 2b: Fetch independent same-root search comparisons concurrently across the worker pool.
+    val verifiedPairsByIndex = HashMap<Int, Pair<EngineSearchResult, EngineSearchResult>>(verifyCandidates.size)
+    if (verifyCandidates.isNotEmpty()) {
+      val fetched = coroutineScope {
+        verifyCandidates.map { (index, bestUci) ->
+          async {
+            val move = moves[index]
+            val afterSearch = resultsByFen[index + 1]
+            val pair = effectivePool.withWorker { worker ->
+              fetchSameRootVerifiedPair(
+                targetEngine = worker,
+                move = move,
+                afterSearch = afterSearch,
+                profile = effectiveProfile,
+                bestUci = bestUci,
+              )
+            }
+            index to pair
+          }
+        }.awaitAll()
+      }
+      for ((index, pair) in fetched) {
+        if (pair != null) {
+          verifiedPairsByIndex[index] = pair
+        }
+      }
+    }
+
+    // Phase 2c: Sequential classification pass using verified scores so stillInBook matches single-engine exactly.
+    val finalResults = ArrayList<AnalyzedMove>(moves.size)
+    for ((index, move) in moves.withIndex()) {
+      val beforeSearch = resultsByFen[index]
+      val afterSearch = resultsByFen[index + 1]
+      val bookEntry = if (stillInBook && index < OpeningBook.MAX_BOOK_PLIES) {
+        rawBookEntries[index]
+      } else {
+        null
+      }
+      val initial = classifySingleMove(
         move = move,
         beforeSearch = beforeSearch,
         afterSearch = afterSearch,
         moveIndexInGame = index,
         openingBookEntry = bookEntry,
-        profile = effectiveProfile,
       )
+      val wantsVerify = shouldRunSameRootVerification(
+        targetEngine = engine,
+        move = move,
+        beforeSearch = beforeSearch,
+        afterSearch = afterSearch,
+        initial = initial,
+      ) != null
+      val verifiedPair = if (wantsVerify) verifiedPairsByIndex[index] else null
+      val classified = if (verifiedPair != null) {
+        classifySingleMove(
+          move = move,
+          beforeSearch = verifiedPair.first,
+          afterSearch = verifiedPair.second,
+          moveIndexInGame = index,
+          openingBookEntry = bookEntry,
+        )
+      } else {
+        initial
+      }
       if (classified.quality != MoveQuality.BOOK) {
         stillInBook = false
       }
-      classified
+      finalResults.add(classified)
     }
+
+    finalResults
   }
 
   /**
@@ -336,10 +518,38 @@ class BlunderAnalyzer(
       moveIndexInGame = moveIndexInGame,
       openingBookEntry = openingBookEntry,
     )
-    if (!engine.supportsSearchMoves) return initial
-    if (initial.quality == MoveQuality.BOOK) return initial
-    val bestUci = beforeSearch.bestMoveUci?.takeIf { it.isNotBlank() } ?: return initial
-    if (move.uci == bestUci) return initial
+    val bestUci = shouldRunSameRootVerification(
+      targetEngine = engine,
+      move = move,
+      beforeSearch = beforeSearch,
+      afterSearch = afterSearch,
+      initial = initial,
+    ) ?: return initial
+
+    return runSameRootVerification(
+      targetEngine = engine,
+      move = move,
+      beforeSearch = beforeSearch,
+      afterSearch = afterSearch,
+      moveIndexInGame = moveIndexInGame,
+      openingBookEntry = openingBookEntry,
+      profile = profile,
+      bestUci = bestUci,
+      initial = initial,
+    )
+  }
+
+  private fun shouldRunSameRootVerification(
+    targetEngine: ChessEngine,
+    move: MoveRecord,
+    beforeSearch: EngineSearchResult,
+    afterSearch: EngineSearchResult,
+    initial: AnalyzedMove,
+  ): String? {
+    if (!targetEngine.supportsSearchMoves) return null
+    if (initial.quality == MoveQuality.BOOK) return null
+    val bestUci = beforeSearch.bestMoveUci?.takeIf { it.isNotBlank() } ?: return null
+    if (move.uci == bestUci) return null
 
     val wpBefore = winProbForMover(beforeSearch.scoreWhiteCp, move.isWhiteMove)
     val wpAfter = winProbForMover(afterSearch.scoreWhiteCp, move.isWhiteMove)
@@ -348,22 +558,30 @@ class BlunderAnalyzer(
       initial.quality == MoveQuality.MISTAKE ||
       initial.quality == MoveQuality.MISS ||
       rawEpLoss in 0.025..0.18
+    return if (shouldVerify) bestUci else null
+  }
 
-    if (!shouldVerify) return initial
-
+  private suspend fun fetchSameRootVerifiedPair(
+    targetEngine: ChessEngine,
+    move: MoveRecord,
+    afterSearch: EngineSearchResult,
+    profile: EngineProfileSpec,
+    bestUci: String,
+  ): Pair<EngineSearchResult, EngineSearchResult>? {
+    if (!targetEngine.supportsSearchMoves) return null
     val sameRootLines = runCatching {
-      engine.compareMovesSameRoot(
+      targetEngine.compareMovesSameRoot(
         fen = move.fenBefore,
         moveUcis = listOf(bestUci, move.uci),
         depth = profile.depth,
         nodes = if (profile.isNodeBounded) profile.nodes else null,
         timeLimitMs = profile.safetyMovetimeMs,
       )
-    }.getOrNull() ?: return initial
+    }.getOrNull() ?: return null
 
     val bestLine = sameRootLines.firstOrNull { it.pvUci.firstOrNull()?.equals(bestUci, ignoreCase = true) == true }
     val playedLine = sameRootLines.firstOrNull { it.pvUci.firstOrNull()?.equals(move.uci, ignoreCase = true) == true }
-    if (bestLine == null || playedLine == null) return initial
+    if (bestLine == null || playedLine == null) return null
 
     val bestBetter = if (move.isWhiteMove) {
       bestLine.scoreWhiteCp >= playedLine.scoreWhiteCp
@@ -381,10 +599,31 @@ class BlunderAnalyzer(
       isMateScore = playedLine.isMateScore,
       mateInPlies = playedLine.mateInPlies,
     )
+    return verifiedBefore to verifiedAfter
+  }
+
+  private suspend fun runSameRootVerification(
+    targetEngine: ChessEngine,
+    move: MoveRecord,
+    beforeSearch: EngineSearchResult,
+    afterSearch: EngineSearchResult,
+    moveIndexInGame: Int,
+    openingBookEntry: OpeningBookEntry?,
+    profile: EngineProfileSpec,
+    bestUci: String,
+    initial: AnalyzedMove,
+  ): AnalyzedMove {
+    val pair = fetchSameRootVerifiedPair(
+      targetEngine = targetEngine,
+      move = move,
+      afterSearch = afterSearch,
+      profile = profile,
+      bestUci = bestUci,
+    ) ?: return initial
     return classifySingleMove(
       move = move,
-      beforeSearch = verifiedBefore,
-      afterSearch = verifiedAfter,
+      beforeSearch = pair.first,
+      afterSearch = pair.second,
       moveIndexInGame = moveIndexInGame,
       openingBookEntry = openingBookEntry,
     )

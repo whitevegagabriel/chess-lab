@@ -4,6 +4,7 @@ package com.example.web
 
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
+import com.example.chess.engine.AnalysisEnginePool
 import com.example.chess.storage.SharedPreferencesStore
 import com.example.chess.storage.TextStoreDrillProgressStore
 import com.example.chess.storage.TextStoreGameStore
@@ -18,8 +19,15 @@ private external fun jsDocumentBody(): org.w3c.dom.HTMLElement
 fun main() {
   WebPlatformUi.preloadFontsAndInstall {
     IndexedDbTextStore.open { textStore ->
+      val primaryEngine = WebStockfishEngine()
+      val enginePool = AnalysisEnginePool(
+        primary = primaryEngine,
+        maxWorkers = 2,
+        createWorker = { WebStockfishEngine() },
+        closeWorker = { worker -> (worker as? WebStockfishEngine)?.close() },
+      )
       val viewModel = ChessViewModel(
-        engine = WebStockfishEngine(),
+        engine = primaryEngine,
         repository = TextStoreGameStore(textStore),
         drillRepository = TextStoreDrillProgressStore(textStore),
         appPreferences = SharedPreferencesStore(
@@ -30,6 +38,7 @@ fun main() {
           textStore = textStore,
           maxTotalBytes = TextStoreSnapshotStore.DEFAULT_NATIVE_MAX_BYTES,
         ),
+        enginePool = enginePool,
       )
 
       jsRegisterPageHideListener { viewModel.pauseActiveGame() }

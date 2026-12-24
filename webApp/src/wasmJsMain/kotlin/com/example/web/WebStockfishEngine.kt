@@ -217,6 +217,11 @@ class WebStockfishEngine(
     }
   }
 
+  /** Terminates the underlying Stockfish Web Worker if running. */
+  fun close() {
+    terminateWorkerLocked()
+  }
+
   override suspend fun findBestMove(
     fen: String,
     depth: Int,

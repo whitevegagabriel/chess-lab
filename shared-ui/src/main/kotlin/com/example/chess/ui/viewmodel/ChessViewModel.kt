@@ -2,6 +2,7 @@ package com.example.chess.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.chess.engine.AnalysisEnginePool
 import com.example.chess.engine.BlunderAnalyzer
 import com.example.chess.engine.BlunderDrillManager
 import com.example.chess.engine.ChessEngine
@@ -99,8 +100,9 @@ class ChessViewModel(
   private val drillRepository: DrillProgressStore,
   private val appPreferences: PreferencesStore,
   private val snapshotStore: SnapshotStore? = null,
+  private val enginePool: AnalysisEnginePool? = null,
 ) : ViewModel() {
-  private val analyzer = BlunderAnalyzer(engine)
+  private val analyzer = BlunderAnalyzer(engine, enginePool)
 
   private val _homeState = MutableStateFlow(
     HomeSetupState(
@@ -464,6 +466,7 @@ class ChessViewModel(
     sampleAnalysisJob = viewModelScope.launch {
       var completedBeforeCurrent = 0
       var runningTotal = estimatedTotal
+      var anyBatchFailure = false
       val queueSnapshot = mergedIds.toList()
       for (gameId in queueSnapshot) {
         val current = repository.loadGame(gameId)
@@ -515,7 +518,7 @@ class ChessViewModel(
           backgroundCompletedPositions = completedBeforeCurrent.coerceAtMost(runningTotal)
           pendingBackgroundAnalysisIds = pendingBackgroundAnalysisIds.filterNot { it == gameId }
           failedBackgroundAnalysisIds = failedBackgroundAnalysisIds + gameId
-          backgroundFailuresDismissed = false
+          anyBatchFailure = true
           PlatformLogger.logError("BackgroundAnalysis", "Failed analyzing game $gameId", t)
           refreshDrillSummary(_homeState.value.savedGames)
         }
@@ -523,6 +526,9 @@ class ChessViewModel(
       pendingBackgroundAnalysisIds = emptyList()
       backgroundCompletedPositions = 0
       backgroundTotalPositions = 0
+      if (anyBatchFailure) {
+        backgroundFailuresDismissed = false
+      }
       refreshDrillSummary(_homeState.value.savedGames)
     }
   }
@@ -580,7 +586,7 @@ class ChessViewModel(
     _drillSummary.value = summary.copy(
       isAnalyzingInBackground = isAnalyzingBg,
       backgroundProgress = bgProgress,
-      failedBackgroundGamesCount = if (backgroundFailuresDismissed) 0 else failedBackgroundAnalysisIds.size,
+      failedBackgroundGamesCount = if (backgroundFailuresDismissed || isAnalyzingBg) 0 else failedBackgroundAnalysisIds.size,
     )
 
     val activeAnalysisId = _analysisState.value.gameId
@@ -3476,5 +3482,10 @@ class ChessViewModel(
     }
     emitHaptic(ChessHaptic.STEP)
     return result
+  }
+
+  override fun onCleared() {
+    enginePool?.close()
+    super.onCleared()
   }
 }

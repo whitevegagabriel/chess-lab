@@ -58,7 +58,7 @@ jobs:
           fi
           if [[ "$TAG" == "nightly" ]]; then
             IS_NIGHTLY="true"
-            SEMVER="0.0.0"
+            SEMVER="1.0.0"
           else
             IS_NIGHTLY="false"
             SEMVER="${TAG#v}"

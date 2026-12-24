@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.example.chess.engine.AnalysisEnginePool
 import com.example.chess.engine.ChessEngine
 import com.example.chess.engine.CrossPlatformEngineProfiles
 import com.example.chess.engine.EngineProfileSpec
@@ -121,16 +122,33 @@ fun main() {
     ),
   )
 
+  val enginePool: AnalysisEnginePool? = uciEngine?.let { primary ->
+    val path = stockfishPath
+    AnalysisEnginePool(
+      primary = primary,
+      maxWorkers = 4,
+      createWorker = {
+        UciProcessChessEngine(
+          binaryPath = path,
+          profile = CrossPlatformEngineProfiles.CANONICAL_FULL_D12,
+        )
+      },
+      closeWorker = { worker -> (worker as? UciProcessChessEngine)?.close() },
+    )
+  }
+
   val viewModel = ChessViewModel(
     engine = engine,
     repository = FileGameStore(appDataDir),
     drillRepository = FileDrillProgressStore(appDataDir),
     appPreferences = FilePreferencesStore(appDataDir),
     snapshotStore = FileSnapshotStore({ appDataDir }),
+    enginePool = enginePool,
   )
 
   Runtime.getRuntime().addShutdownHook(
     Thread {
+      runCatching { enginePool?.close() }
       runCatching { uciEngine?.close() }
     },
   )
@@ -141,6 +159,7 @@ fun main() {
     Window(
       onCloseRequest = {
         viewModel.pauseActiveGame()
+        runCatching { enginePool?.close() }
         runCatching { uciEngine?.close() }
         exitApplication()
       },

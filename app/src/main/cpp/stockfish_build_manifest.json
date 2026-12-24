@@ -9,19 +9,24 @@
   "bigNnueSha256": "1c0000000000a67d629999d932d0c373f7450ce43cd12d0562868f4eaf9ae2ad",
   "smallNnueFilename": "nn-37f18f62d772.nnue",
   "smallNnueSha256": "37f18f62d772f3107e1d6aaca3898c130c3c86f2ab63e6555fbbca20635a899d",
-  "jniWrapperSha256": "e300f5a5b3e3f5a9dea41aebf5028f5432f184fa04cf0c7744af1b173150b733",
+  "jniWrapperSha256": "b83d5510fbd2a673fc37359a506cd9dffccc985cb4c190d023007c9109649a80",
   "buildScriptSha256": "f4a3e08aa9851e623f4d1049a0d437377d64198081c8a32992216189d384fe33",
   "expectedJniSymbols": [
     "Java_com_example_chess_engine_StockfishJni_nativeInit",
     "Java_com_example_chess_engine_StockfishJni_nativeNewGame",
     "Java_com_example_chess_engine_StockfishJni_nativeStop",
     "Java_com_example_chess_engine_StockfishJni_nativeSearch",
-    "Java_com_example_chess_engine_StockfishJni_nativeSearchWithLimits"
+    "Java_com_example_chess_engine_StockfishJni_nativeSearchWithLimits",
+    "Java_com_example_chess_engine_StockfishJni_nativeInitSlot",
+    "Java_com_example_chess_engine_StockfishJni_nativeNewGameSlot",
+    "Java_com_example_chess_engine_StockfishJni_nativeStopSlot",
+    "Java_com_example_chess_engine_StockfishJni_nativeCloseSlot",
+    "Java_com_example_chess_engine_StockfishJni_nativeSearchWithLimitsSlot"
   ],
   "abis": {
     "arm64-v8a": {
-      "sha256": "cd07759edde1d478f30de29fc9502c79e290a01e0077e846e3d417d3f738be6e",
-      "bytes": 1395744,
+      "sha256": "76acb162ab8d111bfd43183231572d551ffa19f3d24811a6f9e3775c9ae2d653",
+      "bytes": 1398304,
       "elfMachine": "AArch64",
       "minLoadAlign": "0x4000",
       "neededLibs": [
@@ -33,8 +38,8 @@
       "jniSymbolsVerified": true
     },
     "armeabi-v7a": {
-      "sha256": "82dc710c1e29c7c2208e82fb383da271236e32c7970bd55f2cd2cd0b6fd15940",
-      "bytes": 967428,
+      "sha256": "3402dffc9bb65de2cbbb066362d240754b04a07794cd6efbe28da026130af219",
+      "bytes": 969044,
       "elfMachine": "ARM",
       "minLoadAlign": "0x1000",
       "neededLibs": [
@@ -46,8 +51,8 @@
       "jniSymbolsVerified": true
     },
     "x86_64": {
-      "sha256": "ec42aaa88f668dfc4754d9a2d013d23e03291d06a846088f5934e00bd9b01071",
-      "bytes": 1431848,
+      "sha256": "7f42143c4182bec2b7576e18ef34e21fd60de5837a17fd0ca587a4d2053c85f5",
+      "bytes": 1434632,
       "elfMachine": "Advanced Micro Devices X86-64",
       "minLoadAlign": "0x4000",
       "neededLibs": [

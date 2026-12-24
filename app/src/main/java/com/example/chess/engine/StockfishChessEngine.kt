@@ -23,8 +23,9 @@ import kotlin.random.Random
 class StockfishChessEngine(
   nnueDirectoryProvider: PlatformNnueDirectoryProvider,
   random: Random = Random.Default,
+  private val slotIndex: Int = 0,
 ) : BaseNativeStockfishEngine(
-  transport = AndroidNativeStockfishTransport(nnueDirectoryProvider),
+  transport = AndroidNativeStockfishTransport(nnueDirectoryProvider, slotIndex),
   random = random,
   searchDispatcher = Dispatchers.Default,
 ) {
@@ -32,13 +33,22 @@ class StockfishChessEngine(
   constructor(
     context: Context,
     random: Random = Random.Default,
+    slotIndex: Int = 0,
   ) : this(
     nnueDirectoryProvider = AndroidNnueDirectoryProvider(context),
     random = random,
+    slotIndex = slotIndex,
   )
+
+  fun close() {
+    if (StockfishJni.isLibraryLoaded) {
+      StockfishJni.nativeCloseSlot(slotIndex)
+    }
+  }
 
   private class AndroidNativeStockfishTransport(
     private val nnueDirectoryProvider: PlatformNnueDirectoryProvider,
+    private val slotIndex: Int,
   ) : NativeStockfishTransport {
     override val platformTarget: PlatformTarget get() = PlatformTarget.ANDROID
 
@@ -61,15 +71,15 @@ class StockfishChessEngine(
       val failureOrNull = withContext(Dispatchers.IO) {
         try {
           val nnueDir = nnueDirectoryProvider.ensureNnueDirectory()
-          AppErrorLogger.markNativeOperationStart("nativeInit(dir=$nnueDir)")
+          AppErrorLogger.markNativeOperationStart("nativeInitSlot(slot=$slotIndex,dir=$nnueDir)")
           val initialized = try {
-            StockfishJni.nativeInit(nnueDir)
+            StockfishJni.nativeInitSlot(slotIndex, nnueDir)
           } finally {
             AppErrorLogger.markNativeOperationEnd()
           }
           if (!initialized) {
             CrossPlatformGaps.androidNnueInitFailed(
-              "StockfishJni.nativeInit returned false for directory $nnueDir",
+              "StockfishJni.nativeInitSlot($slotIndex) returned false for directory $nnueDir",
             )
           } else {
             null
@@ -92,11 +102,11 @@ class StockfishChessEngine(
     }
 
     override fun stop() {
-      StockfishJni.nativeStop()
+      StockfishJni.nativeStopSlot(slotIndex)
     }
 
     override fun newGame() {
-      StockfishJni.nativeNewGame()
+      StockfishJni.nativeNewGameSlot(slotIndex)
     }
 
     override fun search(
@@ -107,14 +117,18 @@ class StockfishChessEngine(
       limitStrength: Boolean,
       uciElo: Int,
       skillLevel: Int,
-    ): String = StockfishJni.nativeSearch(
+    ): String = StockfishJni.nativeSearchWithLimitsSlot(
+      slot = slotIndex,
       fen = fen,
       depth = depth,
+      nodes = 0L,
       movetimeMs = movetimeMs,
       multiPv = multiPv,
       limitStrength = limitStrength,
       uciElo = uciElo,
       skillLevel = skillLevel,
+      searchMoves = null,
+      clearHash = false,
     )
 
     override fun searchWithLimits(
@@ -128,7 +142,8 @@ class StockfishChessEngine(
       skillLevel: Int,
       searchMoves: String?,
       clearHash: Boolean,
-    ): String = StockfishJni.nativeSearchWithLimits(
+    ): String = StockfishJni.nativeSearchWithLimitsSlot(
+      slot = slotIndex,
       fen = fen,
       depth = depth,
       nodes = nodes,

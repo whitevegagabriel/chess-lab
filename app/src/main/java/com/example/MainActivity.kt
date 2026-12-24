@@ -15,6 +15,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.chess.engine.AnalysisEnginePool
 import com.example.chess.engine.BackgroundAnalysisWorker
 import com.example.chess.engine.StockfishChessEngine
 import com.example.chess.platform.AndroidPlatformUi
@@ -47,12 +48,20 @@ class MainActivity : ComponentActivity() {
         factory = object : ViewModelProvider.Factory {
           @Suppress("UNCHECKED_CAST")
           override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            val primaryEngine = StockfishChessEngine(appContext, slotIndex = 0)
+            val enginePool = AnalysisEnginePool(
+              primary = primaryEngine,
+              maxWorkers = 2,
+              createWorker = { StockfishChessEngine(appContext, slotIndex = 1) },
+              closeWorker = { worker -> (worker as? StockfishChessEngine)?.close() },
+            )
             return ChessViewModel(
-              engine = StockfishChessEngine(appContext),
+              engine = primaryEngine,
               repository = GameRepository(appContext),
               drillRepository = BlunderDrillRepository(appContext),
               appPreferences = AppPreferences(appContext),
               snapshotStore = SnapshotRepository(appContext),
+              enginePool = enginePool,
             ) as T
           }
         },
