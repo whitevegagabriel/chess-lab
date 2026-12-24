@@ -165,6 +165,10 @@ class ChessViewModel(
   private var postGameAnalysisJob: Job? = null
   private var sampleAnalysisJob: Job? = null
   private var pendingBackgroundAnalysisIds: List<String> = emptyList()
+  private var failedBackgroundAnalysisIds: Set<String> = emptySet()
+  private var backgroundFailuresDismissed: Boolean = false
+  private var backgroundCompletedPositions: Int = 0
+  private var backgroundTotalPositions: Int = 0
   private var pendingSaveJob: Job? = null
   private var liveAnalysisAbandonedGameId: String? = null
   private var activeAnalysisSavedGame: SavedGame? = null
@@ -208,13 +212,73 @@ class ChessViewModel(
           !it.isInProgress &&
             it.isMistakeReviewEnabled &&
             it.moves.isNotEmpty() &&
-            (it.analysis == null || it.analysisVersion < BlunderAnalyzer.CURRENT_ANALYSIS_VERSION)
+            !isAnalysisCurrent(it)
         }
         .map { it.id }
       if (pendingOnStartup.isNotEmpty()) {
         launchBackgroundAnalyses(pendingOnStartup)
       }
     }
+  }
+
+  private fun isAnalysisCurrent(game: SavedGame): Boolean =
+    game.analysis != null &&
+      game.analysisVersion >= BlunderAnalyzer.CURRENT_ANALYSIS_VERSION &&
+      (game.analysisProfileId == null || game.analysisProfileId == engine.engineProfile.profileId)
+
+  fun hasPendingBackgroundAnalyses(): Boolean =
+    pendingBackgroundAnalysisIds.isNotEmpty() || _homeState.value.savedGames.any {
+      !it.isInProgress &&
+        it.isMistakeReviewEnabled &&
+        it.moves.isNotEmpty() &&
+        !isAnalysisCurrent(it) &&
+        it.id !in failedBackgroundAnalysisIds
+    }
+
+  fun onAppResumedFromBackground() {
+    viewModelScope.launch {
+      val games = repository.loadAllGames()
+      applyLoadedGames(games)
+      val remaining = games
+        .filter {
+          !it.isInProgress &&
+            it.isMistakeReviewEnabled &&
+            it.moves.isNotEmpty() &&
+            !isAnalysisCurrent(it) &&
+            it.id !in failedBackgroundAnalysisIds
+        }
+        .map { it.id }
+      if (remaining.isNotEmpty() && sampleAnalysisJob?.isActive != true && analysisJob?.isActive != true) {
+        launchBackgroundAnalyses(remaining)
+      }
+    }
+  }
+
+  fun retryFailedBackgroundAnalyses() {
+    val failed = failedBackgroundAnalysisIds.toList()
+    if (failed.isEmpty()) return
+    failedBackgroundAnalysisIds = emptySet()
+    backgroundFailuresDismissed = false
+    launchBackgroundAnalyses(failed)
+  }
+
+  fun dismissBackgroundAnalysisFailures() {
+    backgroundFailuresDismissed = true
+    refreshDrillSummary(_homeState.value.savedGames)
+  }
+
+  fun simulateBackgroundAnalysisFailure() {
+    if (!PlatformUi.current.sampleDataAvailable) return
+    val games = _homeState.value.savedGames
+    val targetId = games.firstOrNull {
+      !it.isInProgress && it.isMistakeReviewEnabled && it.moves.isNotEmpty() && !isAnalysisCurrent(it)
+    }?.id
+      ?: games.firstOrNull { !it.isInProgress && it.moves.isNotEmpty() }?.id
+      ?: "debug_simulated_failure"
+    pendingBackgroundAnalysisIds = pendingBackgroundAnalysisIds.filterNot { it == targetId }
+    failedBackgroundAnalysisIds = failedBackgroundAnalysisIds + targetId
+    backgroundFailuresDismissed = false
+    refreshDrillSummary(games)
   }
 
   fun setHapticsEnabled(enabled: Boolean) {
@@ -380,25 +444,52 @@ class ChessViewModel(
   }
 
   private fun launchBackgroundAnalyses(gameIds: List<String>) {
-    val distinctIds = gameIds.distinct()
-    if (distinctIds.isEmpty()) return
-    pendingBackgroundAnalysisIds = distinctIds
+    val mergedIds = (pendingBackgroundAnalysisIds + gameIds).distinct()
+    if (mergedIds.isEmpty()) return
+    pendingBackgroundAnalysisIds = mergedIds
+    failedBackgroundAnalysisIds = failedBackgroundAnalysisIds - mergedIds.toSet()
+    val snapshotGamesById = _homeState.value.savedGames.associateBy { it.id }
+    val estimatedTotal = mergedIds.sumOf { id ->
+      val g = snapshotGamesById[id]
+      if (g != null && !g.isInProgress && g.isMistakeReviewEnabled && g.moves.isNotEmpty() && !isAnalysisCurrent(g)) {
+        g.moves.size + 1
+      } else {
+        0
+      }
+    }
+    backgroundCompletedPositions = 0
+    backgroundTotalPositions = estimatedTotal
     refreshDrillSummary(_homeState.value.savedGames)
     sampleAnalysisJob?.cancel()
     sampleAnalysisJob = viewModelScope.launch {
-      for (gameId in distinctIds) {
+      var completedBeforeCurrent = 0
+      var runningTotal = estimatedTotal
+      val queueSnapshot = mergedIds.toList()
+      for (gameId in queueSnapshot) {
         val current = repository.loadGame(gameId)
-        val alreadyAnalyzed = current?.analysis != null &&
-          current.analysisVersion >= BlunderAnalyzer.CURRENT_ANALYSIS_VERSION
+        val alreadyAnalyzed = current != null && isAnalysisCurrent(current)
         if (current == null || current.isInProgress || !current.isMistakeReviewEnabled || alreadyAnalyzed || current.moves.isEmpty()) {
           pendingBackgroundAnalysisIds = pendingBackgroundAnalysisIds.filterNot { it == gameId }
+          failedBackgroundAnalysisIds = failedBackgroundAnalysisIds - gameId
+          refreshDrillSummary(_homeState.value.savedGames)
           continue
         }
+        val gamePositions = current.moves.size + 1
+        if (runningTotal < completedBeforeCurrent + gamePositions) {
+          runningTotal = completedBeforeCurrent + gamePositions
+        }
+        backgroundTotalPositions = runningTotal
         try {
           val collectedEvals = LinkedHashMap<String, EngineSearchResult>()
           val evaluated = analyzer.analyzeGame(
             moves = current.moves,
             onPositionEvaluated = { fen, evalRes -> collectedEvals[fen] = evalRes },
+            onProgress = { completed, total ->
+              val safeTotal = maxOf(runningTotal, completedBeforeCurrent + total)
+              backgroundTotalPositions = safeTotal
+              backgroundCompletedPositions = (completedBeforeCurrent + completed).coerceAtMost(safeTotal)
+              refreshDrillSummary(_homeState.value.savedGames)
+            },
           )
           if (repository.loadGame(gameId) == null) {
             pendingBackgroundAnalysisIds = pendingBackgroundAnalysisIds.filterNot { it == gameId }
@@ -411,32 +502,47 @@ class ChessViewModel(
             analysisProfileId = engine.engineProfile.profileId,
             positionEvals = collectedEvals,
           )
+          completedBeforeCurrent += gamePositions
+          backgroundCompletedPositions = completedBeforeCurrent.coerceAtMost(runningTotal)
           pendingBackgroundAnalysisIds = pendingBackgroundAnalysisIds.filterNot { it == gameId }
-          refreshSavedGames()
+          failedBackgroundAnalysisIds = failedBackgroundAnalysisIds - gameId
+          val reloaded = repository.loadAllGames()
+          applyLoadedGames(reloaded)
         } catch (ce: CancellationException) {
           throw ce
         } catch (t: Throwable) {
+          completedBeforeCurrent += gamePositions
+          backgroundCompletedPositions = completedBeforeCurrent.coerceAtMost(runningTotal)
           pendingBackgroundAnalysisIds = pendingBackgroundAnalysisIds.filterNot { it == gameId }
+          failedBackgroundAnalysisIds = failedBackgroundAnalysisIds + gameId
+          backgroundFailuresDismissed = false
           PlatformLogger.logError("BackgroundAnalysis", "Failed analyzing game $gameId", t)
+          refreshDrillSummary(_homeState.value.savedGames)
         }
       }
       pendingBackgroundAnalysisIds = emptyList()
+      backgroundCompletedPositions = 0
+      backgroundTotalPositions = 0
       refreshDrillSummary(_homeState.value.savedGames)
     }
   }
 
   fun clearSampleBlunders() {
     if (!PlatformUi.current.sampleDataAvailable) return
+    val prefix = PlatformUi.current.sampleGameIdPrefix
+    val remainingNonSample = pendingBackgroundAnalysisIds.filterNot { it.startsWith(prefix) }
+    pendingBackgroundAnalysisIds = remainingNonSample
+    failedBackgroundAnalysisIds = failedBackgroundAnalysisIds.filterNot { it.startsWith(prefix) }.toSet()
     sampleAnalysisJob?.cancel()
     viewModelScope.launch {
       val existing = repository.loadAllGames()
       for (game in existing) {
-        if (game.id.startsWith(PlatformUi.current.sampleGameIdPrefix)) {
+        if (game.id.startsWith(prefix)) {
           repository.deleteGame(game.id)
         }
       }
       val cleanedProgress = drillProgressByCardId.filterKeys { cardId ->
-        !cardId.startsWith(PlatformUi.current.sampleGameIdPrefix)
+        !cardId.startsWith(prefix)
       }
       if (cleanedProgress.size != drillProgressByCardId.size) {
         drillProgressByCardId = cleanedProgress
@@ -445,6 +551,9 @@ class ChessViewModel(
       val games = repository.loadAllGames()
       applyLoadedGames(games)
       emitHaptic(ChessHaptic.STEP)
+      if (remainingNonSample.isNotEmpty()) {
+        launchBackgroundAnalyses(remainingNonSample)
+      }
     }
   }
 
@@ -462,8 +571,16 @@ class ChessViewModel(
       nowMillis = now,
       threshold = threshold,
     )
+    val isAnalyzingBg = pendingBackgroundAnalysisIds.isNotEmpty()
+    val bgProgress = if (isAnalyzingBg && backgroundTotalPositions > 0) {
+      (backgroundCompletedPositions.toFloat() / backgroundTotalPositions.toFloat()).coerceIn(0f, 1f)
+    } else {
+      0f
+    }
     _drillSummary.value = summary.copy(
-      isAnalyzingInBackground = pendingBackgroundAnalysisIds.isNotEmpty(),
+      isAnalyzingInBackground = isAnalyzingBg,
+      backgroundProgress = bgProgress,
+      failedBackgroundGamesCount = if (backgroundFailuresDismissed) 0 else failedBackgroundAnalysisIds.size,
     )
 
     val activeAnalysisId = _analysisState.value.gameId
@@ -1233,14 +1350,12 @@ class ChessViewModel(
 
     if (liveAnalysisAbandonedGameId != saved.id) {
       val finishGeneration = liveEvalTracker.currentGeneration()
-      val precomputed = liveEvalTracker.snapshotForGame(saved.id)
       postGameAnalysisJob = viewModelScope.launch {
         saveJob.join()
         try {
-          val collectedEvals = LinkedHashMap<String, EngineSearchResult>(precomputed)
+          val collectedEvals = LinkedHashMap<String, EngineSearchResult>()
           val results = analyzer.analyzeGame(
             moves = saved.moves,
-            precomputedEvals = precomputed,
             onPositionEvaluated = { fen, evalRes ->
               collectedEvals[fen] = evalRes
               liveEvalTracker.recordIfValid(
@@ -1259,7 +1374,8 @@ class ChessViewModel(
             analysisProfileId = engine.engineProfile.profileId,
             positionEvals = collectedEvals,
           )
-          refreshSavedGames()
+          val reloaded = repository.loadAllGames()
+          applyLoadedGames(reloaded)
         } catch (ce: CancellationException) {
           throw ce
         } catch (_: Throwable) {
@@ -1276,10 +1392,7 @@ class ChessViewModel(
     val state = _gameState.value
     val existing = _homeState.value.savedGames.firstOrNull { it.id == state.gameId }
     if (existing != null) {
-      openAnalysisForSavedGame(
-        game = existing,
-        precomputedEvals = liveEvalTracker.snapshotForGame(state.gameId),
-      )
+      openAnalysisForSavedGame(game = existing)
       return
     }
     val whiteName = if (state.mode == GameMode.LOCAL_PASS_AND_PLAY) "White (Local)" else "Player"
@@ -1300,7 +1413,6 @@ class ChessViewModel(
     )
     openAnalysisForSavedGame(
       game = saved,
-      precomputedEvals = liveEvalTracker.snapshotForGame(state.gameId),
       ensureSavedFirst = pendingSaveJob,
     )
   }
@@ -1341,10 +1453,7 @@ class ChessViewModel(
       }
     }
 
-    val isCacheCurrent = !forceReanalyze &&
-      game.analysis != null &&
-      game.analysisVersion >= BlunderAnalyzer.CURRENT_ANALYSIS_VERSION &&
-      (game.analysisProfileId == null || game.analysisProfileId == engine.engineProfile.profileId)
+    val isCacheCurrent = !forceReanalyze && isAnalysisCurrent(game)
     val cached = if (isCacheCurrent) game.analysis else null
 
     val preservedPly = if (forceReanalyze && _analysisState.value.gameId == game.id) {
@@ -1397,11 +1506,8 @@ class ChessViewModel(
         try {
           ensureSavedFirst?.join()
           val diskGame = repository.loadGame(game.id)
-          val isDiskCacheCurrent = !forceReanalyze &&
-            diskGame?.analysis != null &&
-            diskGame.analysisVersion >= BlunderAnalyzer.CURRENT_ANALYSIS_VERSION &&
-            (diskGame.analysisProfileId == null || diskGame.analysisProfileId == engine.engineProfile.profileId)
-          val diskCached = if (isDiskCacheCurrent) diskGame.analysis else null
+          val isDiskCacheCurrent = !forceReanalyze && diskGame != null && isAnalysisCurrent(diskGame)
+          val diskCached = if (isDiskCacheCurrent) diskGame?.analysis else null
           val results = if (diskCached != null) {
             if (diskGame != null) {
               branchEvalCache.putAll(
@@ -1440,7 +1546,9 @@ class ChessViewModel(
               analysisProfileId = engine.engineProfile.profileId,
               positionEvals = collectedEvals,
             )
-            refreshSavedGames()
+            failedBackgroundAnalysisIds = failedBackgroundAnalysisIds - game.id
+            val reloaded = repository.loadAllGames()
+            applyLoadedGames(reloaded)
             evaluated
           }
 
@@ -1461,8 +1569,11 @@ class ChessViewModel(
 
           val remainingBackground = (pendingBackgroundAnalysisIds + _homeState.value.savedGames.filter { saved ->
             saved.id != game.id &&
-              saved.id.startsWith(PlatformUi.current.sampleGameIdPrefix) &&
-              (saved.analysis == null || saved.analysisVersion < BlunderAnalyzer.CURRENT_ANALYSIS_VERSION)
+              !saved.isInProgress &&
+              saved.isMistakeReviewEnabled &&
+              saved.moves.isNotEmpty() &&
+              !isAnalysisCurrent(saved) &&
+              saved.id !in failedBackgroundAnalysisIds
           }.map { it.id })
             .filter { it != game.id }
             .distinct()
@@ -2769,11 +2880,7 @@ class ChessViewModel(
             sandboxMoves = emptyList(),
             selectedSquare = null,
             legalTargets = emptySet(),
-            boardTransitionMode = if (nextPhase == DrillCardPhase.RESOLVED_FAIL) {
-              BoardTransitionMode.NONE
-            } else {
-              BoardTransitionMode.FORWARD_MOVE
-            },
+            boardTransitionMode = BoardTransitionMode.FORWARD_MOVE,
           )
           recomputeDrillBoardVisuals(resolved)
         }
@@ -2983,7 +3090,9 @@ class ChessViewModel(
     val fen = when {
       lastSandbox != null -> lastSandbox.fenAfter
       state.playOutBaseFen != null -> state.playOutBaseFen
-      (state.phase == DrillCardPhase.RESOLVED_PASS || state.phase == DrillCardPhase.RESOLVED_HINT) &&
+      (state.phase == DrillCardPhase.RESOLVED_PASS ||
+        state.phase == DrillCardPhase.RESOLVED_HINT ||
+        state.phase == DrillCardPhase.RESOLVED_FAIL) &&
         state.lastGrade != null -> state.lastGrade.fenAfterAttempt
       else -> card.fenBefore
     }
@@ -3009,7 +3118,9 @@ class ChessViewModel(
         ChessHelpers.uciSquareToIndex(state.lastGrade.playedUci.take(2)) to
           ChessHelpers.uciSquareToIndex(state.lastGrade.playedUci.substring(2, 4))
       }
-      (state.phase == DrillCardPhase.RESOLVED_PASS || state.phase == DrillCardPhase.RESOLVED_HINT) &&
+      (state.phase == DrillCardPhase.RESOLVED_PASS ||
+        state.phase == DrillCardPhase.RESOLVED_HINT ||
+        state.phase == DrillCardPhase.RESOLVED_FAIL) &&
         state.lastGrade != null && state.lastGrade.playedUci.length >= 4 -> {
         ChessHelpers.uciSquareToIndex(state.lastGrade.playedUci.take(2)) to
           ChessHelpers.uciSquareToIndex(state.lastGrade.playedUci.substring(2, 4))
@@ -3034,11 +3145,6 @@ class ChessViewModel(
           val pf = ChessHelpers.uciSquareToIndex(g.playedUci.take(2))
           val pt = ChessHelpers.uciSquareToIndex(g.playedUci.substring(2, 4))
           if (pf != null && pt != null) add(BoardArrow(pf, pt, ArrowBlunderRed))
-        }
-        if (card.bestMoveUci.length >= 4) {
-          val bf = ChessHelpers.uciSquareToIndex(card.bestMoveUci.take(2))
-          val bt = ChessHelpers.uciSquareToIndex(card.bestMoveUci.substring(2, 4))
-          if (bf != null && bt != null) add(BoardArrow(bf, bt, ArrowBestGreen))
         }
       }
       else -> emptyList()
@@ -3333,7 +3439,7 @@ class ChessViewModel(
     applyLoadedGames(finalGames)
     refreshSnapshots()
     val unanalyzedImportedIds = finalGames
-      .filter { !it.isInProgress && it.moves.isNotEmpty() && (it.analysis == null || it.analysisVersion < BlunderAnalyzer.CURRENT_ANALYSIS_VERSION) }
+      .filter { !it.isInProgress && it.isMistakeReviewEnabled && it.moves.isNotEmpty() && !isAnalysisCurrent(it) }
       .map { it.id }
     if (unanalyzedImportedIds.isNotEmpty()) {
       launchBackgroundAnalyses(unanalyzedImportedIds)
@@ -3363,7 +3469,7 @@ class ChessViewModel(
     applyLoadedGames(finalGames)
     refreshSnapshots()
     val unanalyzedRestoredIds = finalGames
-      .filter { !it.isInProgress && it.moves.isNotEmpty() && (it.analysis == null || it.analysisVersion < BlunderAnalyzer.CURRENT_ANALYSIS_VERSION) }
+      .filter { !it.isInProgress && it.isMistakeReviewEnabled && it.moves.isNotEmpty() && !isAnalysisCurrent(it) }
       .map { it.id }
     if (unanalyzedRestoredIds.isNotEmpty()) {
       launchBackgroundAnalyses(unanalyzedRestoredIds)

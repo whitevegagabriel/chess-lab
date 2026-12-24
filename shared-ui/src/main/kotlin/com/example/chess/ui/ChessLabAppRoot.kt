@@ -158,6 +158,9 @@ fun ChessLabAppRoot(
         onExportArchive = viewModel::exportStateArchiveString,
         onImportArchive = viewModel::importStateArchive,
         onRestoreSnapshot = viewModel::restoreSnapshot,
+        onRetryFailedBackgroundAnalyses = viewModel::retryFailedBackgroundAnalyses,
+        onDismissBackgroundAnalysisFailures = viewModel::dismissBackgroundAnalysisFailures,
+        onSimulateAnalysisFailure = viewModel::simulateBackgroundAnalysisFailure,
       )
 
       ChessLabRoute.GAME -> {

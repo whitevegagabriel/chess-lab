@@ -48,6 +48,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -133,6 +134,7 @@ fun SettingsDialog(
   onSelectThemeBrightness: (ThemeBrightness) -> Unit = {},
   onInjectSampleData: () -> Unit = {},
   onClearSampleData: () -> Unit = {},
+  onSimulateAnalysisFailure: (() -> Unit)? = null,
   showBackupSection: Boolean = true,
   snapshots: List<SnapshotSummary> = emptyList(),
   onExportArchive: () -> String = { "" },
@@ -168,9 +170,7 @@ fun SettingsDialog(
   }
 
   ThemedDialog(
-    onDismissRequest = {
-      if (activePage != SettingsPage.MAIN) activePage = SettingsPage.MAIN else onDismiss()
-    },
+    onDismissRequest = onDismiss,
     scrollBody = false,
     contentPadding = PaddingValues(0.dp),
     title = null,
@@ -904,6 +904,66 @@ fun SettingsDialog(
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
+              }
+            }
+            if (onSimulateAnalysisFailure != null) {
+              if (isWater) {
+                ThemedDialogActionPill(
+                  onClick = {
+                    onSimulateAnalysisFailure()
+                    onDismiss()
+                  },
+                  prominent = false,
+                  height = 40.dp,
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_simulate_analysis_failure"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.WarningAmber,
+                    contentDescription = null,
+                    tint = style.evalBlunder,
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Text(
+                    text = "Simulate analysis failure",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              } else {
+                OutlinedButton(
+                  onClick = {
+                    onSimulateAnalysisFailure()
+                    onDismiss()
+                  },
+                  shape = buttonShape,
+                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                  colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = style.evalBlunder,
+                  ),
+                  border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    style.evalBlunder.copy(alpha = 0.55f),
+                  ),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_simulate_analysis_failure"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.WarningAmber,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text(
+                    text = "Simulate analysis failure",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
               }
             }
           }

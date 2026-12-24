@@ -1,10 +1,19 @@
 package com.example.chess.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -49,11 +58,13 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -79,9 +90,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
@@ -191,6 +208,9 @@ fun HomeScreen(
   onRestoreSnapshot: suspend (String) -> SnapshotRestoreResult = {
     SnapshotRestoreResult.Error("Snapshot restore is not available.")
   },
+  onRetryFailedBackgroundAnalyses: () -> Unit = {},
+  onDismissBackgroundAnalysisFailures: () -> Unit = {},
+  onSimulateAnalysisFailure: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val style = KnightLabTheme.style
@@ -245,6 +265,19 @@ fun HomeScreen(
           .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
+        // Dismissible horizontal recovery banner when background analysis fails
+        AnimatedVisibility(
+          visible = drillSummary.failedBackgroundGamesCount > 0,
+          enter = fadeIn() + expandVertically(),
+          exit = fadeOut() + shrinkVertically(),
+        ) {
+          AnalysisFailureBanner(
+            failedCount = drillSummary.failedBackgroundGamesCount,
+            onRetry = onRetryFailedBackgroundAnalyses,
+            onDismiss = onDismissBackgroundAnalysisFailures,
+          )
+        }
+
         // Row 1: Play Modes
         Row(
           modifier = Modifier
@@ -314,6 +347,8 @@ fun HomeScreen(
             badgeText = if (hasDue) "${drillSummary.dueCards}" else null,
             badgeTag = if (hasDue) "home_replay_due_count" else null,
             statusLine = mistakeStatusLine,
+            progressActive = drillSummary.isAnalyzingInBackground,
+            progressFraction = drillSummary.backgroundProgress,
             onClick = onOpenBlunderDrill,
             modifier = Modifier
               .weight(1f)
@@ -710,6 +745,7 @@ fun HomeScreen(
       onSelectThemeBrightness = onSelectThemeBrightness,
       onInjectSampleData = onInjectSampleData,
       onClearSampleData = onClearSampleData,
+      onSimulateAnalysisFailure = onSimulateAnalysisFailure,
       snapshots = snapshots,
       onExportArchive = onExportArchive,
       onImportArchive = onImportArchive,
@@ -900,6 +936,82 @@ private fun HomeTopBar(
 }
 
 @Composable
+private fun AnalysisFailureBanner(
+  failedCount: Int,
+  onRetry: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val style = KnightLabTheme.style
+  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  val chipShape = themedChipShape(style, isM3)
+  val title = if (failedCount == 1) {
+    "1 game couldn't be analyzed"
+  } else {
+    "$failedCount games couldn't be analyzed"
+  }
+
+  ThemedPanel(
+    elevated = true,
+    borderColor = style.evalBlunder.copy(alpha = 0.45f),
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("home_analysis_failure_banner"),
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Outlined.WarningAmber,
+        contentDescription = null,
+        tint = style.evalBlunder,
+        modifier = Modifier.size(20.dp),
+      )
+      Text(
+        text = title,
+        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+        color = style.textPrimary,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+      FilledTonalButton(
+        onClick = onRetry,
+        shape = chipShape,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        modifier = Modifier.testTag("home_analysis_retry_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.Refresh,
+          contentDescription = null,
+          modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+          text = "Retry",
+          style = MaterialTheme.typography.labelLarge,
+          maxLines = 1,
+        )
+      }
+      IconButton(
+        onClick = onDismiss,
+        modifier = Modifier.testTag("home_analysis_failure_dismiss_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.Close,
+          contentDescription = "Dismiss",
+          tint = style.textSecondary,
+          modifier = Modifier.size(18.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
 private fun HomeGridTile(
   title: String,
   icon: ImageVector,
@@ -910,14 +1022,100 @@ private fun HomeGridTile(
   badgeText: String? = null,
   badgeTag: String? = null,
   statusLine: String? = null,
+  progressActive: Boolean = false,
+  progressFraction: Float = 0f,
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val isWizard = style.language == DesignLanguage.WIZARD_CHESS
   val isWater = style.language == DesignLanguage.WATERMORPHISM
   val iconShape = if (isWater) CircleShape else themedControlShape(style, isM3)
-  val chipShape = themedChipShape(style, isM3)
   val tileDroplet = if (isWater && enabled) rememberWaterDropletState() else null
+
+  val animatedProgress by animateFloatAsState(
+    targetValue = if (progressActive) progressFraction.coerceIn(0.06f, 1f) else 0f,
+    animationSpec = tween(durationMillis = 360),
+    label = "tile_progress_fraction",
+  )
+  val shimmerPhase = if (progressActive) {
+    val transition = rememberInfiniteTransition(label = "tile_progress_shimmer")
+    transition.animateFloat(
+      initialValue = 0f,
+      targetValue = 1f,
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 1500, easing = LinearEasing),
+        repeatMode = RepeatMode.Restart,
+      ),
+      label = "tile_progress_phase",
+    ).value
+  } else {
+    0f
+  }
+
+  val borderProgressModifier = if (progressActive) {
+    val trackColor = style.accentPrimary.copy(alpha = 0.20f)
+    val arcColor = style.accentPrimary
+    val shimmerColor = style.accentPrimaryLight
+    val cornerDp = style.panelRadius
+    Modifier.drawWithContent {
+      drawContent()
+      val strokePx = 3.dp.toPx()
+      val halfStroke = strokePx / 2f
+      val radiusPx = (cornerDp.toPx() - halfStroke).coerceAtLeast(4f)
+      val left = halfStroke
+      val top = halfStroke
+      val right = size.width - halfStroke
+      val bottom = size.height - halfStroke
+      val midX = (left + right) / 2f
+
+      // Build exact clockwise path starting at top-center
+      val orderedPath = Path().apply {
+        moveTo(midX, top)
+        lineTo(right - radiusPx, top)
+        quadraticTo(right, top, right, top + radiusPx)
+        lineTo(right, bottom - radiusPx)
+        quadraticTo(right, bottom, right - radiusPx, bottom)
+        lineTo(left + radiusPx, bottom)
+        quadraticTo(left, bottom, left, bottom - radiusPx)
+        lineTo(left, top + radiusPx)
+        quadraticTo(left, top, left + radiusPx, top)
+        lineTo(midX, top)
+      }
+      val pm = PathMeasure()
+      pm.setPath(orderedPath, false)
+      val totalLen = pm.length
+      if (totalLen > 1f) {
+        drawPath(
+          path = orderedPath,
+          color = trackColor,
+          style = Stroke(width = strokePx, cap = StrokeCap.Round),
+        )
+        val activeLen = (totalLen * animatedProgress).coerceIn(totalLen * 0.04f, totalLen)
+        val segPath = Path()
+        pm.getSegment(0f, activeLen, segPath, true)
+        drawPath(
+          path = segPath,
+          color = arcColor,
+          style = Stroke(width = strokePx, cap = StrokeCap.Round),
+        )
+        // Traveling shimmer highlight along the active progress arc
+        val pulseLen = (totalLen * 0.14f).coerceAtMost(activeLen)
+        val startPos = (activeLen - pulseLen) * shimmerPhase
+        val endPos = (startPos + pulseLen).coerceAtMost(activeLen)
+        if (endPos > startPos + 1f) {
+          val pulsePath = Path()
+          pm.getSegment(startPos, endPos, pulsePath, true)
+          drawPath(
+            path = pulsePath,
+            color = shimmerColor.copy(alpha = 0.85f),
+            style = Stroke(width = strokePx * 1.15f, cap = StrokeCap.Round),
+          )
+        }
+      }
+    }
+  } else {
+    Modifier
+  }
 
   Box(modifier = modifier.heightIn(min = 152.dp)) {
     ThemedPanel(
@@ -925,6 +1123,7 @@ private fun HomeGridTile(
       dropletState = tileDroplet,
       modifier = Modifier
         .fillMaxSize()
+        .then(borderProgressModifier)
         .then(
           if (enabled) Modifier.clickable(onClick = onClick) else Modifier,
         ),

@@ -23,7 +23,7 @@ class CrossPlatformParityTest {
 
     val profile = CrossPlatformEngineProfiles.CANONICAL_FULL_NODES_250K.copy(
       nodes = 80_000L,
-      safetyMovetimeMs = 10_000L,
+      safetyMovetimeMs = 0L,
       clearHashPerPosition = true,
     )
 

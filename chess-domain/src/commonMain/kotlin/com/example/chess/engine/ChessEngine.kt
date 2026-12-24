@@ -82,7 +82,7 @@ interface ChessEngine {
     moveUcis: List<String>,
     depth: Int,
     nodes: Long? = null,
-    timeLimitMs: Long = 5_000L,
+    timeLimitMs: Long = 0L,
   ): List<ParsedPvLine> {
     throw CrossPlatformGaps.searchMovesNotSupported(
       target = PlatformTarget.ANDROID,

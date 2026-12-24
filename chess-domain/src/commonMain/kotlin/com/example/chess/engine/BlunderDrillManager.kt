@@ -347,7 +347,7 @@ object BlunderDrillManager {
         refutationSan = card.refutationPvSan.firstOrNull(),
         refutationUci = card.refutationPvUci.firstOrNull(),
         feedbackHeadline = "Same ${card.quality.label.lowercase()}: $playedSan",
-        feedbackDetail = card.explanation,
+        feedbackDetail = "Try another move?",
       )
     }
 

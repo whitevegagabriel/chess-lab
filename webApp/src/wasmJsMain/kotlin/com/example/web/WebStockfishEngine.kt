@@ -272,7 +272,7 @@ class WebStockfishEngine(
       fen = fen,
       isWhiteToMove = board.sideToMove == Side.WHITE,
       depth = targetDepth.coerceIn(1, 30),
-      movetimeMs = targetTimeMs.toInt().coerceIn(30, 60_000),
+      movetimeMs = if (targetTimeMs <= 0L) 0 else targetTimeMs.toInt().coerceIn(30, 60_000),
       multiPv = targetMultiPv,
       limitStrength = false,
       uciElo = 3190,
@@ -308,7 +308,7 @@ class WebStockfishEngine(
       fen = fen,
       isWhiteToMove = board.sideToMove == Side.WHITE,
       depth = depth.coerceIn(1, 30),
-      movetimeMs = timeLimitMs.toInt().coerceIn(30, 60_000),
+      movetimeMs = if (timeLimitMs <= 0L) 0 else timeLimitMs.toInt().coerceIn(30, 60_000),
       multiPv = candidateMoves.size.coerceIn(1, 32),
       limitStrength = false,
       uciElo = 3190,
@@ -402,7 +402,7 @@ class WebStockfishEngine(
       fen = fen,
       isWhiteToMove = board.sideToMove == Side.WHITE,
       depth = depth.coerceIn(1, 20),
-      movetimeMs = timeLimitMs.toInt().coerceIn(30, 10_000),
+      movetimeMs = if (timeLimitMs <= 0L) 0 else timeLimitMs.toInt().coerceIn(30, 10_000),
       multiPv = clampedMultiPv,
       limitStrength = false,
       uciElo = 3190,
@@ -481,6 +481,7 @@ class WebStockfishEngine(
 
     val pvMap = LinkedHashMap<Int, ParsedPvLine>()
     val pvDepths = HashMap<Int, Int>()
+    val pvExact = HashMap<Int, Boolean>()
     val job = coroutineContext[Job]
     val cancelHandle = job?.invokeOnCompletion { cause ->
       if (cause != null) {
@@ -497,9 +498,17 @@ class WebStockfishEngine(
             val isBound = line.contains(" lowerbound") || line.contains(" upperbound")
             StockfishProtocol.parseUciInfoLine(line, isWhiteToMove)?.let { (infoDepth, parsed) ->
               val prevDepth = pvDepths[parsed.pvIdx] ?: -1
-              if (!isBound || infoDepth > prevDepth || !pvMap.containsKey(parsed.pvIdx)) {
+              val hadExact = pvExact[parsed.pvIdx] == true
+              val shouldStore = when {
+                !pvMap.containsKey(parsed.pvIdx) -> true
+                !isBound && (!hadExact || infoDepth >= prevDepth) -> true
+                isBound && !hadExact && infoDepth >= prevDepth -> true
+                else -> false
+              }
+              if (shouldStore) {
                 pvMap[parsed.pvIdx] = parsed
                 pvDepths[parsed.pvIdx] = infoDepth
+                pvExact[parsed.pvIdx] = !isBound
               }
             }
           } else if (line.startsWith("bestmove ")) {

@@ -24,7 +24,7 @@ data class EngineProfileSpec(
   val budgetMode: SearchBudgetMode = SearchBudgetMode.DEPTH,
   val depth: Int = 12,
   val nodes: Long? = null,
-  val safetyMovetimeMs: Long = 5_000L,
+  val safetyMovetimeMs: Long = 0L,
   val multiPv: Int = 2,
   val clearHashPerPosition: Boolean = true,
   val analysisVersion: Int = BlunderAnalyzer.CURRENT_ANALYSIS_VERSION,
@@ -52,7 +52,7 @@ object CrossPlatformEngineProfiles {
 
   /**
    * Deterministic depth-12 profile compatible with the prebuilt Android smallnet-only
-   * libstockfish.so binary (uses a 5s safety hang-guard instead of a 340ms cutoff).
+   * libstockfish.so binary (no wall-clock movetime cutoff).
    */
   val ANDROID_SMALLNET_D12 = EngineProfileSpec(
     profileId = "sf17.1-smallnet-d12-h32-t1-mpv2",
@@ -63,13 +63,13 @@ object CrossPlatformEngineProfiles {
     budgetMode = SearchBudgetMode.DEPTH,
     depth = 12,
     nodes = null,
-    safetyMovetimeMs = 5_000L,
+    safetyMovetimeMs = 0L,
     multiPv = 2,
     clearHashPerPosition = true,
   )
 
   /**
-   * Deterministic depth-12 profile for full dual-network Stockfish 17.1 on Desktop/CLI.
+   * Deterministic depth-12 profile for full dual-network Stockfish 17.1 across all platforms.
    * Distinct [profileId] from [ANDROID_SMALLNET_D12] because [nnueId] differs.
    */
   val CANONICAL_FULL_D12 = EngineProfileSpec(
@@ -81,7 +81,7 @@ object CrossPlatformEngineProfiles {
     budgetMode = SearchBudgetMode.DEPTH,
     depth = 12,
     nodes = null,
-    safetyMovetimeMs = 10_000L,
+    safetyMovetimeMs = 0L,
     multiPv = 2,
     clearHashPerPosition = true,
   )
@@ -99,7 +99,7 @@ object CrossPlatformEngineProfiles {
     budgetMode = SearchBudgetMode.NODES,
     depth = 20,
     nodes = 250_000L,
-    safetyMovetimeMs = 30_000L,
+    safetyMovetimeMs = 0L,
     multiPv = 2,
     clearHashPerPosition = true,
   )
@@ -116,7 +116,7 @@ object CrossPlatformEngineProfiles {
     budgetMode = SearchBudgetMode.DEPTH,
     depth = 16,
     nodes = null,
-    safetyMovetimeMs = 20_000L,
+    safetyMovetimeMs = 0L,
     multiPv = 3,
     clearHashPerPosition = true,
   )

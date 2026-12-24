@@ -968,47 +968,55 @@ private fun SwipeableMistakeCardDeck(
                     )
                   }
                 }
-                if (grade != null && grade.feedbackDetail.isNotBlank()) {
+                if (phase == DrillCardPhase.RESOLVED_FAIL) {
                   Text(
-                    text = grade.feedbackDetail,
+                    text = "Not quite — want to try again?",
                     style = MaterialTheme.typography.bodySmall,
                     color = style.textPrimary,
                   )
-                }
-                Row(
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Text(
-                    text = "In game: ${card.playerMovedSan}${card.quality.symbol}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = style.monoFontFamily),
-                    color = style.evalBlunder,
-                  )
-                  Text(
-                    text = "•",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = style.textMuted,
-                  )
-                  Text(
-                    text = "Best: ${card.bestMoveSan}",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                      fontFamily = style.monoFontFamily,
-                      fontWeight = FontWeight.Bold,
-                    ),
-                    color = style.evalBest,
-                  )
-                  if (phase == DrillCardPhase.RESOLVED_PASS && state.currentProgress != null) {
-                    val streak = state.currentProgress.cleanStreak
-                    val reviewTag = when {
-                      state.currentProgress.isMastered -> "Mastered"
-                      streak == 1 -> "Next: 1d"
-                      else -> "Next: 3d"
-                    }
+                } else {
+                  if (grade != null && grade.feedbackDetail.isNotBlank()) {
                     Text(
-                      text = "• $reviewTag",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = style.textSecondary,
+                      text = grade.feedbackDetail,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = style.textPrimary,
                     )
+                  }
+                  Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text(
+                      text = "In game: ${card.playerMovedSan}${card.quality.symbol}",
+                      style = MaterialTheme.typography.labelSmall.copy(fontFamily = style.monoFontFamily),
+                      color = style.evalBlunder,
+                    )
+                    Text(
+                      text = "•",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = style.textMuted,
+                    )
+                    Text(
+                      text = "Best: ${card.bestMoveSan}",
+                      style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = style.monoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                      ),
+                      color = style.evalBest,
+                    )
+                    if (phase == DrillCardPhase.RESOLVED_PASS && state.currentProgress != null) {
+                      val streak = state.currentProgress.cleanStreak
+                      val reviewTag = when {
+                        state.currentProgress.isMastered -> "Mastered"
+                        streak == 1 -> "Next: 1d"
+                        else -> "Next: 3d"
+                      }
+                      Text(
+                        text = "• $reviewTag",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = style.textSecondary,
+                      )
+                    }
                   }
                 }
 
@@ -1280,74 +1288,144 @@ private fun DrillActionFooter(
       }
 
       if (showRetry) {
+        val isFail = state.phase == DrillCardPhase.RESOLVED_FAIL && !state.hasPassedCurrentCard
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          if (isM3) {
-            FilledTonalButton(
-              onClick = onRetryCard,
-              shape = buttonShape,
-              contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-              modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
-                .testTag("drill_retry_button"),
-            ) {
-              Icon(Icons.Outlined.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Retry", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+          if (isFail) {
+            if (isM3) {
+              FilledTonalButton(
+                onClick = onNextCard,
+                shape = buttonShape,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier
+                  .weight(1f)
+                  .height(48.dp)
+                  .testTag("drill_next_button"),
+              ) {
+                Text(
+                  text = nextLabel,
+                  style = MaterialTheme.typography.labelLarge,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            } else if (style.language == DesignLanguage.WATERMORPHISM) {
+              DrillWaterActionPill(
+                label = nextLabel,
+                icon = Icons.AutoMirrored.Outlined.ArrowForward,
+                contentColor = style.textPrimary,
+                accentTint = style.accentPrimaryLight,
+                enabled = true,
+                onClick = onNextCard,
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("drill_next_button"),
+              )
+            } else {
+              OutlinedButton(
+                onClick = onNextCard,
+                shape = buttonShape,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = style.textPrimary),
+                border = BorderStroke(1.dp, style.outline),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier
+                  .weight(1f)
+                  .height(48.dp)
+                  .testTag("drill_next_button"),
+              ) {
+                Text(
+                  text = nextLabel,
+                  style = MaterialTheme.typography.labelLarge,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
             }
-          } else if (style.language == DesignLanguage.WATERMORPHISM) {
-            DrillWaterActionPill(
-              label = "Retry",
-              icon = Icons.Outlined.Replay,
-              contentColor = style.textPrimary,
-              accentTint = style.accentPrimaryLight,
-              enabled = true,
-              onClick = onRetryCard,
-              modifier = Modifier
-                .weight(1f)
-                .testTag("drill_retry_button"),
-            )
-          } else {
-            OutlinedButton(
-              onClick = onRetryCard,
-              shape = buttonShape,
-              colors = ButtonDefaults.outlinedButtonColors(contentColor = style.textPrimary),
-              border = BorderStroke(1.dp, style.outline),
-              contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-              modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
-                .testTag("drill_retry_button"),
-            ) {
-              Icon(Icons.Outlined.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Retry", style = MaterialTheme.typography.labelLarge, maxLines = 1)
-            }
-          }
 
-          ThemedPrimaryButton(
-            onClick = onNextCard,
-            accentColor = ctaColor,
-            modifier = Modifier
-              .weight(1f)
-              .testTag("drill_next_button"),
-          ) {
-            Text(
-              text = nextLabel,
-              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-              color = ctaInk,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            Icon(
-              imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-              contentDescription = null,
-              tint = ctaInk,
-              modifier = Modifier.size(18.dp),
-            )
+            ThemedPrimaryButton(
+              onClick = onRetryCard,
+              accentColor = style.accentPrimary,
+              modifier = Modifier
+                .weight(1f)
+                .testTag("drill_retry_button"),
+            ) {
+              Icon(Icons.Outlined.Replay, contentDescription = null, tint = contrastInkOn(style.accentPrimary), modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = "Retry",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = contrastInkOn(style.accentPrimary),
+                maxLines = 1,
+              )
+            }
+          } else {
+            if (isM3) {
+              FilledTonalButton(
+                onClick = onRetryCard,
+                shape = buttonShape,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier
+                  .weight(1f)
+                  .height(48.dp)
+                  .testTag("drill_retry_button"),
+              ) {
+                Icon(Icons.Outlined.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Retry", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+              }
+            } else if (style.language == DesignLanguage.WATERMORPHISM) {
+              DrillWaterActionPill(
+                label = "Retry",
+                icon = Icons.Outlined.Replay,
+                contentColor = style.textPrimary,
+                accentTint = style.accentPrimaryLight,
+                enabled = true,
+                onClick = onRetryCard,
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("drill_retry_button"),
+              )
+            } else {
+              OutlinedButton(
+                onClick = onRetryCard,
+                shape = buttonShape,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = style.textPrimary),
+                border = BorderStroke(1.dp, style.outline),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier
+                  .weight(1f)
+                  .height(48.dp)
+                  .testTag("drill_retry_button"),
+              ) {
+                Icon(Icons.Outlined.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Retry", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+              }
+            }
+
+            ThemedPrimaryButton(
+              onClick = onNextCard,
+              accentColor = ctaColor,
+              modifier = Modifier
+                .weight(1f)
+                .testTag("drill_next_button"),
+            ) {
+              Text(
+                text = nextLabel,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = ctaInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                contentDescription = null,
+                tint = ctaInk,
+                modifier = Modifier.size(18.dp),
+              )
+            }
           }
         }
       } else {

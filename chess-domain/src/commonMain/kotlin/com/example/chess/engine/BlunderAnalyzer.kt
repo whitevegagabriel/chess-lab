@@ -83,7 +83,7 @@ class BlunderAnalyzer(
   companion object {
     const val CURRENT_ANALYSIS_VERSION = 11
     const val ANALYSIS_DEPTH = 12
-    const val ANALYSIS_TIME_LIMIT_MS = 5_000L
+    const val ANALYSIS_TIME_LIMIT_MS = 0L
     const val MAX_STEP_RETRIES = 2
     const val BOOK_MAX_EP_LOSS = 0.085
 
@@ -458,6 +458,20 @@ class BlunderAnalyzer(
       wpAfterMover >= 0.48 &&
       (secondBestEpLoss == null || secondBestEpLoss >= 0.08)
 
+    val moverMateBefore = beforeSearch.isMateScore &&
+      ((move.isWhiteMove && beforeSearch.scoreWhiteCp > 5000) ||
+        (!move.isWhiteMove && beforeSearch.scoreWhiteCp < -5000))
+    val moverMateAfter = afterSearch.isMateScore && moverEvalAfterCp > 5000
+    val secondBestIsMateOrCrushing = beforeSearch.secondBestScoreWhiteCp?.let { secondCp ->
+      val secondMoverCp = if (move.isWhiteMove) secondCp else -secondCp
+      secondMoverCp > 5000 || (secondBestEpLoss != null && secondBestEpLoss < 0.14)
+    } ?: false
+    val foundUniqueForcedMate = isBestMove &&
+      moverMateAfter &&
+      !moverMateBefore &&
+      !secondBestIsMateOrCrushing &&
+      moveIndexInGame > 3
+
     val isOnlyStrongMove = !isBookMove &&
       (isBestMove || epLoss <= 0.030) &&
       wpAfterMover >= 0.44 &&
@@ -465,7 +479,7 @@ class BlunderAnalyzer(
         isCriticalSacrifice ||
           (secondBestEpLoss != null && secondBestEpLoss >= 0.14) ||
           (wpBeforeMover < 0.44 && wpAfterMover >= 0.50) ||
-          (afterSearch.isMateScore && moverEvalAfterCp > 5000 && moveIndexInGame > 3)
+          foundUniqueForcedMate
         )
 
     val hadWinningOpportunity = wpBeforeMover >= 0.72 ||
@@ -613,15 +627,30 @@ class BlunderAnalyzer(
       )
     }
 
+    if (boardAfter.isMated) {
+      boardAfter.getKingSquare(oppSide).takeIf { it != Square.NONE }?.let { targets += ChessHelpers.squareToIndex(it) }
+      return MoveExplanation(
+        category = null,
+        explanation = "Checkmate.",
+        targetSquares = targets.distinct(),
+      )
+    }
+
     val moverMateFound = afterSearch.isMateScore &&
       ((move.isWhiteMove && afterSearch.scoreWhiteCp > 5000) ||
         (!move.isWhiteMove && afterSearch.scoreWhiteCp < -5000))
     if (moverMateFound) {
       boardAfter.getKingSquare(oppSide).takeIf { it != Square.NONE }?.let { targets += ChessHelpers.squareToIndex(it) }
       val prefix = if (quality == MoveQuality.GREAT) "Only winning move. " else ""
+      val mateDist = afterSearch.mateInPlies?.takeIf { it > 0 }
+      val mateText = if (mateDist != null) {
+        "Forced checkmate in $mateDist."
+      } else {
+        "Forced checkmate."
+      }
       return MoveExplanation(
         category = null,
-        explanation = "${prefix}Forced checkmate.",
+        explanation = "$prefix$mateText",
         targetSquares = targets.distinct(),
       )
     }

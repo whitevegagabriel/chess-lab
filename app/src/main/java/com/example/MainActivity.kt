@@ -15,6 +15,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.chess.engine.BackgroundAnalysisWorker
 import com.example.chess.engine.StockfishChessEngine
 import com.example.chess.platform.AndroidPlatformUi
 import com.example.chess.platform.LauncherIconManager
@@ -33,6 +34,7 @@ import com.example.ui.theme.styleFor
 class MainActivity : ComponentActivity() {
   private var latestLauncherIconVariant: LauncherIconVariant =
     LauncherIconVariant.EXPRESSIVE_COBALT_LIGHT
+  private var activeViewModel: ChessViewModel? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -55,6 +57,7 @@ class MainActivity : ComponentActivity() {
           }
         },
       )
+      activeViewModel = chessViewModel
       val designLanguage by chessViewModel.designLanguage.collectAsStateWithLifecycle()
       val materialPalette by chessViewModel.materialPalette.collectAsStateWithLifecycle()
       val themeBrightness by chessViewModel.themeBrightness.collectAsStateWithLifecycle()
@@ -93,6 +96,8 @@ class MainActivity : ComponentActivity() {
         val observer = LifecycleEventObserver { _, event ->
           when (event) {
             Lifecycle.Event.ON_RESUME -> {
+              BackgroundAnalysisWorker.cancel(appContext)
+              chessViewModel.onAppResumedFromBackground()
               chessViewModel.refreshDrillSchedule()
               chessViewModel.resumeActiveGameIfNeeded()
             }
@@ -113,5 +118,8 @@ class MainActivity : ComponentActivity() {
   override fun onStop() {
     super.onStop()
     LauncherIconManager.syncIfNeeded(applicationContext, latestLauncherIconVariant)
+    if (activeViewModel?.hasPendingBackgroundAnalyses() == true) {
+      BackgroundAnalysisWorker.enqueueIfNeeded(applicationContext)
+    }
   }
 }
