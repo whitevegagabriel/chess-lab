@@ -17,6 +17,8 @@ import com.example.chess.platform.PlatformLogger
 import com.example.chess.platform.PlatformTextStore
 import com.example.chess.platform.PlatformUi
 import com.example.chess.platform.PlatformUiProvider
+import com.example.chess.platform.PlatformWaterBoardRefractionDriver
+import com.example.chess.platform.PlatformWaterSurfaceDriver
 import com.example.chess.storage.KeyValueStore
 
 private const val STORAGE_FILE_PREFIX = "chesslab_file:"
@@ -415,6 +417,20 @@ internal class WebPlatformUi(
   override fun clearFailureLogs() {
     jsLocalStorageRemove(FAILURE_LOG_KEY)
   }
+
+  override val supportsNativeWaterShaders: Boolean
+    get() = true
+
+  override fun createWaterSurfaceDriver(
+    gridCols: Int,
+    gridRows: Int,
+    agslSource: String,
+  ): PlatformWaterSurfaceDriver = WebWaterSurfaceDriver(gridCols, gridRows, agslSource)
+
+  override fun createWaterBoardRefractionDriver(
+    gridSize: Int,
+    agslSource: String,
+  ): PlatformWaterBoardRefractionDriver = WebWaterBoardRefractionDriver(gridSize, agslSource)
 
   override fun countFailureLogEntries(rawText: String): Int {
     if (rawText.isBlank()) return 0

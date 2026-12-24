@@ -974,24 +974,34 @@ private fun DrawScope.drawWaterWaveFieldFallback(
   val rows = waveField.rows
   val cellW = size.width / (cols - 1).coerceAtLeast(1)
   val cellH = size.height / (rows - 1).coerceAtLeast(1)
+  val radius = (max(cellW, cellH) * 1.45f).coerceAtLeast(1f)
   for (r in 1 until rows - 1) {
     val ny = r.toFloat() / (rows - 1)
     for (c in 1 until cols - 1) {
       if (!waveField.isInside(c, r)) continue
       val nx = c.toFloat() / (cols - 1)
       val h = waveField.heightAtNormalized(nx, ny)
-      if (abs(h) < 0.025f) continue
+      if (abs(h) < 0.02f) continue
       val gx = waveField.heightAtNormalized((nx + 1f / cols).coerceAtMost(1f), ny) - h
       val gy = waveField.heightAtNormalized(nx, (ny + 1f / rows).coerceAtMost(1f)) - h
       // Key light from top-left (-0.55, -0.75)
       val lambert = (-gx * 0.55f - gy * 0.75f)
       val col = if (lambert >= 0f) Color.White else accentTint
-      val a = (abs(lambert) * 1.1f + abs(h) * 0.25f).coerceIn(0f, 0.34f) * alpha
-      if (a > 0.02f) {
+      val a = (abs(lambert) * 0.78f + abs(h) * 0.18f).coerceIn(0f, 0.24f) * alpha
+      if (a > 0.015f) {
+        val center = Offset(c * cellW, r * cellH)
         drawCircle(
-          color = col.copy(alpha = a),
-          radius = max(cellW, cellH) * 0.9f,
-          center = Offset(c * cellW, r * cellH),
+          brush = Brush.radialGradient(
+            colors = listOf(
+              col.copy(alpha = a),
+              col.copy(alpha = a * 0.35f),
+              Color.Transparent,
+            ),
+            center = center,
+            radius = radius,
+          ),
+          radius = radius,
+          center = center,
         )
       }
     }
