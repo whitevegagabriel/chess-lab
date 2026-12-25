@@ -15,6 +15,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,12 +25,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,6 +41,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
@@ -56,11 +56,11 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FileOpen
-import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.UploadFile
@@ -82,6 +82,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -100,11 +102,16 @@ import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.chess.backup.ImportMode
 import com.example.chess.backup.StateArchiveDecodeResult
@@ -131,20 +138,30 @@ import com.example.chess.model.TimeControl
 import com.example.chess.ui.components.ChessLabLogo
 import com.example.chess.ui.components.ChessPieceIcon
 import com.example.chess.ui.components.KnightLabBackdrop
+import com.example.chess.ui.components.OverlayRowPosition
+import com.example.chess.ui.components.OverlaySectionLabel
+import com.example.chess.ui.components.OverlayTokens
 import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
+import com.example.chess.ui.components.RecentGameOutcomeBadge
+import com.example.chess.ui.components.RecentGameSideTile
+import com.example.chess.ui.components.RecentGameUserOutcome
 import com.example.chess.ui.components.SettingsDialog
 import com.example.chess.ui.components.ThemedChoiceTile
 import com.example.chess.ui.components.ThemedDialog
 import com.example.chess.ui.components.ThemedDialogActionPill
 import com.example.chess.ui.components.ThemedDivider
 import com.example.chess.ui.components.ThemedLcdWell
+import com.example.chess.ui.components.ThemedOverlay
 import com.example.chess.ui.components.ThemedPanel
 import com.example.chess.ui.components.ThemedPrimaryButton
 import com.example.chess.ui.components.ThemedStrengthSlider
 import com.example.chess.ui.components.ThemedTagPill
 import com.example.chess.ui.components.UiPiece
 import com.example.chess.ui.components.drawWaterDropletSurface
+import com.example.chess.ui.components.overlayGroupRowShape
+import com.example.chess.ui.components.overlayGroupedRowSurface
+import com.example.chess.ui.components.overlayRowPosition
 import com.example.chess.ui.components.rememberWaterDropletState
 import com.example.chess.ui.components.themedChipShape
 import com.example.chess.ui.components.themedControlShape
@@ -157,8 +174,7 @@ import com.example.chess.platform.formatEpochShortDate
 import com.example.ui.theme.contrastInkOn
 
 private enum class HomePopover {
-  VS_BOT_SETUP,
-  PASS_AND_PLAY_SETUP,
+  NEW_GAME_SETUP,
   RECENT_GAMES,
 }
 
@@ -186,6 +202,12 @@ fun HomeScreen(
   onStartGame: () -> Unit,
   onOpenBlunderDrill: () -> Unit = {},
   onOpenSavedGame: (SavedGame) -> Unit,
+  onReanalyzeSavedGame: (SavedGame) -> Unit = onOpenSavedGame,
+  initialShowRecentGames: Boolean = false,
+  onRecentGamesOpenChange: (Boolean) -> Unit = {},
+  recentGamesInitialScrollIndex: Int = 0,
+  recentGamesInitialScrollOffset: Int = 0,
+  onSaveRecentGamesScroll: (Int, Int) -> Unit = { _, _ -> },
   onDeleteSavedGame: (String) -> Unit,
   onToggleSavedGameMistakeReview: (String) -> Unit = {},
   onSetSavedGameReviewSides: (String, ReviewSide) -> Unit = { _, _ -> },
@@ -215,7 +237,11 @@ fun HomeScreen(
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
-  var activePopover by remember { mutableStateOf<HomePopover?>(null) }
+  var activePopover by remember {
+    mutableStateOf<HomePopover?>(
+      if (initialShowRecentGames && savedGames.isNotEmpty()) HomePopover.RECENT_GAMES else null,
+    )
+  }
   var showImportDialog by remember { mutableStateOf(false) }
   var showSettingsDialog by remember { mutableStateOf(false) }
   var pgnDraft by remember { mutableStateOf("") }
@@ -223,7 +249,9 @@ fun HomeScreen(
   var importMistakeReviewEnabled by remember { mutableStateOf(true) }
   var importError by remember { mutableStateOf<String?>(null) }
 
-  PlatformBackHandler(enabled = activePopover != null) {
+  PlatformBackHandler(
+    enabled = activePopover == HomePopover.NEW_GAME_SETUP,
+  ) {
     activePopover = null
   }
 
@@ -278,71 +306,48 @@ fun HomeScreen(
           )
         }
 
-        // Row 1: Play Modes
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Max),
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        // Reflowing grid of uniform-size tiles
+        val hasDue = drillSummary.dueCards > 0
+        val hasCards = drillSummary.totalCards > 0
+        val nextReviewWait = if (hasCards && !hasDue) {
+          drillSummary.nextDueAtMillis?.let {
+            BlunderDrillManager.formatRemainingTime(it, currentTimeMillis())
+          }
+        } else null
+
+        val mistakeStatusLine = when {
+          drillSummary.isAnalyzingInBackground -> "Analyzing…"
+          hasDue -> null
+          nextReviewWait != null -> "Next in $nextReviewWait"
+          hasCards -> "All caught up"
+          else -> "No flashcards yet"
+        }
+        val hasSavedGames = savedGames.isNotEmpty()
+
+        UniformHomeTileGrid(
+          columns = 2,
+          spacing = 12.dp,
+          minTileHeight = 152.dp,
+          modifier = Modifier.fillMaxWidth(),
         ) {
           HomeGridTile(
-            title = "vs Computer",
-            icon = Icons.Outlined.SmartToy,
-            accentTint = style.accentPrimary,
-            enabled = true,
-            onClick = {
-              onSelectMode(GameMode.VS_BOT)
-              activePopover = HomePopover.VS_BOT_SETUP
-            },
-            modifier = Modifier
-              .weight(1f)
-              .fillMaxHeight()
-              .testTag("mode_vs_bot"),
-          )
-
-          HomeGridTile(
-            title = "Pass & Play",
-            icon = Icons.Outlined.Group,
+            title = "New Game",
+            icon = Icons.Rounded.PlayArrow,
             accentTint = style.evalBest,
             enabled = true,
             onClick = {
-              onSelectMode(GameMode.LOCAL_PASS_AND_PLAY)
-              activePopover = HomePopover.PASS_AND_PLAY_SETUP
+              if (selectedMode != GameMode.VS_BOT && selectedMode != GameMode.LOCAL_PASS_AND_PLAY) {
+                onSelectMode(GameMode.VS_BOT)
+              }
+              activePopover = HomePopover.NEW_GAME_SETUP
             },
-            modifier = Modifier
-              .weight(1f)
-              .fillMaxHeight()
-              .testTag("mode_pass_and_play"),
+            modifier = Modifier.testTag("home_new_game_button"),
           )
-        }
-
-        // Row 2: Mistake Review + Recent Games
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Max),
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-          val hasDue = drillSummary.dueCards > 0
-          val hasCards = drillSummary.totalCards > 0
-          val nextReviewWait = if (hasCards && !hasDue) {
-            drillSummary.nextDueAtMillis?.let {
-              BlunderDrillManager.formatRemainingTime(it, currentTimeMillis())
-            }
-          } else null
-
-          val mistakeStatusLine = when {
-            drillSummary.isAnalyzingInBackground -> "Analyzing…"
-            hasDue -> null
-            nextReviewWait != null -> "Next in $nextReviewWait"
-            hasCards -> "All caught up"
-            else -> "No flashcards yet"
-          }
 
           HomeGridTile(
             title = "Flashcards",
             icon = Icons.Outlined.School,
-            accentTint = if (hasDue) style.evalBlunder else style.textMuted,
+            accentTint = if (hasDue) style.accentEducation else style.textMuted,
             enabled = hasDue,
             badgeText = if (hasDue) "${drillSummary.dueCards}" else null,
             badgeTag = if (hasDue) "home_replay_due_count" else null,
@@ -350,32 +355,27 @@ fun HomeScreen(
             progressActive = drillSummary.isAnalyzingInBackground,
             progressFraction = drillSummary.backgroundProgress,
             onClick = onOpenBlunderDrill,
-            modifier = Modifier
-              .weight(1f)
-              .fillMaxHeight()
-              .testTag("home_blunder_drill_card"),
+            modifier = Modifier.testTag("home_blunder_drill_card"),
           )
 
           HomeGridTile(
             title = "Recent Games",
             icon = Icons.Outlined.Analytics,
-            accentTint = style.accentPrimary,
-            enabled = true,
-            badgeText = if (savedGames.isNotEmpty()) "${savedGames.size}" else null,
-            statusLine = if (savedGames.isEmpty()) "No games yet" else null,
+            accentTint = if (hasSavedGames) style.accentRecentGames else style.textMuted,
+            enabled = hasSavedGames,
+            badgeText = if (hasSavedGames) "${savedGames.size}" else null,
+            statusLine = if (!hasSavedGames) "No games yet" else null,
             onClick = { activePopover = HomePopover.RECENT_GAMES },
-            modifier = Modifier
-              .weight(1f)
-              .fillMaxHeight()
-              .testTag("home_recent_games_button"),
+            modifier = Modifier.testTag("home_recent_games_button"),
           )
         }
       }
     }
 
     // Floating Themed Popovers (in-window overlay preserves real glass blur & all 7 theme styles)
+    val inWindowPopover = activePopover == HomePopover.NEW_GAME_SETUP
     AnimatedVisibility(
-      visible = activePopover != null,
+      visible = inWindowPopover,
       enter = fadeIn() + scaleIn(initialScale = 0.94f),
       exit = fadeOut() + scaleOut(targetScale = 0.96f),
       modifier = Modifier.fillMaxSize(),
@@ -395,7 +395,12 @@ fun HomeScreen(
           .padding(horizontal = 16.dp, vertical = 20.dp),
         contentAlignment = Alignment.Center,
       ) {
-        if (currentPopover != null) {
+        if (currentPopover == HomePopover.NEW_GAME_SETUP) {
+          val effectiveMode = if (selectedMode == GameMode.LOCAL_PASS_AND_PLAY) {
+            GameMode.LOCAL_PASS_AND_PLAY
+          } else {
+            GameMode.VS_BOT
+          }
           ThemedPanel(
             elevated = true,
             modifier = Modifier
@@ -407,57 +412,57 @@ fun HomeScreen(
                 onClick = {},
               ),
           ) {
-            when (currentPopover) {
-              HomePopover.VS_BOT_SETUP -> {
-                VsComputerPopoverContent(
-                  selectedBotLevel = selectedBotLevel,
-                  selectedSide = selectedSide,
-                  selectedTimeControl = selectedTimeControl,
-                  ratingScale = ratingScale,
-                  onSelectBotLevel = onSelectBotLevel,
-                  onSelectSide = onSelectSide,
-                  onSelectTimeControl = onSelectTimeControl,
-                  onPlay = {
-                    onSelectMode(GameMode.VS_BOT)
-                    activePopover = null
-                    onStartGame()
-                  },
-                  onDismiss = { activePopover = null },
-                )
-              }
-
-              HomePopover.PASS_AND_PLAY_SETUP -> {
-                PassAndPlayPopoverContent(
-                  selectedTimeControl = selectedTimeControl,
-                  onSelectTimeControl = onSelectTimeControl,
-                  onPlay = {
-                    onSelectMode(GameMode.LOCAL_PASS_AND_PLAY)
-                    activePopover = null
-                    onStartGame()
-                  },
-                  onDismiss = { activePopover = null },
-                )
-              }
-
-              HomePopover.RECENT_GAMES -> {
-                RecentGamesPopoverContent(
-                  savedGames = savedGames,
-                  ratingScale = ratingScale,
-                  onOpenSavedGame = { game ->
-                    activePopover = null
-                    onOpenSavedGame(game)
-                  },
-                  onToggleMistakeReview = onToggleSavedGameMistakeReview,
-                  onSetReviewSides = onSetSavedGameReviewSides,
-                  onDeleteSavedGame = onDeleteSavedGame,
-                  onDismiss = { activePopover = null },
-                )
-              }
-            }
+            NewGamePopoverContent(
+              selectedMode = effectiveMode,
+              selectedBotLevel = selectedBotLevel,
+              selectedSide = selectedSide,
+              selectedTimeControl = selectedTimeControl,
+              ratingScale = ratingScale,
+              onSelectMode = onSelectMode,
+              onSelectBotLevel = onSelectBotLevel,
+              onSelectSide = onSelectSide,
+              onSelectTimeControl = onSelectTimeControl,
+              onPlay = {
+                onSelectMode(effectiveMode)
+                activePopover = null
+                onStartGame()
+              },
+              onDismiss = { activePopover = null },
+            )
           }
         }
       }
     }
+  }
+
+  LaunchedEffect(activePopover) {
+    onRecentGamesOpenChange(activePopover == HomePopover.RECENT_GAMES)
+  }
+
+  LaunchedEffect(activePopover, savedGames.isEmpty()) {
+    if (activePopover == HomePopover.RECENT_GAMES && savedGames.isEmpty()) {
+      activePopover = null
+      onSaveRecentGamesScroll(0, 0)
+    }
+  }
+
+  if (activePopover == HomePopover.RECENT_GAMES && savedGames.isNotEmpty()) {
+    RecentGamesDialog(
+      savedGames = savedGames,
+      ratingScale = ratingScale,
+      initialScrollIndex = recentGamesInitialScrollIndex,
+      initialScrollOffset = recentGamesInitialScrollOffset,
+      onSaveScroll = onSaveRecentGamesScroll,
+      onOpenSavedGame = onOpenSavedGame,
+      onReanalyzeSavedGame = onReanalyzeSavedGame,
+      onToggleMistakeReview = onToggleSavedGameMistakeReview,
+      onSetReviewSides = onSetSavedGameReviewSides,
+      onDeleteSavedGame = onDeleteSavedGame,
+      onDismiss = {
+        activePopover = null
+        onSaveRecentGamesScroll(0, 0)
+      },
+    )
   }
 
   if (showImportDialog) {
@@ -1012,6 +1017,48 @@ private fun AnalysisFailureBanner(
 }
 
 @Composable
+private fun UniformHomeTileGrid(
+  columns: Int,
+  spacing: Dp,
+  minTileHeight: Dp,
+  modifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
+  Layout(
+    content = content,
+    modifier = modifier,
+  ) { measurables, constraints ->
+    if (measurables.isEmpty()) {
+      return@Layout layout(constraints.minWidth, 0) {}
+    }
+    val safeColumns = columns.coerceAtLeast(1)
+    val spacingPx = spacing.roundToPx()
+    val minHeightPx = minTileHeight.roundToPx()
+    val colWidth = ((constraints.maxWidth - spacingPx * (safeColumns - 1)).coerceAtLeast(0)) / safeColumns
+    val uniformHeight = measurables
+      .maxOfOrNull { it.maxIntrinsicHeight(colWidth) }
+      ?.coerceAtLeast(minHeightPx)
+      ?: minHeightPx
+
+    val tileConstraints = Constraints.fixed(width = colWidth, height = uniformHeight)
+    val placeables = measurables.map { it.measure(tileConstraints) }
+    val rowCount = (placeables.size + safeColumns - 1) / safeColumns
+    val totalHeight = rowCount * uniformHeight + (rowCount - 1) * spacingPx
+
+    layout(width = constraints.maxWidth, height = totalHeight) {
+      placeables.forEachIndexed { index, placeable ->
+        val row = index / safeColumns
+        val col = index % safeColumns
+        placeable.placeRelative(
+          x = col * (colWidth + spacingPx),
+          y = row * (uniformHeight + spacingPx),
+        )
+      }
+    }
+  }
+}
+
+@Composable
 private fun HomeGridTile(
   title: String,
   icon: ImageVector,
@@ -1233,11 +1280,13 @@ private fun HomeGridTile(
 }
 
 @Composable
-private fun VsComputerPopoverContent(
+private fun NewGamePopoverContent(
+  selectedMode: GameMode,
   selectedBotLevel: BotDifficulty,
   selectedSide: SideChoice,
   selectedTimeControl: TimeControl,
   ratingScale: RatingScale,
+  onSelectMode: (GameMode) -> Unit,
   onSelectBotLevel: (Int) -> Unit,
   onSelectSide: (SideChoice) -> Unit,
   onSelectTimeControl: (TimeControl) -> Unit,
@@ -1246,121 +1295,177 @@ private fun VsComputerPopoverContent(
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  val isVsBot = selectedMode == GameMode.VS_BOT
+  val playButtonInk = contrastInkOn(style.evalBest)
 
   Column(
     modifier = Modifier
       .fillMaxWidth()
       .verticalScroll(rememberScrollState())
       .padding(16.dp)
-      .testTag("popover_vs_bot"),
+      .testTag("popover_new_game"),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     PopoverHeader(
-      title = "vs Computer",
-      icon = Icons.Outlined.SmartToy,
-      accentTint = style.accentPrimary,
+      title = "New Game",
+      icon = Icons.Rounded.PlayArrow,
+      accentTint = style.evalBest,
       onDismiss = onDismiss,
     )
 
-    // Strength Slider + LCD Readout
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+    // Opponent mode toggle
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      ThemedChoiceTile(
+        selected = isVsBot,
+        onClick = { onSelectMode(GameMode.VS_BOT) },
+        selectedBorderColor = style.evalBest,
+        modifier = Modifier
+          .weight(1f)
+          .testTag("mode_vs_bot"),
       ) {
         Text(
-          text = "Strength",
+          text = "vs Computer",
           style = MaterialTheme.typography.labelLarge,
-          color = style.textSecondary,
+          color = when {
+            isM3 && isVsBot -> style.lcdText
+            isVsBot -> style.textPrimary
+            else -> style.textSecondary
+          },
+          maxLines = 1,
         )
-        ThemedLcdWell(
-          contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
-        ) {
-          Text(
-            text = ratingScale.formatRating(selectedBotLevel.baseRating),
-            style = MaterialTheme.typography.labelMedium.copy(
-              fontWeight = FontWeight.Bold,
-              fontFeatureSettings = "tnum",
-            ),
-            color = style.lcdText,
-            modifier = Modifier.testTag("selected_strength_label"),
-          )
-        }
       }
 
-      val levels = BotDifficultyCatalog.levels
-      ThemedStrengthSlider(
-        valueIndex = selectedBotLevel.index,
-        maxIndex = levels.lastIndex,
-        onValueIndexChange = { idx ->
-          onSelectBotLevel(levels[idx.coerceIn(0, levels.lastIndex)].baseRating)
-        },
+      ThemedChoiceTile(
+        selected = !isVsBot,
+        onClick = { onSelectMode(GameMode.LOCAL_PASS_AND_PLAY) },
+        selectedBorderColor = style.evalBest,
         modifier = Modifier
-          .fillMaxWidth()
-          .testTag("strength_slider"),
-      )
+          .weight(1f)
+          .testTag("mode_pass_and_play"),
+      ) {
+        Text(
+          text = "Pass & Play",
+          style = MaterialTheme.typography.labelLarge,
+          color = when {
+            isM3 && !isVsBot -> style.lcdText
+            !isVsBot -> style.textPrimary
+            else -> style.textSecondary
+          },
+          maxLines = 1,
+        )
+      }
     }
 
-    // Play as
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      Text(
-        text = "Play as",
-        style = MaterialTheme.typography.labelLarge,
-        color = style.textSecondary,
-      )
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        SideChoice.entries.forEach { side ->
-          val isSelected = selectedSide == side
-          ThemedChoiceTile(
-            selected = isSelected,
-            onClick = { onSelectSide(side) },
-            selectedBorderColor = style.accentPrimary,
-            modifier = Modifier
-              .weight(1f)
-              .testTag("side_choice_${side.name.lowercase()}"),
+    AnimatedVisibility(
+      visible = isVsBot,
+      enter = fadeIn() + expandVertically(),
+      exit = fadeOut() + shrinkVertically(),
+    ) {
+      Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Strength Slider + LCD Readout
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            when (side) {
-              SideChoice.WHITE -> ChessPieceIcon(
-                piece = UiPiece(PieceType.KING, PieceColor.WHITE),
-                modifier = Modifier.size(22.dp),
+            Text(
+              text = "Strength",
+              style = MaterialTheme.typography.labelLarge,
+              color = style.textSecondary,
+            )
+            ThemedLcdWell(
+              contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+            ) {
+              Text(
+                text = ratingScale.formatRating(selectedBotLevel.baseRating),
+                style = MaterialTheme.typography.labelMedium.copy(
+                  fontWeight = FontWeight.Bold,
+                  fontFeatureSettings = "tnum",
+                ),
+                color = style.lcdText,
+                modifier = Modifier.testTag("selected_strength_label"),
               )
-              SideChoice.BLACK -> ChessPieceIcon(
-                piece = UiPiece(PieceType.KING, PieceColor.BLACK),
-                modifier = Modifier.size(22.dp),
-              )
-              SideChoice.RANDOM -> {
-                val randomShape = if (style.language == DesignLanguage.WIZARD_CHESS) wizardDiamondShape() else CircleShape
-                Box(
-                  modifier = Modifier
-                    .size(18.dp)
-                    .clip(randomShape)
-                    .background(
-                      Brush.horizontalGradient(
-                        listOf(
-                          com.example.ui.theme.ChessPieceTokens.whiteFill,
-                          com.example.ui.theme.ChessPieceTokens.blackFill,
-                        ),
-                      ),
+            }
+          }
+
+          val levels = BotDifficultyCatalog.levels
+          ThemedStrengthSlider(
+            valueIndex = selectedBotLevel.index,
+            maxIndex = levels.lastIndex,
+            onValueIndexChange = { idx ->
+              onSelectBotLevel(levels[idx.coerceIn(0, levels.lastIndex)].baseRating)
+            },
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("strength_slider"),
+          )
+        }
+
+        // Play as
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = "Play as",
+            style = MaterialTheme.typography.labelLarge,
+            color = style.textSecondary,
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            SideChoice.entries.forEach { side ->
+              val isSelected = selectedSide == side
+              ThemedChoiceTile(
+                selected = isSelected,
+                onClick = { onSelectSide(side) },
+                selectedBorderColor = style.evalBest,
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("side_choice_${side.name.lowercase()}"),
+              ) {
+                when (side) {
+                  SideChoice.WHITE -> ChessPieceIcon(
+                    piece = UiPiece(PieceType.KING, PieceColor.WHITE),
+                    modifier = Modifier.size(22.dp),
+                  )
+                  SideChoice.BLACK -> ChessPieceIcon(
+                    piece = UiPiece(PieceType.KING, PieceColor.BLACK),
+                    modifier = Modifier.size(22.dp),
+                  )
+                  SideChoice.RANDOM -> {
+                    val randomShape = if (style.language == DesignLanguage.WIZARD_CHESS) wizardDiamondShape() else CircleShape
+                    Box(
+                      modifier = Modifier
+                        .size(18.dp)
+                        .clip(randomShape)
+                        .background(
+                          Brush.horizontalGradient(
+                            listOf(
+                              com.example.ui.theme.ChessPieceTokens.whiteFill,
+                              com.example.ui.theme.ChessPieceTokens.blackFill,
+                            ),
+                          ),
+                        )
+                        .border(1.dp, style.outline, randomShape),
                     )
-                    .border(1.dp, style.outline, randomShape),
+                  }
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = side.label,
+                  style = MaterialTheme.typography.labelLarge,
+                  color = when {
+                    isM3 && isSelected -> style.lcdText
+                    isSelected -> style.textPrimary
+                    else -> style.textSecondary
+                  },
+                  maxLines = 1,
                 )
               }
             }
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-              text = side.label,
-              style = MaterialTheme.typography.labelLarge,
-              color = when {
-                isM3 && isSelected -> style.lcdText
-                isSelected -> style.textPrimary
-                else -> style.textSecondary
-              },
-              maxLines = 1,
-            )
           }
         }
       }
@@ -1374,6 +1479,7 @@ private fun VsComputerPopoverContent(
 
     ThemedPrimaryButton(
       onClick = onPlay,
+      accentColor = style.evalBest,
       modifier = Modifier
         .fillMaxWidth()
         .testTag("start_game_button"),
@@ -1381,64 +1487,13 @@ private fun VsComputerPopoverContent(
       Icon(
         imageVector = Icons.Rounded.PlayArrow,
         contentDescription = null,
-        tint = style.onAccentPrimary,
+        tint = playButtonInk,
         modifier = Modifier.size(22.dp),
       )
       Text(
         text = "Play",
         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-        color = style.onAccentPrimary,
-      )
-    }
-  }
-}
-
-@Composable
-private fun PassAndPlayPopoverContent(
-  selectedTimeControl: TimeControl,
-  onSelectTimeControl: (TimeControl) -> Unit,
-  onPlay: () -> Unit,
-  onDismiss: () -> Unit,
-) {
-  val style = KnightLabTheme.style
-  Column(
-    modifier = Modifier
-      .fillMaxWidth()
-      .verticalScroll(rememberScrollState())
-      .padding(16.dp)
-      .testTag("popover_pass_and_play"),
-    verticalArrangement = Arrangement.spacedBy(14.dp),
-  ) {
-    PopoverHeader(
-      title = "Pass & Play",
-      icon = Icons.Outlined.Group,
-      accentTint = style.evalBest,
-      onDismiss = onDismiss,
-    )
-
-    TimeControlSelectorRow(
-      selectedTimeControl = selectedTimeControl,
-      onSelectTimeControl = onSelectTimeControl,
-    )
-
-    val passAndPlayButtonInk = contrastInkOn(style.accentSecondary)
-    ThemedPrimaryButton(
-      onClick = onPlay,
-      accentColor = style.accentSecondary,
-      modifier = Modifier
-        .fillMaxWidth()
-        .testTag("pass_and_play_start_button"),
-    ) {
-      Icon(
-        imageVector = Icons.Rounded.PlayArrow,
-        contentDescription = null,
-        tint = passAndPlayButtonInk,
-        modifier = Modifier.size(22.dp),
-      )
-      Text(
-        text = "Play",
-        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-        color = passAndPlayButtonInk,
+        color = playButtonInk,
       )
     }
   }
@@ -1499,10 +1554,14 @@ private fun TimeControlSelectorRow(
 }
 
 @Composable
-private fun RecentGamesPopoverContent(
+private fun RecentGamesDialog(
   savedGames: List<SavedGame>,
   ratingScale: RatingScale,
+  initialScrollIndex: Int,
+  initialScrollOffset: Int,
+  onSaveScroll: (Int, Int) -> Unit,
   onOpenSavedGame: (SavedGame) -> Unit,
+  onReanalyzeSavedGame: (SavedGame) -> Unit,
   onToggleMistakeReview: (String) -> Unit,
   onSetReviewSides: (String, ReviewSide) -> Unit,
   onDeleteSavedGame: (String) -> Unit,
@@ -1510,124 +1569,100 @@ private fun RecentGamesPopoverContent(
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
-  Column(
-    modifier = Modifier
-      .fillMaxWidth()
-      .padding(16.dp)
-      .testTag("popover_recent_games"),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    PopoverHeader(
-      title = "Recent Games",
-      icon = Icons.Outlined.Analytics,
-      accentTint = style.accentPrimary,
-      badgeText = if (savedGames.isNotEmpty()) "${savedGames.size}" else null,
-      onDismiss = onDismiss,
-    )
+  val listState = rememberLazyListState(
+    initialFirstVisibleItemIndex = initialScrollIndex,
+    initialFirstVisibleItemScrollOffset = initialScrollOffset,
+  )
+  val nowMillis = remember { currentTimeMillis() }
+  val canScrollBackward by remember(listState) {
+    derivedStateOf { listState.canScrollBackward }
+  }
+  val canScrollForward by remember(listState) {
+    derivedStateOf { listState.canScrollForward }
+  }
+  val inProgressGames = remember(savedGames) {
+    savedGames.filter { it.isInProgress }.sortedByDescending { it.updatedAtMillis }
+  }
+  val finishedGames = remember(savedGames) {
+    savedGames.filterNot { it.isInProgress }.sortedByDescending { it.createdAtMillis }
+  }
 
-    if (savedGames.isEmpty()) {
-      ThemedPanel(
-        recessed = true,
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 26.dp, horizontal = 18.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          Icon(
-            imageVector = Icons.Outlined.Analytics,
-            contentDescription = null,
-            tint = style.textMuted,
-            modifier = Modifier.size(28.dp),
+  ThemedOverlay(
+    title = "Recent Games",
+    canScrollBackward = canScrollBackward,
+    canScrollForward = canScrollForward,
+    onDismissRequest = onDismiss,
+    navButtonTestTag = "close_popover_button",
+    closeContentDescription = "Close recent games",
+    contentTestTag = "popover_recent_games",
+  ) {
+    LazyColumn(
+      state = listState,
+      modifier = Modifier.fillMaxSize(),
+      contentPadding = OverlayTokens.BodyContentPadding,
+      verticalArrangement = Arrangement.spacedBy(if (isM3) OverlayTokens.GroupRowGapM3 else 0.dp),
+    ) {
+      if (inProgressGames.isNotEmpty()) {
+        item(key = "section_in_progress") {
+          OverlaySectionLabel(
+            text = "IN PROGRESS",
+            color = style.accentPrimary,
+            modifier = Modifier
+              .padding(start = 4.dp, top = 2.dp, bottom = 6.dp)
+              .testTag("recent_games_in_progress_header"),
           )
-          Text(
-            text = "No games yet",
-            style = MaterialTheme.typography.titleMedium,
-            color = style.textPrimary,
-          )
-          Text(
-            text = "Play a game or import a PGN to analyze.",
-            style = MaterialTheme.typography.labelMedium,
-            color = style.textSecondary,
+        }
+        itemsIndexed(inProgressGames, key = { _, g -> "ip_${g.id}" }) { index, game ->
+          SavedGameRow(
+            game = game,
+            ratingScale = ratingScale,
+            nowMillis = nowMillis,
+            position = overlayRowPosition(index, inProgressGames.lastIndex),
+            onClick = {
+              onSaveScroll(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+              onOpenSavedGame(game)
+            },
+            onReanalyze = {
+              onSaveScroll(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+              onReanalyzeSavedGame(game)
+            },
+            onToggleMistakeReview = { onToggleMistakeReview(game.id) },
+            onSetReviewSides = { side -> onSetReviewSides(game.id, side) },
+            onDelete = { onDeleteSavedGame(game.id) },
           )
         }
       }
-    } else {
-      val inProgressGames = remember(savedGames) {
-        savedGames.filter { it.isInProgress }.sortedByDescending { it.updatedAtMillis }
-      }
-      val finishedGames = remember(savedGames) {
-        savedGames.filterNot { it.isInProgress }.sortedByDescending { it.createdAtMillis }
-      }
-      LazyColumn(
-        modifier = Modifier
-          .fillMaxWidth()
-          .heightIn(max = 420.dp),
-        verticalArrangement = Arrangement.spacedBy(if (isM3) 4.dp else 0.dp),
-      ) {
+
+      if (finishedGames.isNotEmpty()) {
         if (inProgressGames.isNotEmpty()) {
-          item(key = "section_in_progress") {
-            Text(
-              text = "IN PROGRESS",
-              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-              color = style.accentPrimary,
+          item(key = "section_finished") {
+            OverlaySectionLabel(
+              text = "FINISHED",
+              color = style.textSecondary,
               modifier = Modifier
-                .padding(start = 4.dp, top = 2.dp, bottom = 6.dp)
-                .testTag("recent_games_in_progress_header"),
+                .padding(start = 4.dp, top = 14.dp, bottom = 6.dp)
+                .testTag("recent_games_finished_header"),
             )
           }
-          itemsIndexed(inProgressGames, key = { _, g -> "ip_${g.id}" }) { index, game ->
-            Column(modifier = Modifier.fillMaxWidth()) {
-              SavedGameRow(
-                game = game,
-                ratingScale = ratingScale,
-                isFirst = index == 0,
-                isLast = index == inProgressGames.lastIndex,
-                onClick = { onOpenSavedGame(game) },
-                onToggleMistakeReview = { onToggleMistakeReview(game.id) },
-                onSetReviewSides = { side -> onSetReviewSides(game.id, side) },
-                onDelete = { onDeleteSavedGame(game.id) },
-              )
-              if (!isM3 && index < inProgressGames.lastIndex) {
-                HorizontalDivider(thickness = 1.dp, color = style.hairline)
-              }
-            }
-          }
         }
-
-        if (finishedGames.isNotEmpty()) {
-          if (inProgressGames.isNotEmpty()) {
-            item(key = "section_finished") {
-              Text(
-                text = "FINISHED",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = style.textSecondary,
-                modifier = Modifier
-                  .padding(start = 4.dp, top = 14.dp, bottom = 6.dp)
-                  .testTag("recent_games_finished_header"),
-              )
-            }
-          }
-          itemsIndexed(finishedGames, key = { _, g -> "fin_${g.id}" }) { index, game ->
-            Column(modifier = Modifier.fillMaxWidth()) {
-              SavedGameRow(
-                game = game,
-                ratingScale = ratingScale,
-                isFirst = index == 0,
-                isLast = index == finishedGames.lastIndex,
-                onClick = { onOpenSavedGame(game) },
-                onToggleMistakeReview = { onToggleMistakeReview(game.id) },
-                onSetReviewSides = { side -> onSetReviewSides(game.id, side) },
-                onDelete = { onDeleteSavedGame(game.id) },
-              )
-              if (!isM3 && index < finishedGames.lastIndex) {
-                HorizontalDivider(thickness = 1.dp, color = style.hairline)
-              }
-            }
-          }
+        itemsIndexed(finishedGames, key = { _, g -> "fin_${g.id}" }) { index, game ->
+          SavedGameRow(
+            game = game,
+            ratingScale = ratingScale,
+            nowMillis = nowMillis,
+            position = overlayRowPosition(index, finishedGames.lastIndex),
+            onClick = {
+              onSaveScroll(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+              onOpenSavedGame(game)
+            },
+            onReanalyze = {
+              onSaveScroll(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+              onReanalyzeSavedGame(game)
+            },
+            onToggleMistakeReview = { onToggleMistakeReview(game.id) },
+            onSetReviewSides = { side -> onSetReviewSides(game.id, side) },
+            onDelete = { onDeleteSavedGame(game.id) },
+          )
         }
       }
     }
@@ -1715,14 +1750,48 @@ private fun PopoverHeader(
   }
 }
 
+private fun SavedGame.winningColorOrNull(): PieceColor? = when (result) {
+  "1-0" -> PieceColor.WHITE
+  "0-1" -> PieceColor.BLACK
+  else -> null
+}
+
+private fun SavedGame.userSideOrNull(): PieceColor? = when (mode) {
+  GameMode.VS_BOT -> playerSide
+  GameMode.LOCAL_PASS_AND_PLAY, GameMode.IMPORTED_PGN -> when (resolvedReviewSides) {
+    ReviewSide.WHITE -> PieceColor.WHITE
+    ReviewSide.BLACK -> PieceColor.BLACK
+    ReviewSide.BOTH -> null
+  }
+}
+
+private fun SavedGame.userOutcome(): RecentGameUserOutcome {
+  val side = userSideOrNull() ?: return RecentGameUserOutcome.NEUTRAL
+  val winner = winningColorOrNull() ?: return RecentGameUserOutcome.DRAW
+  return if (winner == side) RecentGameUserOutcome.WIN else RecentGameUserOutcome.LOSS
+}
+
+private fun formatRelativeDate(epochMillis: Long, nowMillis: Long): String {
+  val delta = (nowMillis - epochMillis).coerceAtLeast(0L)
+  return when {
+    delta < 60_000L -> "Just now"
+    delta < 3_600_000L -> "${delta / 60_000L}m ago"
+    delta < 86_400_000L -> "${delta / 3_600_000L}h ago"
+    delta < 172_800_000L -> "Yesterday"
+    delta < 604_800_000L -> "${delta / 86_400_000L}d ago"
+    else -> formatEpochShortDate(epochMillis)
+  }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SavedGameRow(
   game: SavedGame,
   ratingScale: RatingScale,
-  isFirst: Boolean,
-  isLast: Boolean,
+  nowMillis: Long,
+  position: OverlayRowPosition,
   onClick: () -> Unit,
+  onReanalyze: () -> Unit,
   onToggleMistakeReview: () -> Unit,
   onSetReviewSides: (ReviewSide) -> Unit,
   onDelete: () -> Unit,
@@ -1731,60 +1800,47 @@ private fun SavedGameRow(
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   var menuExpanded by remember { mutableStateOf(false) }
 
-  val dateStr = formatEpochShortDate(if (game.isInProgress) game.updatedAtMillis else game.createdAtMillis)
-  val pausedClockStr = if (
-    game.isInProgress &&
-    game.timeControl != TimeControl.UNTIMED &&
-    (game.whiteTimeRemainingMs > 0L || game.blackTimeRemainingMs > 0L)
-  ) {
-    " • ${formatClockCompact(game.whiteTimeRemainingMs)} / ${formatClockCompact(game.blackTimeRemainingMs)}"
-  } else ""
+  val dateStr = formatRelativeDate(
+    epochMillis = if (game.isInProgress) game.updatedAtMillis else game.createdAtMillis,
+    nowMillis = nowMillis,
+  )
+  val botRatingText = if (game.mode == GameMode.VS_BOT) {
+    val baseElo = game.resolvedBotBaseElo
+    val lvl = baseElo?.let { BotDifficultyCatalog.byBaseRating(it) }
+    lvl?.let { ratingScale.formatRating(it.baseRating) }
+  } else {
+    null
+  }
   val opponentTitle = when (game.mode) {
     GameMode.LOCAL_PASS_AND_PLAY -> "Pass & Play"
     GameMode.IMPORTED_PGN -> "${game.whiteName ?: "White"} vs ${game.blackName ?: "Black"}"
-    GameMode.VS_BOT -> {
-      val baseElo = game.resolvedBotBaseElo
-      val lvl = baseElo?.let { BotDifficultyCatalog.byBaseRating(it) }
-      if (lvl != null) {
-        "vs ${ratingScale.formatRating(lvl.baseRating)}"
-      } else {
-        "vs Computer"
-      }
-    }
+    GameMode.VS_BOT -> if (botRatingText != null) "vs Computer ($botRatingText)" else "vs Computer"
   }
+
+  val winningColor = if (game.isInProgress) null else game.winningColorOrNull()
+  val userSide = if (game.isInProgress) null else game.userSideOrNull()
+  val userOutcome = if (game.isInProgress) RecentGameUserOutcome.NEUTRAL else game.userOutcome()
+  val isAnalyzed = game.isInProgress || game.analysis != null
 
   val stripeColor = when {
     game.isInProgress -> style.accentPrimary
-    game.mode == GameMode.VS_BOT &&
-      ((game.playerSide == PieceColor.WHITE && game.result == "1-0") ||
-        (game.playerSide == PieceColor.BLACK && game.result == "0-1")) -> style.accentSecondary
-    game.mode == GameMode.VS_BOT &&
-      ((game.playerSide == PieceColor.WHITE && game.result == "0-1") ||
-        (game.playerSide == PieceColor.BLACK && game.result == "1-0")) -> style.evalBlunder
-    game.mode == GameMode.IMPORTED_PGN -> style.accentPrimary
-    else -> style.textMuted
+    userOutcome == RecentGameUserOutcome.WIN -> style.accentSecondary
+    userOutcome == RecentGameUserOutcome.LOSS -> style.evalBlunder
+    userOutcome == RecentGameUserOutcome.DRAW -> style.textMuted
+    else -> Color.Transparent
   }
 
-  val isWizard = style.language == DesignLanguage.WIZARD_CHESS
-  val outerR = if (isM3) 18.dp else style.panelRadius
-  val innerR = if (isM3) 8.dp else 0.dp
-  val shape = when {
-    isWizard && isFirst && isLast -> themedPanelShape(style, outerR)
-    isWizard && isFirst -> CutCornerShape(topStart = outerR.coerceAtLeast(8.dp), topEnd = outerR.coerceAtLeast(8.dp))
-    isWizard && isLast -> CutCornerShape(bottomStart = outerR.coerceAtLeast(8.dp), bottomEnd = outerR.coerceAtLeast(8.dp))
-    isFirst && isLast -> RoundedCornerShape(outerR)
-    isFirst -> RoundedCornerShape(topStart = outerR, topEnd = outerR, bottomStart = innerR, bottomEnd = innerR)
-    isLast -> RoundedCornerShape(topStart = innerR, topEnd = innerR, bottomStart = outerR, bottomEnd = outerR)
-    else -> RoundedCornerShape(innerR)
-  }
+  val rowBg = if (isM3) style.surfaceRecessed.copy(alpha = 0.7f) else style.surface
+  val shape = overlayGroupRowShape(style, position)
 
   Row(
     modifier = Modifier
       .fillMaxWidth()
-      .clip(shape)
-      .background(if (isM3) style.surfaceRecessed.copy(alpha = 0.7f) else style.surface)
-      .then(
-        if (isM3) Modifier else Modifier.border(0.75.dp, style.hairline, shape),
+      .overlayGroupedRowSurface(
+        style = style,
+        position = position,
+        shape = shape,
+        backgroundColor = rowBg,
       )
       .combinedClickable(
         onClick = onClick,
@@ -1795,29 +1851,6 @@ private fun SavedGameRow(
   ) {
     if (isM3) {
       Spacer(modifier = Modifier.width(12.dp))
-      Box(
-        modifier = Modifier
-          .size(width = 44.dp, height = 32.dp)
-          .clip(CircleShape)
-          .background(stripeColor.copy(alpha = 0.16f)),
-        contentAlignment = Alignment.Center,
-      ) {
-        if (game.isInProgress) {
-          Icon(
-            imageVector = Icons.Rounded.PlayArrow,
-            contentDescription = "Resume game",
-            tint = stripeColor,
-            modifier = Modifier.size(18.dp),
-          )
-        } else {
-          Text(
-            text = if (game.result == "1/2-1/2") "½-½" else game.result,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-            color = stripeColor,
-          )
-        }
-      }
-      Spacer(modifier = Modifier.width(12.dp))
     } else {
       Box(
         modifier = Modifier
@@ -1826,26 +1859,32 @@ private fun SavedGameRow(
           .background(stripeColor),
       )
       Spacer(modifier = Modifier.width(10.dp))
-      ThemedLcdWell(
-        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp),
-      ) {
-        if (game.isInProgress) {
-          Icon(
-            imageVector = Icons.Rounded.PlayArrow,
-            contentDescription = "Resume game",
-            tint = style.lcdText,
-            modifier = Modifier.size(16.dp),
-          )
-        } else {
-          Text(
-            text = if (game.result == "1/2-1/2") "½-½" else game.result,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-            color = style.lcdText,
-          )
-        }
-      }
-      Spacer(modifier = Modifier.width(10.dp))
     }
+
+    if (game.isInProgress) {
+      Box(
+        modifier = Modifier
+          .size(36.dp)
+          .clip(if (isM3) RoundedCornerShape(12.dp) else RoundedCornerShape(style.controlRadius.coerceIn(6.dp, 10.dp)))
+          .background(style.accentPrimary.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.PlayArrow,
+          contentDescription = "Resume game",
+          tint = style.accentPrimary,
+          modifier = Modifier.size(20.dp),
+        )
+      }
+    } else {
+      RecentGameSideTile(
+        userSide = userSide,
+        winningColor = winningColor,
+        outcome = userOutcome,
+        isAnalyzed = isAnalyzed,
+      )
+    }
+    Spacer(modifier = Modifier.width(12.dp))
 
     Column(
       modifier = Modifier
@@ -1853,32 +1892,58 @@ private fun SavedGameRow(
         .padding(vertical = 10.dp),
       verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-      Text(
-        text = opponentTitle,
-        style = MaterialTheme.typography.titleMedium,
-        color = style.textPrimary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
+      if (game.mode == GameMode.VS_BOT) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+          Text(
+            text = "vs",
+            style = MaterialTheme.typography.titleMedium,
+            color = style.textPrimary,
+            maxLines = 1,
+          )
+          Icon(
+            imageVector = Icons.Outlined.SmartToy,
+            contentDescription = "Computer",
+            tint = style.textPrimary,
+            modifier = Modifier.size(18.dp),
+          )
+          if (botRatingText != null) {
+            Text(
+              text = "($botRatingText)",
+              style = MaterialTheme.typography.titleMedium,
+              color = style.textPrimary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+      } else {
         Text(
-          text = "${(game.moves.size + 1) / 2} moves$pausedClockStr • $dateStr",
-          style = MaterialTheme.typography.labelSmall,
-          color = style.textSecondary,
+          text = opponentTitle,
+          style = MaterialTheme.typography.titleMedium,
+          color = style.textPrimary,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
-        if (!game.isInProgress && game.analysis != null && game.blunderCount > 0) {
-          Text(
-            text = "${game.blunderCount}??",
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = style.evalBlunder,
-          )
-        }
       }
+      Text(
+        text = dateStr,
+        style = MaterialTheme.typography.labelSmall,
+        color = style.textSecondary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+
+    if (!game.isInProgress) {
+      Spacer(modifier = Modifier.width(8.dp))
+      RecentGameOutcomeBadge(
+        userSide = userSide,
+        winningColor = winningColor,
+        outcome = userOutcome,
+      )
     }
 
     Box {
@@ -1886,12 +1951,25 @@ private fun SavedGameRow(
         onClick = { menuExpanded = true },
         modifier = Modifier.testTag("game_menu_${game.id}"),
       ) {
-        Icon(
-          imageVector = Icons.Outlined.MoreVert,
-          contentDescription = "More options",
-          tint = style.textSecondary,
-          modifier = Modifier.size(20.dp),
-        )
+        Box(modifier = Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = Icons.Outlined.MoreVert,
+            contentDescription = if (!isAnalyzed) "More options, not analyzed" else "More options",
+            tint = style.textSecondary,
+            modifier = Modifier.size(20.dp),
+          )
+          if (!isAnalyzed) {
+            Box(
+              modifier = Modifier
+                .align(Alignment.TopEnd)
+                .size(9.dp)
+                .clip(CircleShape)
+                .background(style.accentPrimary)
+                .border(1.5.dp, rowBg, CircleShape)
+                .testTag("unanalyzed_dot_${game.id}"),
+            )
+          }
+        }
       }
 
       val reviewOn = game.isMistakeReviewEnabled
@@ -1903,6 +1981,49 @@ private fun SavedGameRow(
         border = if (isM3) null else BorderStroke(1.dp, style.outline),
       ) {
         if (!game.isInProgress) {
+          val canAnalyze = game.moves.isNotEmpty()
+          DropdownMenuItem(
+            enabled = canAnalyze,
+            text = {
+              Text(
+                text = if (game.analysis == null) "Analyze" else "Re-analyze",
+                color = when {
+                  !canAnalyze -> style.textMuted
+                  !isAnalyzed -> style.accentPrimary
+                  else -> style.textPrimary
+                },
+                fontWeight = if (!isAnalyzed && canAnalyze) FontWeight.SemiBold else FontWeight.Normal,
+              )
+            },
+            leadingIcon = {
+              Icon(
+                imageVector = if (!isAnalyzed && canAnalyze) Icons.Outlined.Search else Icons.Outlined.Refresh,
+                contentDescription = null,
+                tint = when {
+                  !canAnalyze -> style.textMuted
+                  !isAnalyzed -> style.accentPrimary
+                  else -> style.textSecondary
+                },
+              )
+            },
+            trailingIcon = if (!isAnalyzed && canAnalyze) {
+              {
+                Box(
+                  modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(style.accentPrimary),
+                )
+              }
+            } else null,
+            onClick = {
+              menuExpanded = false
+              onReanalyze()
+            },
+            modifier = Modifier.testTag("reanalyze_game_${game.id}"),
+          )
+          HorizontalDivider(thickness = 1.dp, color = style.hairline)
+
           DropdownMenuItem(
             text = {
               Text(
@@ -1914,7 +2035,7 @@ private fun SavedGameRow(
               Icon(
                 imageVector = Icons.Outlined.School,
                 contentDescription = null,
-                tint = if (reviewOn) style.accentPrimary else style.textMuted,
+                tint = if (reviewOn) style.accentEducation else style.textMuted,
               )
             },
             trailingIcon = if (reviewOn) {
@@ -1922,7 +2043,7 @@ private fun SavedGameRow(
                 Icon(
                   imageVector = Icons.Outlined.Check,
                   contentDescription = null,
-                  tint = style.accentPrimary,
+                  tint = style.accentEducation,
                   modifier = Modifier.size(18.dp),
                 )
               }

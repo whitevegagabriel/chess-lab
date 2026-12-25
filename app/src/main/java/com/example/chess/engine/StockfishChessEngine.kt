@@ -10,6 +10,7 @@ import com.example.chess.platform.PlatformCapability
 import com.example.chess.platform.PlatformNnueDirectoryProvider
 import com.example.chess.platform.PlatformTarget
 import com.example.chess.storage.AppErrorLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
@@ -27,7 +28,7 @@ class StockfishChessEngine(
 ) : BaseNativeStockfishEngine(
   transport = AndroidNativeStockfishTransport(nnueDirectoryProvider, slotIndex),
   random = random,
-  searchDispatcher = Dispatchers.Default,
+  searchDispatcher = Dispatchers.IO,
 ) {
 
   constructor(
@@ -84,6 +85,8 @@ class StockfishChessEngine(
           } else {
             null
           }
+        } catch (ce: CancellationException) {
+          throw ce
         } catch (ce: ChessEngineUnavailableException) {
           ce
         } catch (t: Throwable) {
@@ -95,7 +98,6 @@ class StockfishChessEngine(
       }
 
       if (failureOrNull != null) {
-        nativeFailure = failureOrNull
         AppErrorLogger.logError("Stockfish", failureOrNull.message ?: "Native init failed", failureOrNull)
         throw failureOrNull
       }

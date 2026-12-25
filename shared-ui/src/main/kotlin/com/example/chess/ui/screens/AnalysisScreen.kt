@@ -882,7 +882,7 @@ internal fun GameReportSummaryCard(
         Icon(
           imageVector = Icons.Outlined.School,
           contentDescription = null,
-          tint = if (state.mistakeReviewEnabled) style.accentPrimary else style.textMuted,
+          tint = if (state.mistakeReviewEnabled) style.accentEducation else style.textMuted,
           modifier = Modifier.size(19.dp),
         )
         Column(modifier = Modifier.weight(1f)) {
@@ -905,8 +905,8 @@ internal fun GameReportSummaryCard(
           checked = state.mistakeReviewEnabled,
           onCheckedChange = onToggleMistakeReview,
           colors = SwitchDefaults.colors(
-            checkedThumbColor = style.onAccentPrimary,
-            checkedTrackColor = style.accentPrimary,
+            checkedThumbColor = contrastInkOn(style.accentEducation),
+            checkedTrackColor = style.accentEducation,
             uncheckedThumbColor = style.textSecondary,
             uncheckedTrackColor = style.surfaceRecessed,
             uncheckedBorderColor = style.outline,

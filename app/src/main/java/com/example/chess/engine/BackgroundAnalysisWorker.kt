@@ -22,12 +22,7 @@ class BackgroundAnalysisWorker(
   override suspend fun doWork(): Result {
     val repository = GameRepository(applicationContext)
     val engine = StockfishChessEngine(applicationContext, slotIndex = 2)
-    val enginePool = AnalysisEnginePool(
-      primary = engine,
-      maxWorkers = 2,
-      createWorker = { StockfishChessEngine(applicationContext, slotIndex = 3) },
-      closeWorker = { worker -> (worker as? StockfishChessEngine)?.close() },
-    )
+    val enginePool = AnalysisEnginePool.single(engine)
     val analyzer = BlunderAnalyzer(engine, enginePool)
 
     try {

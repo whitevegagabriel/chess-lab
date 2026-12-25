@@ -5,8 +5,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.example.chess.engine.PgnParseResult
 import com.example.chess.ui.haptics.rememberChessHapticPlayer
 import com.example.chess.ui.screens.AnalysisScreen
@@ -36,6 +39,9 @@ fun ChessLabAppRoot(
   onConsumeExternalPgn: () -> Unit = {},
 ) {
   val backStack = remember { mutableStateListOf(ChessLabRoute.HOME) }
+  var keepRecentGamesOpen by remember { mutableStateOf(false) }
+  var recentGamesScrollIndex by remember { mutableIntStateOf(0) }
+  var recentGamesScrollOffset by remember { mutableIntStateOf(0) }
   val currentRoute = backStack.lastOrNull() ?: ChessLabRoute.HOME
 
   fun navigate(route: ChessLabRoute) {
@@ -129,6 +135,20 @@ fun ChessLabAppRoot(
             viewModel.openAnalysisForSavedGame(savedGame)
             navigate(ChessLabRoute.ANALYSIS)
           }
+        },
+        onReanalyzeSavedGame = { savedGame ->
+          if (!savedGame.isInProgress) {
+            viewModel.openAnalysisForSavedGame(savedGame, forceReanalyze = true)
+            navigate(ChessLabRoute.ANALYSIS)
+          }
+        },
+        initialShowRecentGames = keepRecentGamesOpen,
+        onRecentGamesOpenChange = { keepRecentGamesOpen = it },
+        recentGamesInitialScrollIndex = recentGamesScrollIndex,
+        recentGamesInitialScrollOffset = recentGamesScrollOffset,
+        onSaveRecentGamesScroll = { index, offset ->
+          recentGamesScrollIndex = index
+          recentGamesScrollOffset = offset
         },
         onDeleteSavedGame = viewModel::deleteSavedGame,
         onToggleSavedGameMistakeReview = viewModel::toggleSavedGameMistakeReview,

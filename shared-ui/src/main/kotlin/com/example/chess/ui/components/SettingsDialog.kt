@@ -1,19 +1,11 @@
 package com.example.chess.ui.components
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,7 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Check
@@ -72,10 +63,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -104,13 +93,13 @@ import com.example.ui.theme.resolveM3IsDark
 import com.example.ui.theme.styleFor
 import kotlinx.coroutines.launch
 
-private enum class SettingsPage(val title: String) {
-  MAIN("Settings"),
-  THEME("Theme"),
-  ELO_SCALE("Elo rating scale"),
-  MISTAKE_THRESHOLD("Flashcards"),
-  BACKUP("Backup & restore"),
-  FAILURE_LOGS("Failure logs"),
+private enum class SettingsPage(val title: String, val depth: Int) {
+  MAIN("Settings", depth = 0),
+  THEME("Theme", depth = 1),
+  ELO_SCALE("Elo rating scale", depth = 1),
+  MISTAKE_THRESHOLD("Flashcards", depth = 1),
+  BACKUP("Backup & restore", depth = 1),
+  FAILURE_LOGS("Failure logs", depth = 1),
 }
 
 @Composable
@@ -169,147 +158,50 @@ fun SettingsDialog(
     }
   }
 
-  ThemedDialog(
+  val activeScrollState = when (activePage) {
+    SettingsPage.MAIN -> mainScrollState
+    SettingsPage.THEME -> themeScrollState
+    SettingsPage.ELO_SCALE -> eloScrollState
+    SettingsPage.MISTAKE_THRESHOLD -> mistakeScrollState
+    SettingsPage.BACKUP -> backupScrollState
+    SettingsPage.FAILURE_LOGS -> failureLogsScrollState
+  }
+  val canScrollBackward by remember(activeScrollState) {
+    derivedStateOf { activeScrollState.value > 0 }
+  }
+  val canScrollForward by remember(activeScrollState) {
+    derivedStateOf { activeScrollState.canScrollForward }
+  }
+
+  ThemedPagedOverlay(
+    activePage = activePage,
+    isRootPage = { it == SettingsPage.MAIN },
+    pageTitle = { page ->
+      if (page == SettingsPage.FAILURE_LOGS && logEntryCount > 0) {
+        "Failure logs ($logEntryCount)"
+      } else {
+        page.title
+      }
+    },
+    isForwardTransition = { from, to -> to.depth > from.depth },
+    navButtonTestTag = { page ->
+      when (page) {
+        SettingsPage.MAIN -> "settings_close_button"
+        SettingsPage.THEME -> "settings_theme_back_button"
+        SettingsPage.ELO_SCALE -> "settings_elo_back_button"
+        SettingsPage.MISTAKE_THRESHOLD -> "settings_mistake_back_button"
+        SettingsPage.BACKUP -> "settings_backup_back_button"
+        SettingsPage.FAILURE_LOGS -> "settings_failure_logs_back_button"
+      }
+    },
+    canScrollBackward = canScrollBackward,
+    canScrollForward = canScrollForward,
+    onNavigateBack = { activePage = SettingsPage.MAIN },
     onDismissRequest = onDismiss,
-    scrollBody = false,
-    contentPadding = PaddingValues(0.dp),
-    title = null,
-    confirmButton = null,
-    text = {
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(540.dp),
-      ) {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 8.dp, top = 8.dp, end = 20.dp, bottom = 4.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          IconButton(
-            onClick = {
-              if (activePage == SettingsPage.MAIN) {
-                onDismiss()
-              } else {
-                activePage = SettingsPage.MAIN
-              }
-            },
-            modifier = Modifier.testTag(
-              when (activePage) {
-                SettingsPage.MAIN -> "settings_close_button"
-                SettingsPage.THEME -> "settings_theme_back_button"
-                SettingsPage.ELO_SCALE -> "settings_elo_back_button"
-                SettingsPage.MISTAKE_THRESHOLD -> "settings_mistake_back_button"
-                SettingsPage.BACKUP -> "settings_backup_back_button"
-                SettingsPage.FAILURE_LOGS -> "settings_failure_logs_back_button"
-              },
-            ),
-          ) {
-            AnimatedContent(
-              targetState = activePage == SettingsPage.MAIN,
-              transitionSpec = {
-                (fadeIn(tween(180)) + scaleIn(initialScale = 0.8f, animationSpec = tween(180))) togetherWith
-                  (fadeOut(tween(140)) + scaleOut(targetScale = 0.8f, animationSpec = tween(140)))
-              },
-              label = "settings_nav_icon_transition",
-            ) { isMain ->
-              Icon(
-                imageVector = if (isMain) {
-                  Icons.Outlined.Close
-                } else {
-                  Icons.AutoMirrored.Outlined.ArrowBack
-                },
-                contentDescription = if (isMain) {
-                  "Close settings"
-                } else {
-                  "Back to settings"
-                },
-                tint = style.textPrimary,
-              )
-            }
-          }
-
-          AnimatedContent(
-            targetState = activePage,
-            modifier = Modifier
-              .weight(1f)
-              .clipToBounds(),
-            transitionSpec = {
-              val forward = targetState.ordinal > initialState.ordinal
-              if (forward) {
-                (slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(180))) togetherWith
-                  (slideOutHorizontally(tween(240)) { -it / 3 } + fadeOut(tween(140)))
-              } else {
-                (slideInHorizontally(tween(240)) { -it / 3 } + fadeIn(tween(180))) togetherWith
-                  (slideOutHorizontally(tween(240)) { it / 3 } + fadeOut(tween(140)))
-              }.using(SizeTransform(clip = true))
-            },
-            label = "settings_header_title_transition",
-          ) { page ->
-            Text(
-              text = if (page == SettingsPage.FAILURE_LOGS && logEntryCount > 0) {
-                "Failure logs ($logEntryCount)"
-              } else {
-                page.title
-              },
-              style = MaterialTheme.typography.titleLarge,
-              color = style.textPrimary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-        }
-
-        val activeScrollState = when (activePage) {
-          SettingsPage.MAIN -> mainScrollState
-          SettingsPage.THEME -> themeScrollState
-          SettingsPage.ELO_SCALE -> eloScrollState
-          SettingsPage.MISTAKE_THRESHOLD -> mistakeScrollState
-          SettingsPage.BACKUP -> backupScrollState
-          SettingsPage.FAILURE_LOGS -> failureLogsScrollState
-        }
-        val canScrollBackward by remember(activePage) {
-          derivedStateOf { activeScrollState.value > 0 }
-        }
-        val canScrollForward by remember(activePage) {
-          derivedStateOf { activeScrollState.canScrollForward }
-        }
-        val headerDividerAlpha by animateFloatAsState(
-          targetValue = if (canScrollBackward) 1f else 0f,
-          animationSpec = tween(durationMillis = 160),
-          label = "settings_header_divider_alpha",
-        )
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer { alpha = headerDividerAlpha },
-        ) {
-          ThemedDivider()
-        }
-
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .weight(1f)
-            .clipToBounds(),
-        ) {
-          AnimatedContent(
-            targetState = activePage,
-            modifier = Modifier.fillMaxSize(),
-          transitionSpec = {
-            val forward = targetState.ordinal > initialState.ordinal
-            if (forward) {
-              (slideInHorizontally(animationSpec = tween(260)) { it } + fadeIn(tween(180))) togetherWith
-                (slideOutHorizontally(animationSpec = tween(260)) { -it } + fadeOut(tween(180)))
-            } else {
-              (slideInHorizontally(animationSpec = tween(260)) { -it } + fadeIn(tween(180))) togetherWith
-                (slideOutHorizontally(animationSpec = tween(260)) { it } + fadeOut(tween(180)))
-            }.using(SizeTransform(clip = true))
-          },
-          label = "settings_page_transition",
-        ) { page ->
-          when (page) {
+    closeContentDescription = "Close settings",
+    backContentDescription = "Back to settings",
+  ) { page ->
+    when (page) {
             SettingsPage.MAIN -> {
               Column(
                 modifier = Modifier
@@ -1388,19 +1280,8 @@ fun SettingsDialog(
                 onRestoreSnapshot = onRestoreSnapshot,
               )
             }
-          }
-          }
-
-          ScrollEdgeOverlays(
-            canScrollBackward = canScrollBackward,
-            canScrollForward = canScrollForward,
-            modifier = Modifier.matchParentSize(),
-          )
-        }
-      }
-    },
-  )
-
+    }
+  }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1513,77 +1394,6 @@ private fun RowScope.ThemeOptionLabelAndCheck(
         modifier = Modifier.size(16.dp),
       )
     }
-  }
-}
-
-@Composable
-private fun ScrollEdgeOverlays(
-  canScrollBackward: Boolean,
-  canScrollForward: Boolean,
-  modifier: Modifier = Modifier,
-) {
-  val style = KnightLabTheme.style
-  val topAlpha by animateFloatAsState(
-    targetValue = if (canScrollBackward) 1f else 0f,
-    animationSpec = tween(durationMillis = 160),
-    label = "scroll_edge_top_alpha",
-  )
-  val bottomAlpha by animateFloatAsState(
-    targetValue = if (canScrollForward) 1f else 0f,
-    animationSpec = tween(durationMillis = 180),
-    label = "scroll_edge_bottom_alpha",
-  )
-
-  Box(modifier = modifier) {
-    Box(
-      modifier = Modifier
-        .align(Alignment.TopCenter)
-        .fillMaxWidth()
-        .height(14.dp)
-        .graphicsLayer { alpha = topAlpha }
-        .background(
-          Brush.verticalGradient(
-            colors = listOf(
-              Color.Black.copy(alpha = if (style.isDark) 0.18f else 0.06f),
-              Color.Black.copy(alpha = if (style.isDark) 0.06f else 0.02f),
-              Color.Transparent,
-            ),
-          ),
-        ),
-    )
-    Box(
-      modifier = Modifier
-        .align(Alignment.BottomCenter)
-        .fillMaxWidth()
-        .height(36.dp)
-        .graphicsLayer { alpha = bottomAlpha }
-        .background(
-          Brush.verticalGradient(
-            colors = listOf(
-              Color.Transparent,
-              Color.Black.copy(alpha = if (style.isDark) 0.07f else 0.025f),
-              Color.Black.copy(alpha = if (style.isDark) 0.22f else 0.085f),
-            ),
-          ),
-        ),
-    )
-    Box(
-      modifier = Modifier
-        .align(Alignment.BottomCenter)
-        .padding(bottom = 1.5.dp)
-        .fillMaxWidth()
-        .height(1.dp)
-        .graphicsLayer { alpha = bottomAlpha }
-        .background(style.outline.copy(alpha = 0.26f)),
-    )
-    Box(
-      modifier = Modifier
-        .align(Alignment.BottomCenter)
-        .fillMaxWidth()
-        .height(1.5.dp)
-        .graphicsLayer { alpha = bottomAlpha }
-        .background(Color.White.copy(alpha = if (style.isDark) 0.16f else 0.72f)),
-    )
   }
 }
 

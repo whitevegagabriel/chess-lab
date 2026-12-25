@@ -292,7 +292,7 @@ class BlunderDrillTest {
   @Test
   fun debugSampleGamesAreLegalAndRoundTripThroughStateArchive() {
     val sampleGames = TestDataHooks.buildSampleGames(nowMillis = 2_000_000L)
-    assertEquals(3, sampleGames.size)
+    assertTrue("Expected expanded sample variety, got ${sampleGames.size}", sampleGames.size >= 10)
     val encoded = com.example.chess.backup.StateArchiveCodec.encodeArchive(
       games = sampleGames,
       drillProgressByCardId = emptyMap(),
@@ -306,14 +306,15 @@ class BlunderDrillTest {
   fun debugSampleGamesExtractThreeValidSolvableDrillCards() = runTest {
     assertTrue(TestDataHooks.isAvailable)
     val sampleGames = TestDataHooks.buildSampleGames(nowMillis = 2_000_000L)
-    assertEquals(3, sampleGames.size)
+    val drillSamples = sampleGames.filter { !it.isInProgress && it.isMistakeReviewEnabled }
+    assertEquals(3, drillSamples.size)
     assertTrue(sampleGames.all { it.id.startsWith(TestDataHooks.SAMPLE_GAME_ID_PREFIX) })
-    assertTrue(sampleGames.all { it.moves.size >= 20 })
+    assertTrue(drillSamples.all { it.moves.size >= 20 })
     assertTrue("Sample games should start unanalyzed so real Stockfish runs", sampleGames.all { it.analysis == null })
 
     TestEngines.createRealStockfishOrSkip().use { engine ->
       val analyzer = BlunderAnalyzer(engine)
-      val analyzedSamples = sampleGames.map { g ->
+      val analyzedSamples = drillSamples.map { g ->
         g.copy(
           analysis = analyzer.analyzeGame(g.moves),
           analysisVersion = BlunderAnalyzer.CURRENT_ANALYSIS_VERSION,

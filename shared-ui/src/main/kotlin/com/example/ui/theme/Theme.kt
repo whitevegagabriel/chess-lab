@@ -51,6 +51,8 @@ data class KnightLabStyle(
   val accentSecondary: Color,
   val accentBlue: Color,
   val accentGold: Color,
+  val accentEducation: Color = if (isDark) Color(0xFF96A5FF) else Color(0xFF3F4EC2),
+  val accentRecentGames: Color = accentGold,
   val evalBarWhite: Color,
   val evalBarBlack: Color,
   val evalBook: Color = if (isDark) Color(0xFFE6C260) else Color(0xFF915D00),
@@ -99,6 +101,8 @@ private val FrutigerAeroStyle = KnightLabStyle(
   accentSecondary = Color(0xFF087D48),
   accentBlue = Color(0xFF0270AB),
   accentGold = Color(0xFFA65800),
+  accentEducation = Color(0xFF3B49B8),
+  accentRecentGames = Color(0xFFA65800),
   evalBarWhite = Color(0xFFFAFDFF),
   evalBarBlack = Color(0xFF164A66),
   evalGreat = Color(0xFF0E5CA8),
@@ -158,6 +162,8 @@ private val Mid2000sUtilitarianStyle = KnightLabStyle(
   accentSecondary = Color(0xFFD69A24),
   accentBlue = Color(0xFF66A3F5),
   accentGold = Color(0xFFD69A24),
+  accentEducation = Color(0xFF91A0FF),
+  accentRecentGames = Color(0xFFD69A24),
   evalBarWhite = Color(0xFFE5E8EC),
   evalBarBlack = Color(0xFF30353D),
   evalGreat = Color(0xFF66A3F5),
@@ -217,6 +223,8 @@ private val WatermorphismStyle = KnightLabStyle(
   accentSecondary = Color(0xFF2ED4A7),
   accentBlue = Color(0xFF6EC6FF),
   accentGold = Color(0xFFF6C85F),
+  accentEducation = Color(0xFF9BA8FF),
+  accentRecentGames = Color(0xFFF6C85F),
   evalBarWhite = Color(0xFFEAF7FF),
   evalBarBlack = Color(0xFF15293B),
   evalGreat = Color(0xFF6EC6FF),
@@ -276,6 +284,8 @@ private val WizardChessStyle = KnightLabStyle(
   accentSecondary = Color(0xFF1E7B52),
   accentBlue = Color(0xFF82B8E8),
   accentGold = Color(0xFFF5C95D),
+  accentEducation = Color(0xFFA79BFF),
+  accentRecentGames = Color(0xFF82B8E8),
   evalBarWhite = Color(0xFFEAE0CC),
   evalBarBlack = Color(0xFF231E20),
   evalGreat = Color(0xFF78B7F5),
@@ -614,6 +624,11 @@ fun materialExpressiveStyleFor(
     against = surfacePair,
     minRatio = 4.5,
   )
+  val safeAccentEducation = ensureMinContrast(
+    candidate = if (isDark) Color(0xFF96A5FF) else Color(0xFF3F4EC2),
+    against = surfacePair,
+    minRatio = 4.5,
+  )
 
   // Always derive capture & dot hints from polarity-safe anchors rather than raw dark-mode pastels
   val boardCaptureHue = if (isDark) cs.primaryContainer else cs.primary
@@ -647,6 +662,8 @@ fun materialExpressiveStyleFor(
     accentSecondary = safeAccentSecondary,
     accentBlue = safeEvalGreat,
     accentGold = safeAccentGold,
+    accentEducation = safeAccentEducation,
+    accentRecentGames = safeAccentGold,
     evalBarWhite = Color(0xFFF4F6FB),
     evalBarBlack = Color(0xFF232834),
     evalGreat = safeEvalGreat,
