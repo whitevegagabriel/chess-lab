@@ -47,9 +47,30 @@ char* knightlab_sf_search(
 );
 
 /**
- * Frees a string returned by [knightlab_sf_search].
+ * Frees a string returned by [knightlab_sf_search] or [knightlab_sf_search_slot].
  */
 void knightlab_sf_free_string(char* ptr);
+
+/**
+ * Slot-indexed multi-instance API (slot 0..3). Legacy functions above delegate to slot 0.
+ */
+bool knightlab_sf_init_slot(int32_t slot, const char* nnue_dir_path);
+void knightlab_sf_new_game_slot(int32_t slot);
+void knightlab_sf_stop_slot(int32_t slot);
+void knightlab_sf_close_slot(int32_t slot);
+char* knightlab_sf_search_slot(
+    int32_t slot,
+    const char* fen,
+    int32_t depth,
+    int64_t nodes,
+    int32_t movetime_ms,
+    int32_t multi_pv,
+    bool limit_strength,
+    int32_t uci_elo,
+    int32_t skill_level,
+    const char* search_moves,
+    bool clear_hash
+);
 
 #ifdef __cplusplus
 }

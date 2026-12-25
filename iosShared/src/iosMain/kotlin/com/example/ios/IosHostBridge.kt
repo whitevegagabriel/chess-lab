@@ -25,6 +25,23 @@ interface IosHostBridge {
     searchMoves: String?,
     clearHash: Boolean,
   ): String
+  fun engineInitSlot(slot: Int): Boolean
+  fun engineNewGameSlot(slot: Int)
+  fun engineStopSlot(slot: Int)
+  fun engineCloseSlot(slot: Int)
+  fun engineSearchSlotBlocking(
+    slot: Int,
+    fen: String,
+    depth: Int,
+    nodes: Long,
+    movetimeMs: Int,
+    multiPv: Int,
+    limitStrength: Boolean,
+    uciElo: Int,
+    skillLevel: Int,
+    searchMoves: String?,
+    clearHash: Boolean,
+  ): String
 
   // Persistent text store (Application Support/ChessLab)
   fun readText(relativePath: String): String?

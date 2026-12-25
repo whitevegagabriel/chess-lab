@@ -13,34 +13,40 @@ import kotlin.random.Random
  * NNUE library via [IosHostBridge] and [BaseNativeStockfishEngine].
  */
 class IosChessEngine(
-  host: IosHostBridge,
+  private val host: IosHostBridge,
   random: Random = Random.Default,
+  private val slotIndex: Int = 0,
 ) : BaseNativeStockfishEngine(
-  transport = IosNativeStockfishTransport(host),
+  transport = IosNativeStockfishTransport(host, slotIndex),
   random = random,
   searchDispatcher = ioDispatcher,
 ) {
+  fun close() {
+    host.engineCloseSlot(slotIndex)
+  }
+
   private class IosNativeStockfishTransport(
     private val host: IosHostBridge,
+    private val slotIndex: Int,
   ) : NativeStockfishTransport {
     override val platformTarget: PlatformTarget get() = PlatformTarget.IOS
 
     override suspend fun initNative() {
-      val ok = withContext(ioDispatcher) { host.engineInit() }
+      val ok = withContext(ioDispatcher) { host.engineInitSlot(slotIndex) }
       if (!ok) {
         throw CrossPlatformGaps.nativeSearchFailed(
           target = PlatformTarget.IOS,
-          detail = "Stockfish 17.1 dual-net initialization failed on iOS",
+          detail = "Stockfish 17.1 dual-net initialization failed on iOS (slot $slotIndex)",
         )
       }
     }
 
     override fun stop() {
-      host.engineStop()
+      host.engineStopSlot(slotIndex)
     }
 
     override fun newGame() {
-      host.engineNewGame()
+      host.engineNewGameSlot(slotIndex)
     }
 
     override fun search(
@@ -51,7 +57,8 @@ class IosChessEngine(
       limitStrength: Boolean,
       uciElo: Int,
       skillLevel: Int,
-    ): String = host.engineSearchBlocking(
+    ): String = host.engineSearchSlotBlocking(
+      slot = slotIndex,
       fen = fen,
       depth = depth,
       nodes = 0L,
@@ -75,7 +82,8 @@ class IosChessEngine(
       skillLevel: Int,
       searchMoves: String?,
       clearHash: Boolean,
-    ): String = host.engineSearchBlocking(
+    ): String = host.engineSearchSlotBlocking(
+      slot = slotIndex,
       fen = fen,
       depth = depth,
       nodes = nodes,

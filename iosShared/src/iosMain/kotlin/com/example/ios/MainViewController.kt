@@ -1,6 +1,7 @@
 package com.example.ios
 
 import androidx.compose.ui.window.ComposeUIViewController
+import com.example.chess.engine.AnalysisEnginePool
 import com.example.chess.storage.SharedPreferencesStore
 import com.example.chess.storage.TextStoreDrillProgressStore
 import com.example.chess.storage.TextStoreGameStore
@@ -30,16 +31,26 @@ fun createChessLabViewController(host: IosHostBridge): UIViewController {
   IosPlatformUi.install(host)
 
   val textStore = IosHostTextStore(host)
-  val viewModel = activeViewModel ?: ChessViewModel(
-    engine = IosChessEngine(host),
-    repository = TextStoreGameStore(textStore),
-    drillRepository = TextStoreDrillProgressStore(textStore),
-    appPreferences = SharedPreferencesStore(
-      kv = IosHostKeyValueStore(host),
-      defaultHapticsEnabled = true,
-    ),
-    snapshotStore = TextStoreSnapshotStore(textStore),
-  ).also { activeViewModel = it }
+  val viewModel = activeViewModel ?: run {
+    val primaryEngine = IosChessEngine(host, slotIndex = 0)
+    val enginePool = AnalysisEnginePool(
+      primary = primaryEngine,
+      maxWorkers = 2,
+      createWorker = { IosChessEngine(host, slotIndex = 1) },
+      closeWorker = { worker -> (worker as? IosChessEngine)?.close() },
+    )
+    ChessViewModel(
+      engine = primaryEngine,
+      repository = TextStoreGameStore(textStore),
+      drillRepository = TextStoreDrillProgressStore(textStore),
+      appPreferences = SharedPreferencesStore(
+        kv = IosHostKeyValueStore(host),
+        defaultHapticsEnabled = true,
+      ),
+      snapshotStore = TextStoreSnapshotStore(textStore),
+      enginePool = enginePool,
+    )
+  }.also { activeViewModel = it }
 
   return ComposeUIViewController {
     ChessLabAppRoot(

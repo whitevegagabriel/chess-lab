@@ -78,6 +78,50 @@ final class SwiftIosHostBridge: NSObject, IosHostBridge, UIDocumentPickerDelegat
     )
   }
 
+  func engineInitSlot(slot: Int32) -> Bool {
+    IosStockfishEngine.ensureInitializedBlocking(slot: slot)
+  }
+
+  func engineNewGameSlot(slot: Int32) {
+    IosStockfishEngine.newGameBlocking(slot: slot)
+  }
+
+  func engineStopSlot(slot: Int32) {
+    IosStockfishEngine.stopNonBlocking(slot: slot)
+  }
+
+  func engineCloseSlot(slot: Int32) {
+    IosStockfishEngine.closeSlotBlocking(slot: slot)
+  }
+
+  func engineSearchSlotBlocking(
+    slot: Int32,
+    fen: String,
+    depth: Int32,
+    nodes: Int64,
+    movetimeMs: Int32,
+    multiPv: Int32,
+    limitStrength: Bool,
+    uciElo: Int32,
+    skillLevel: Int32,
+    searchMoves: String?,
+    clearHash: Bool
+  ) -> String {
+    IosStockfishEngine.searchRawBlocking(
+      slot: slot,
+      fen: fen,
+      depth: depth,
+      nodes: nodes,
+      movetimeMs: movetimeMs,
+      multiPv: multiPv,
+      limitStrength: limitStrength,
+      uciElo: uciElo,
+      skillLevel: skillLevel,
+      searchMoves: searchMoves,
+      clearHash: clearHash
+    )
+  }
+
   // MARK: - Persistent Text Store
 
   func readText(relativePath: String) -> String? {

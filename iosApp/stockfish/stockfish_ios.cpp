@@ -35,15 +35,33 @@ os_log_t sfLog() {
     return logger;
 }
 
-std::once_flag gStaticInitOnce;
-std::mutex gEnginePtrMutex;
-std::mutex gSearchMutex;
-std::unique_ptr<Stockfish::Engine> gEngine;
+constexpr int kMaxEngineSlots = 4;
 
-int gCachedMultiPv = -1;
-bool gCachedLimitStrength = false;
-int gCachedUciElo = -1;
-int gCachedSkillLevel = -1;
+struct EngineSlot {
+    std::mutex ptrMutex;
+    std::mutex searchMutex;
+    std::unique_ptr<Stockfish::Engine> engine;
+    int cachedMultiPv = -1;
+    bool cachedLimitStrength = false;
+    int cachedUciElo = -1;
+    int cachedSkillLevel = -1;
+};
+
+std::once_flag gStaticInitOnce;
+std::mutex gEngineCreateMutex;
+EngineSlot gSlots[kMaxEngineSlots];
+
+EngineSlot* resolveSlot(int32_t slot) {
+    if (slot < 0 || slot >= kMaxEngineSlots) {
+        os_log_error(
+            sfLog(),
+            "Invalid engine slot %d (expected 0..%d)",
+            static_cast<int>(slot),
+            kMaxEngineSlots - 1);
+        return nullptr;
+    }
+    return &gSlots[slot];
+}
 
 char* dupCString(const std::string& str) {
     char* out = static_cast<char*>(std::malloc(str.size() + 1));
@@ -107,10 +125,9 @@ std::vector<std::string> parseSearchMoves(const char* searchMoves) {
 
 }  // namespace
 
-extern "C" {
-
-bool knightlab_sf_init(const char* nnue_dir_path) {
-    if (nnue_dir_path == nullptr || nnue_dir_path[0] == '\0') {
+bool initSlotInternal(int32_t slotIndex, const char* nnue_dir_path) {
+    EngineSlot* slot = resolveSlot(slotIndex);
+    if (slot == nullptr || nnue_dir_path == nullptr || nnue_dir_path[0] == '\0') {
         return false;
     }
     std::string dirPath(nnue_dir_path);
@@ -136,52 +153,83 @@ bool knightlab_sf_init(const char* nnue_dir_path) {
         Stockfish::Position::init();
     });
 
-    std::string fakeBinaryPath = dirPath + "stockfish";
-    auto newEngine = std::make_unique<Stockfish::Engine>(fakeBinaryPath);
-    newEngine->set_on_verify_networks([](std::string_view msg) {
-        if (!msg.empty()) {
-            std::string owned(msg);
-            os_log_info(sfLog(), "%{public}s", owned.c_str());
-        }
-    });
+    std::unique_ptr<Stockfish::Engine> newEngine;
+    {
+        std::lock_guard<std::mutex> createLock(gEngineCreateMutex);
+        std::string fakeBinaryPath = dirPath + "stockfish";
+        newEngine = std::make_unique<Stockfish::Engine>(fakeBinaryPath);
+        newEngine->set_on_verify_networks([](std::string_view msg) {
+            if (!msg.empty()) {
+                std::string owned(msg);
+                os_log_info(sfLog(), "%{public}s", owned.c_str());
+            }
+        });
 
-    setOptionValue(*newEngine, "Hash", "32");
-    setOptionValue(*newEngine, "Threads", "1");
-    setOptionValue(*newEngine, "UCI_ShowWDL", "true");
-    newEngine->verify_networks();
+        setOptionValue(*newEngine, "Hash", "32");
+        setOptionValue(*newEngine, "Threads", "1");
+        setOptionValue(*newEngine, "UCI_ShowWDL", "true");
+        newEngine->verify_networks();
+    }
 
     {
-        std::lock_guard<std::mutex> searchLock(gSearchMutex);
-        std::lock_guard<std::mutex> ptrLock(gEnginePtrMutex);
-        gCachedMultiPv = -1;
-        gCachedLimitStrength = false;
-        gCachedUciElo = -1;
-        gCachedSkillLevel = -1;
-        gEngine = std::move(newEngine);
+        std::lock_guard<std::mutex> searchLock(slot->searchMutex);
+        std::lock_guard<std::mutex> ptrLock(slot->ptrMutex);
+        slot->cachedMultiPv = -1;
+        slot->cachedLimitStrength = false;
+        slot->cachedUciElo = -1;
+        slot->cachedSkillLevel = -1;
+        slot->engine = std::move(newEngine);
     }
     return true;
 }
 
-void knightlab_sf_new_game(void) {
-    std::lock_guard<std::mutex> searchLock(gSearchMutex);
+void newGameSlotInternal(int32_t slotIndex) {
+    EngineSlot* slot = resolveSlot(slotIndex);
+    if (slot == nullptr) {
+        return;
+    }
+    std::lock_guard<std::mutex> searchLock(slot->searchMutex);
     Stockfish::Engine* engine = nullptr;
     {
-        std::lock_guard<std::mutex> ptrLock(gEnginePtrMutex);
-        engine = gEngine.get();
+        std::lock_guard<std::mutex> ptrLock(slot->ptrMutex);
+        engine = slot->engine.get();
     }
     if (engine != nullptr) {
         engine->search_clear();
     }
 }
 
-void knightlab_sf_stop(void) {
-    std::lock_guard<std::mutex> ptrLock(gEnginePtrMutex);
-    if (gEngine != nullptr) {
-        gEngine->stop();
+void stopSlotInternal(int32_t slotIndex) {
+    EngineSlot* slot = resolveSlot(slotIndex);
+    if (slot == nullptr) {
+        return;
+    }
+    std::lock_guard<std::mutex> ptrLock(slot->ptrMutex);
+    if (slot->engine != nullptr) {
+        slot->engine->stop();
     }
 }
 
-char* knightlab_sf_search(
+void closeSlotInternal(int32_t slotIndex) {
+    EngineSlot* slot = resolveSlot(slotIndex);
+    if (slot == nullptr) {
+        return;
+    }
+    stopSlotInternal(slotIndex);
+    std::lock_guard<std::mutex> searchLock(slot->searchMutex);
+    std::lock_guard<std::mutex> ptrLock(slot->ptrMutex);
+    if (slot->engine != nullptr) {
+        slot->engine->wait_for_search_finished();
+        slot->engine.reset();
+    }
+    slot->cachedMultiPv = -1;
+    slot->cachedLimitStrength = false;
+    slot->cachedUciElo = -1;
+    slot->cachedSkillLevel = -1;
+}
+
+char* searchSlotInternal(
+    int32_t slotIndex,
     const char* fen,
     int32_t depth,
     int64_t nodes,
@@ -192,12 +240,16 @@ char* knightlab_sf_search(
     int32_t skill_level,
     const char* search_moves,
     bool clear_hash) {
-    std::lock_guard<std::mutex> searchLock(gSearchMutex);
+    EngineSlot* slot = resolveSlot(slotIndex);
+    if (slot == nullptr) {
+        return dupCString("");
+    }
+    std::lock_guard<std::mutex> searchLock(slot->searchMutex);
 
     Stockfish::Engine* engine = nullptr;
     {
-        std::lock_guard<std::mutex> ptrLock(gEnginePtrMutex);
-        engine = gEngine.get();
+        std::lock_guard<std::mutex> ptrLock(slot->ptrMutex);
+        engine = slot->engine.get();
     }
     if (engine == nullptr || fen == nullptr || fen[0] == '\0') {
         return dupCString("");
@@ -220,21 +272,21 @@ char* knightlab_sf_search(
     int clampedSkill = std::clamp(static_cast<int>(skill_level), 0, 20);
     int clampedDepth = (depth > 0) ? std::min(static_cast<int>(depth), 30) : 0;
 
-    if (gCachedMultiPv != clampedMultiPv) {
+    if (slot->cachedMultiPv != clampedMultiPv) {
         setOptionValue(*engine, "MultiPV", std::to_string(clampedMultiPv));
-        gCachedMultiPv = clampedMultiPv;
+        slot->cachedMultiPv = clampedMultiPv;
     }
-    if (gCachedLimitStrength != limit_strength) {
+    if (slot->cachedLimitStrength != limit_strength) {
         setOptionValue(*engine, "UCI_LimitStrength", limit_strength ? "true" : "false");
-        gCachedLimitStrength = limit_strength;
+        slot->cachedLimitStrength = limit_strength;
     }
-    if (gCachedUciElo != clampedElo) {
+    if (slot->cachedUciElo != clampedElo) {
         setOptionValue(*engine, "UCI_Elo", std::to_string(clampedElo));
-        gCachedUciElo = clampedElo;
+        slot->cachedUciElo = clampedElo;
     }
-    if (gCachedSkillLevel != clampedSkill) {
+    if (slot->cachedSkillLevel != clampedSkill) {
         setOptionValue(*engine, "Skill Level", std::to_string(clampedSkill));
-        gCachedSkillLevel = clampedSkill;
+        slot->cachedSkillLevel = clampedSkill;
     }
 
     std::map<int, CapturedPv> capturedPvs;
@@ -309,6 +361,87 @@ char* knightlab_sf_search(
     }
     result << "BEST|" << bestMoveOut;
     return dupCString(result.str());
+}
+
+extern "C" {
+
+bool knightlab_sf_init(const char* nnue_dir_path) {
+    return initSlotInternal(/* slotIndex = */ 0, nnue_dir_path);
+}
+
+bool knightlab_sf_init_slot(int32_t slot, const char* nnue_dir_path) {
+    return initSlotInternal(slot, nnue_dir_path);
+}
+
+void knightlab_sf_new_game(void) {
+    newGameSlotInternal(/* slotIndex = */ 0);
+}
+
+void knightlab_sf_new_game_slot(int32_t slot) {
+    newGameSlotInternal(slot);
+}
+
+void knightlab_sf_stop(void) {
+    stopSlotInternal(/* slotIndex = */ 0);
+}
+
+void knightlab_sf_stop_slot(int32_t slot) {
+    stopSlotInternal(slot);
+}
+
+void knightlab_sf_close_slot(int32_t slot) {
+    closeSlotInternal(slot);
+}
+
+char* knightlab_sf_search(
+    const char* fen,
+    int32_t depth,
+    int64_t nodes,
+    int32_t movetime_ms,
+    int32_t multi_pv,
+    bool limit_strength,
+    int32_t uci_elo,
+    int32_t skill_level,
+    const char* search_moves,
+    bool clear_hash) {
+    return searchSlotInternal(
+        /* slotIndex = */ 0,
+        fen,
+        depth,
+        nodes,
+        movetime_ms,
+        multi_pv,
+        limit_strength,
+        uci_elo,
+        skill_level,
+        search_moves,
+        clear_hash);
+}
+
+char* knightlab_sf_search_slot(
+    int32_t slot,
+    const char* fen,
+    int32_t depth,
+    int64_t nodes,
+    int32_t movetime_ms,
+    int32_t multi_pv,
+    bool limit_strength,
+    int32_t uci_elo,
+    int32_t skill_level,
+    const char* search_moves,
+    bool clear_hash) {
+    return searchSlotInternal(
+        slot,
+        fen,
+        depth,
+        nodes,
+        movetime_ms,
+        multi_pv,
+        limit_strength,
+        uci_elo,
+        skill_level,
+        search_moves,
+        clear_hash);
 }
 
 void knightlab_sf_free_string(char* ptr) {

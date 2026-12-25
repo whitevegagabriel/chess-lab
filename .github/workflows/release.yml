@@ -579,6 +579,7 @@ jobs:
   deploy-pages:
     name: Deploy Web to GitHub Pages (gh-pages branch)
     needs: [prepare, web]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.web.result == 'success' }}
     runs-on: ubuntu-latest
     # Serialize pushes so a release tag and a main push never race each other updating gh-pages.
     concurrency:
@@ -641,16 +642,32 @@ jobs:
   publish:
     name: Publish / Overwrite GitHub Release
     needs: [prepare, android, linux, windows, macos, ios, web]
+    # Never let a failed platform job block publishing artifacts that succeeded.
+    if: >-
+      ${{ !cancelled() &&
+          needs.prepare.result == 'success' &&
+          (needs.android.result == 'success' ||
+           needs.linux.result == 'success' ||
+           needs.windows.result == 'success' ||
+           needs.macos.result == 'success' ||
+           needs.ios.result == 'success' ||
+           needs.web.result == 'success') }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
+      ANDROID_RESULT: ${{ needs.android.result }}
+      LINUX_RESULT: ${{ needs.linux.result }}
+      WINDOWS_RESULT: ${{ needs.windows.result }}
+      MACOS_RESULT: ${{ needs.macos.result }}
+      IOS_RESULT: ${{ needs.ios.result }}
+      WEB_RESULT: ${{ needs.web.result }}
     steps:
       - name: Checkout target commit
         uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.commit_sha }}
 
-      - name: Download all platform artifacts
+      - name: Download all succeeded platform artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-assets
@@ -661,9 +678,21 @@ jobs:
           TAG="${{ needs.prepare.outputs.tag }}"
           SHA="${{ needs.prepare.outputs.commit_sha }}"
           BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          mkdir -p release-assets
+          PARTIAL="false"
+          for res in "$ANDROID_RESULT" "$LINUX_RESULT" "$WINDOWS_RESULT" "$MACOS_RESULT" "$IOS_RESULT" "$WEB_RESULT"; do
+            if [[ "$res" != "success" ]]; then
+              PARTIAL="true"
+            fi
+          done
           (
             cd release-assets
-            sha256sum * > SHA256SUMS.txt
+            mapfile -d '' -t ASSET_FILES < <(find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' ! -name 'release-meta.json' -printf '%f\0' | sort -z)
+            if [[ "${#ASSET_FILES[@]}" -eq 0 ]]; then
+              echo "::error::No build artifacts were downloaded; refusing to publish an empty release."
+              exit 1
+            fi
+            sha256sum "${ASSET_FILES[@]}" > SHA256SUMS.txt
           )
           cat > release-assets/release-meta.json <<EOF
           {
@@ -671,31 +700,85 @@ jobs:
             "commit_sha": "${SHA}",
             "built_at": "${BUILT_AT}",
             "signed": false,
+            "partial": ${PARTIAL},
             "stockfish_version": "${STOCKFISH_VERSION}",
-            "engine_profile_id": "canonical_full_d12"
+            "engine_profile_id": "canonical_full_d12",
+            "platforms": {
+              "android": "${ANDROID_RESULT}",
+              "linux": "${LINUX_RESULT}",
+              "windows": "${WINDOWS_RESULT}",
+              "macos": "${MACOS_RESULT}",
+              "ios": "${IOS_RESULT}",
+              "web": "${WEB_RESULT}"
+            }
           }
           EOF
           ls -lh release-assets
 
-      - name: Create or update GitHub Release and clobber stale artifacts
+      - name: Create or update GitHub Release and clobber updated artifacts
         env:
           IS_NIGHTLY: ${{ needs.prepare.outputs.is_nightly }}
         run: |
           TAG="${{ needs.prepare.outputs.tag }}"
           SHA="${{ needs.prepare.outputs.commit_sha }}"
           SHORT_SHA="${SHA:0:8}"
+
+          format_status() {
+            local res="$1"
+            if [[ "$res" == "success" ]]; then
+              echo "Succeeded (\`${SHORT_SHA}\`)"
+            else
+              echo "${res} (not updated in this run)"
+            fi
+          }
+
+          STATUS_TABLE="$(cat <<EOF
+          | Platform | Status |
+          | --- | --- |
+          | Android | $(format_status "$ANDROID_RESULT") |
+          | Linux | $(format_status "$LINUX_RESULT") |
+          | Windows | $(format_status "$WINDOWS_RESULT") |
+          | macOS | $(format_status "$MACOS_RESULT") |
+          | iOS | $(format_status "$IOS_RESULT") |
+          | Web | $(format_status "$WEB_RESULT") |
+          EOF
+          )"
+
+          PARTIAL="false"
+          for res in "$ANDROID_RESULT" "$LINUX_RESULT" "$WINDOWS_RESULT" "$MACOS_RESULT" "$IOS_RESULT" "$WEB_RESULT"; do
+            if [[ "$res" != "success" ]]; then
+              PARTIAL="true"
+            fi
+          done
+
           if [[ "$IS_NIGHTLY" == "true" ]]; then
             TITLE="Chess Lab Nightly (latest main)"
-            NOTES="Rolling **unsigned** build from \`main\` commit \`${SHORT_SHA}\` (${STOCKFISH_VERSION} dual-net NNUE, profile \`canonical_full_d12\`). Updated automatically on every push to \`main\`. Versioned releases remain separate snapshots."
+            NOTES="Rolling **unsigned** build from \`main\` commit \`${SHORT_SHA}\` (${STOCKFISH_VERSION} dual-net NNUE, profile \`canonical_full_d12\`). Updated automatically on every push to \`main\` so succeeded platform builds are always published to \`nightly\`. Versioned releases remain separate snapshots."
             FLAGS=(--prerelease --latest=false)
+            # Keep the rolling nightly tag pointing at main HEAD so release links match the latest run.
+            if ! (git tag -f "$TAG" "$SHA" && git push --force origin "refs/tags/${TAG}"); then
+              echo "::warning::Could not move '${TAG}' tag to ${SHORT_SHA}; continuing with release upload."
+            fi
           else
             TITLE="Chess Lab ${TAG}"
             NOTES="Automated **unsigned** release build for \`${TAG}\` from commit \`${SHORT_SHA}\` (${STOCKFISH_VERSION} dual-net NNUE, profile \`canonical_full_d12\`). Sign locally with your own keys before publishing/installing signed builds."
             FLAGS=()
           fi
+
+          NOTES+=$'\n\n'"### Platform Status"$'\n\n'"${STATUS_TABLE}"
+          if [[ "$PARTIAL" == "true" ]]; then
+            NOTES+=$'\n\n'"> **Partial build:** One or more platform jobs did not succeed for \`${SHORT_SHA}\`. Succeeded artifacts were uploaded and overwritten; \`SHA256SUMS.txt\` covers the files uploaded in this run."
+          fi
+
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --title "$TITLE" --notes "$NOTES" --target "$SHA" "${FLAGS[@]}"
           else
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --target "$SHA" "${FLAGS[@]}"
           fi
           gh release upload "$TAG" release-assets/* --clobber
+
+          {
+            echo "### Published \`${TAG}\` (\`${SHORT_SHA}\`)"
+            echo ""
+            echo "$STATUS_TABLE"
+          } >> "$GITHUB_STEP_SUMMARY"

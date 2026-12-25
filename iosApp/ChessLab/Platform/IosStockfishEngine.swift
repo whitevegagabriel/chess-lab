@@ -24,60 +24,72 @@ enum IosStockfishEngine {
   ]
 
   private static let syncInitLock = NSLock()
-  private static var syncInitialized = false
+  private static var nnueDirPrepared: URL?
+  private static var initializedSlots = Set<Int32>()
 
   static func ensureInitializedBlocking() -> Bool {
+    ensureInitializedBlocking(slot: 0)
+  }
+
+  static func ensureInitializedBlocking(slot: Int32) -> Bool {
     syncInitLock.lock()
     defer { syncInitLock.unlock() }
-    if syncInitialized { return true }
+    if initializedSlots.contains(slot) { return true }
 
     do {
-      let targetDir = IosStorage.appSupportDirectory.appendingPathComponent("nnue", isDirectory: true)
-      try FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
+      let targetDir: URL
+      if let prepared = nnueDirPrepared {
+        targetDir = prepared
+      } else {
+        let dir = IosStorage.appSupportDirectory.appendingPathComponent("nnue", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
-      for entry in requiredNnues {
-        let destURL = targetDir.appendingPathComponent(entry.name)
-        let needsCopy: Bool
-        if FileManager.default.fileExists(atPath: destURL.path) {
-          needsCopy = (try? sha256Hex(of: destURL)) != entry.sha256
-        } else {
-          needsCopy = true
-        }
-        if needsCopy {
-          let baseName = (entry.name as NSString).deletingPathExtension
-          let ext = (entry.name as NSString).pathExtension
-          guard let bundledURL = Bundle.main.url(forResource: baseName, withExtension: ext)
-            ?? Bundle.main.url(forResource: baseName, withExtension: ext, subdirectory: "nnue")
-          else {
-            throw IosStockfishError.missingNnueAsset(entry.name)
+        for entry in requiredNnues {
+          let destURL = dir.appendingPathComponent(entry.name)
+          let needsCopy: Bool
+          if FileManager.default.fileExists(atPath: destURL.path) {
+            needsCopy = (try? sha256Hex(of: destURL)) != entry.sha256
+          } else {
+            needsCopy = true
           }
-          try? FileManager.default.removeItem(at: destURL)
-          try FileManager.default.copyItem(at: bundledURL, to: destURL)
+          if needsCopy {
+            let baseName = (entry.name as NSString).deletingPathExtension
+            let ext = (entry.name as NSString).pathExtension
+            guard let bundledURL = Bundle.main.url(forResource: baseName, withExtension: ext)
+              ?? Bundle.main.url(forResource: baseName, withExtension: ext, subdirectory: "nnue")
+            else {
+              throw IosStockfishError.missingNnueAsset(entry.name)
+            }
+            try? FileManager.default.removeItem(at: destURL)
+            try FileManager.default.copyItem(at: bundledURL, to: destURL)
+          }
+          let actual = try sha256Hex(of: destURL)
+          if actual != entry.sha256 {
+            throw IosStockfishError.nnueChecksumMismatch(
+              filename: entry.name,
+              expected: entry.sha256,
+              actual: actual
+            )
+          }
         }
-        let actual = try sha256Hex(of: destURL)
-        if actual != entry.sha256 {
-          throw IosStockfishError.nnueChecksumMismatch(
-            filename: entry.name,
-            expected: entry.sha256,
-            actual: actual
-          )
-        }
+        nnueDirPrepared = dir
+        targetDir = dir
       }
 
-      let ok = targetDir.path.withCString { knightlab_sf_init($0) }
+      let ok = targetDir.path.withCString { knightlab_sf_init_slot(slot, $0) }
       if !ok {
         IosPlatformLogger.shared.logError(
           tag: "IosStockfish",
-          message: "knightlab_sf_init returned false for \(targetDir.path)"
+          message: "knightlab_sf_init_slot(\(slot)) returned false for \(targetDir.path)"
         )
         return false
       }
-      syncInitialized = true
+      initializedSlots.insert(slot)
       return true
     } catch {
       IosPlatformLogger.shared.logError(
         tag: "IosStockfish",
-        message: "Failed preparing dual-net NNUE files for iOS",
+        message: "Failed preparing dual-net NNUE files for iOS (slot \(slot))",
         error: error
       )
       return false
@@ -85,16 +97,31 @@ enum IosStockfishEngine {
   }
 
   static func newGameBlocking() {
+    newGameBlocking(slot: 0)
+  }
+
+  static func newGameBlocking(slot: Int32) {
     syncInitLock.lock()
-    let ready = syncInitialized
+    let ready = initializedSlots.contains(slot)
     syncInitLock.unlock()
     if ready {
-      knightlab_sf_new_game()
+      knightlab_sf_new_game_slot(slot)
     }
   }
 
   static func stopNonBlocking() {
-    knightlab_sf_stop()
+    stopNonBlocking(slot: 0)
+  }
+
+  static func stopNonBlocking(slot: Int32) {
+    knightlab_sf_stop_slot(slot)
+  }
+
+  static func closeSlotBlocking(slot: Int32) {
+    syncInitLock.lock()
+    initializedSlots.remove(slot)
+    syncInitLock.unlock()
+    knightlab_sf_close_slot(slot)
   }
 
   static func searchRawBlocking(
@@ -109,17 +136,45 @@ enum IosStockfishEngine {
     searchMoves: String?,
     clearHash: Bool
   ) -> String {
+    searchRawBlocking(
+      slot: 0,
+      fen: fen,
+      depth: depth,
+      nodes: nodes,
+      movetimeMs: movetimeMs,
+      multiPv: multiPv,
+      limitStrength: limitStrength,
+      uciElo: uciElo,
+      skillLevel: skillLevel,
+      searchMoves: searchMoves,
+      clearHash: clearHash
+    )
+  }
+
+  static func searchRawBlocking(
+    slot: Int32,
+    fen: String,
+    depth: Int32,
+    nodes: Int64,
+    movetimeMs: Int32,
+    multiPv: Int32,
+    limitStrength: Bool,
+    uciElo: Int32,
+    skillLevel: Int32,
+    searchMoves: String?,
+    clearHash: Bool
+  ) -> String {
     let rawPtr: UnsafeMutablePointer<CChar>? = fen.withCString { fenPtr in
       if let searchMoves, !searchMoves.isEmpty {
         return searchMoves.withCString { movesPtr in
-          knightlab_sf_search(
-            fenPtr, depth, nodes, movetimeMs, multiPv,
+          knightlab_sf_search_slot(
+            slot, fenPtr, depth, nodes, movetimeMs, multiPv,
             limitStrength, uciElo, skillLevel, movesPtr, clearHash
           )
         }
       } else {
-        return knightlab_sf_search(
-          fenPtr, depth, nodes, movetimeMs, multiPv,
+        return knightlab_sf_search_slot(
+          slot, fenPtr, depth, nodes, movetimeMs, multiPv,
           limitStrength, uciElo, skillLevel, nil, clearHash
         )
       }
