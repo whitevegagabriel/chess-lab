@@ -377,28 +377,28 @@ enum class DesignLanguage(
   val subtitle: String,
 ) {
   MATERIAL_EXPRESSIVE(
-    title = "Material 3 Expressive",
-    shortTitle = "Material 3",
+    title = "Material",
+    shortTitle = "Material",
     subtitle = "Latest Google Material tonal color, dynamic palettes & morphing pills",
   ),
   FRUTIGER_AERO(
-    title = "Frutiger Aero",
+    title = "Aero",
     shortTitle = "Aero",
     subtitle = "Glossy aqua gel, daylight depth & ivory jade",
   ),
   MID_2000S_UTILITARIAN(
-    title = "Mid-2000s Tool",
-    shortTitle = "2000s",
+    title = "Slate",
+    shortTitle = "Slate",
     subtitle = "Gunmetal 3D bevels, sharp corners & engine chrome",
   ),
   WATERMORPHISM(
-    title = "Watermorphism",
-    shortTitle = "Water",
+    title = "Aquamorphic",
+    shortTitle = "Aqua",
     subtitle = "Deep ocean glass, liquid droplets & living ripple physics",
   ),
   WIZARD_CHESS(
-    title = "Wizard Chess",
-    shortTitle = "Wizard",
+    title = "Spellbound",
+    shortTitle = "Spellbound",
     subtitle = "Torchlit stone arena, carved statues & animated clashes",
   );
 

@@ -1,8 +1,10 @@
 package com.example.chess.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -12,6 +14,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -58,10 +66,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -101,6 +112,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.chess.model.DesignLanguage
+import com.example.chess.platform.PlatformBackHandler
 import com.example.chess.platform.PlatformUi
 import com.example.ui.theme.KnightLabStyle
 import com.example.ui.theme.KnightLabTheme
@@ -1373,8 +1385,10 @@ fun ThemedStrengthSlider(
     if (waterChannel != null) {
       val delta = fraction - prevFraction
       if (abs(delta) > 0.001f) {
-        waterChannel.exciteBead(fraction = fraction, deltaFraction = delta, isDragging = isDragging)
-        channelWake?.trySend(Unit)
+        if (!isDragging) {
+          waterChannel.exciteBead(fraction = fraction, deltaFraction = delta, isDragging = false)
+          channelWake?.trySend(Unit)
+        }
         prevFraction = fraction
       }
     } else {
@@ -1456,7 +1470,7 @@ fun ThemedStrengthSlider(
             isDragging = true
             lastDragFrac = xToFraction(startOffset.x)
             waterChannel?.let { ch ->
-              ch.injectTapWave(fraction = lastDragFrac, strength = 0.42f)
+              ch.injectTapWave(fraction = lastDragFrac, strength = 0.20f)
               channelWake?.trySend(Unit)
             }
           },
@@ -1597,17 +1611,17 @@ fun ThemedStrengthSlider(
       val samples = ch?.samples ?: 48
 
       val channelPath = Path().apply {
-        val h0 = (ch?.height?.get(0) ?: 0f) * grooveH * 0.45f
+        val h0 = (ch?.height?.get(0) ?: 0f) * grooveH * 0.18f
         moveTo(pad, grooveTop - h0)
         for (i in 1 until samples) {
           val px = pad + trackW * (i.toFloat() / (samples - 1))
-          val hWave = (ch?.height?.get(i) ?: 0f) * grooveH * 0.45f
+          val hWave = (ch?.height?.get(i) ?: 0f) * grooveH * 0.18f
           lineTo(px, grooveTop - hWave)
         }
-        lineTo(pad + trackW, grooveBottom + (ch?.height?.get(samples - 1) ?: 0f) * grooveH * 0.35f)
+        lineTo(pad + trackW, grooveBottom + (ch?.height?.get(samples - 1) ?: 0f) * grooveH * 0.14f)
         for (i in samples - 1 downTo 0) {
           val px = pad + trackW * (i.toFloat() / (samples - 1))
-          val hWave = (ch?.height?.get(i) ?: 0f) * grooveH * 0.35f
+          val hWave = (ch?.height?.get(i) ?: 0f) * grooveH * 0.14f
           lineTo(px, grooveBottom + hWave)
         }
         close()
@@ -1623,17 +1637,17 @@ fun ThemedStrengthSlider(
       if (fillW > 1f) {
         val activeSteps = ((fillW / trackW) * (samples - 1)).toInt().coerceIn(1, samples - 1)
         val fillPath = Path().apply {
-          moveTo(pad, grooveTop - (ch?.height?.get(0) ?: 0f) * grooveH * 0.45f)
+          moveTo(pad, grooveTop - (ch?.height?.get(0) ?: 0f) * grooveH * 0.18f)
           for (i in 1..activeSteps) {
             val px = pad + trackW * (i.toFloat() / (samples - 1))
-            val hWave = (ch?.height?.get(i) ?: 0f) * grooveH * 0.45f
+            val hWave = (ch?.height?.get(i) ?: 0f) * grooveH * 0.18f
             lineTo(px, grooveTop - hWave)
           }
           lineTo(beadCenterX, grooveTop)
           lineTo(beadCenterX, grooveBottom)
           for (i in activeSteps downTo 0) {
             val px = pad + trackW * (i.toFloat() / (samples - 1))
-            val hWave = (ch?.height?.get(i) ?: 0f) * grooveH * 0.35f
+            val hWave = (ch?.height?.get(i) ?: 0f) * grooveH * 0.14f
             lineTo(px, grooveBottom + hWave)
           }
           close()
@@ -2013,10 +2027,75 @@ fun ThemedTagPill(
   }
 }
 
+enum class ThemedDialogMode {
+  MODAL,
+  FULL_SCREEN,
+}
+
+internal class HostedDialogEntry(
+  val id: Any,
+  onDismissRequest: () -> Unit,
+  content: @Composable () -> Unit,
+) {
+  var onDismissRequest by mutableStateOf(onDismissRequest)
+  var content by mutableStateOf(content)
+}
+
+class ThemedDialogHostState {
+  internal val entries = mutableStateListOf<HostedDialogEntry>()
+
+  internal fun upsert(
+    id: Any,
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit,
+  ) {
+    val existing = entries.firstOrNull { it.id === id }
+    if (existing != null) {
+      existing.onDismissRequest = onDismissRequest
+      existing.content = content
+    } else {
+      entries.add(HostedDialogEntry(id = id, onDismissRequest = onDismissRequest, content = content))
+    }
+  }
+
+  internal fun remove(id: Any) {
+    entries.removeAll { it.id === id }
+  }
+}
+
+val LocalThemedDialogHost = staticCompositionLocalOf<ThemedDialogHostState?> { null }
+
+/**
+ * In-window host for all [ThemedDialog] / [ThemedOverlay] instances so modal scrims cover
+ * behind the system status and navigation bars uniformly across all platforms and themes.
+ */
+@Composable
+fun ThemedDialogHost(
+  modifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
+  val hostState = remember { ThemedDialogHostState() }
+  CompositionLocalProvider(LocalThemedDialogHost provides hostState) {
+    Box(modifier = modifier.fillMaxSize()) {
+      content()
+      hostState.entries.forEach { entry ->
+        key(entry.id) {
+          entry.content()
+        }
+      }
+      val topEntry = hostState.entries.lastOrNull()
+      PlatformBackHandler(enabled = topEntry != null) {
+        topEntry?.onDismissRequest?.invoke()
+      }
+    }
+  }
+}
+
 @Composable
 fun ThemedDialog(
   onDismissRequest: () -> Unit,
   modifier: Modifier = Modifier,
+  mode: ThemedDialogMode = ThemedDialogMode.MODAL,
   maxWidth: Dp = 500.dp,
   scrollBody: Boolean = false,
   contentPadding: PaddingValues = PaddingValues(20.dp),
@@ -2024,6 +2103,59 @@ fun ThemedDialog(
   text: (@Composable ColumnScope.() -> Unit)? = null,
   dismissButton: (@Composable () -> Unit)? = null,
   confirmButton: (@Composable () -> Unit)? = null,
+) {
+  val host = LocalThemedDialogHost.current
+  val currentDismiss by rememberUpdatedState(onDismissRequest)
+  val dialogContent: @Composable () -> Unit = {
+    ThemedDialogSurface(
+      onDismissRequest = currentDismiss,
+      modifier = modifier,
+      mode = mode,
+      maxWidth = maxWidth,
+      scrollBody = scrollBody,
+      contentPadding = contentPadding,
+      title = title,
+      text = text,
+      dismissButton = dismissButton,
+      confirmButton = confirmButton,
+      animateEntrance = host != null,
+    )
+  }
+
+  if (host != null) {
+    val entryId = remember { Any() }
+    SideEffect {
+      host.upsert(id = entryId, onDismissRequest = currentDismiss, content = dialogContent)
+    }
+    DisposableEffect(host, entryId) {
+      host.upsert(id = entryId, onDismissRequest = currentDismiss, content = dialogContent)
+      onDispose {
+        host.remove(entryId)
+      }
+    }
+  } else {
+    Dialog(
+      onDismissRequest = onDismissRequest,
+      properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+      dialogContent()
+    }
+  }
+}
+
+@Composable
+private fun ThemedDialogSurface(
+  onDismissRequest: () -> Unit,
+  modifier: Modifier,
+  mode: ThemedDialogMode,
+  maxWidth: Dp,
+  scrollBody: Boolean,
+  contentPadding: PaddingValues,
+  title: (@Composable () -> Unit)?,
+  text: (@Composable ColumnScope.() -> Unit)?,
+  dismissButton: (@Composable () -> Unit)?,
+  confirmButton: (@Composable () -> Unit)?,
+  animateEntrance: Boolean,
 ) {
   val style = KnightLabTheme.style
   val isWater = style.language == DesignLanguage.WATERMORPHISM
@@ -2033,9 +2165,79 @@ fun ThemedDialog(
     Color.Black.copy(alpha = if (style.isDark) 0.60f else 0.36f)
   }
 
-  Dialog(
-    onDismissRequest = onDismissRequest,
-    properties = DialogProperties(usePlatformDefaultWidth = false),
+  val transitionState = remember {
+    MutableTransitionState(!animateEntrance).apply { targetState = true }
+  }
+
+  if (mode == ThemedDialogMode.FULL_SCREEN) {
+    AnimatedVisibility(
+      visibleState = transitionState,
+      enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 16 },
+      exit = fadeOut(tween(150)) + slideOutVertically(tween(180)) { it / 16 },
+      modifier = Modifier.fillMaxSize(),
+    ) {
+      KnightLabBackdrop(
+        modifier = Modifier
+          .fillMaxSize()
+          .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = {},
+          ),
+      ) {
+        Column(
+          modifier = modifier
+            .widthIn(max = 600.dp)
+            .fillMaxSize()
+            .align(Alignment.TopCenter)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .imePadding()
+            .padding(contentPadding),
+          verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+          if (title != null) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+              title()
+            }
+          }
+          if (text != null) {
+            val bodyModifier = if (scrollBody) {
+              Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+            } else {
+              Modifier
+                .fillMaxWidth()
+                .weight(1f)
+            }
+            Column(
+              modifier = bodyModifier,
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+              content = text,
+            )
+          }
+          if (dismissButton != null || confirmButton != null) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              if (dismissButton != null) dismissButton()
+              if (confirmButton != null) confirmButton()
+            }
+          }
+        }
+      }
+    }
+    return
+  }
+
+  AnimatedVisibility(
+    visibleState = transitionState,
+    enter = fadeIn(tween(180)),
+    exit = fadeOut(tween(150)),
+    modifier = Modifier.fillMaxSize(),
   ) {
     Box(
       modifier = Modifier
@@ -2055,6 +2257,10 @@ fun ThemedDialog(
         elevated = true,
         radius = style.panelRadius,
         modifier = modifier
+          .animateEnterExit(
+            enter = scaleIn(initialScale = 0.94f, animationSpec = tween(200)) + fadeIn(tween(180)),
+            exit = scaleOut(targetScale = 0.96f, animationSpec = tween(150)) + fadeOut(tween(140)),
+          )
           .widthIn(max = maxWidth)
           .fillMaxWidth()
           .clickable(

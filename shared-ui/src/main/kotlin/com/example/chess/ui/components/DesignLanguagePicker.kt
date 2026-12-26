@@ -78,7 +78,7 @@ fun MaterialThemeQuickBar(
             modifier = Modifier.size(18.dp),
           )
           Text(
-            text = "Material 3 • ${selectedPalette.title}",
+            text = "Material • ${selectedPalette.title}",
             style = MaterialTheme.typography.titleMedium,
             color = style.textPrimary,
             maxLines = 1,

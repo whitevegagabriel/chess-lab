@@ -87,6 +87,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -143,6 +145,7 @@ import com.example.chess.ui.components.OverlaySectionLabel
 import com.example.chess.ui.components.OverlayTokens
 import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
+import com.example.chess.ui.components.RandomSideDisc
 import com.example.chess.ui.components.RecentGameOutcomeBadge
 import com.example.chess.ui.components.RecentGameSideTile
 import com.example.chess.ui.components.RecentGameUserOutcome
@@ -237,23 +240,29 @@ fun HomeScreen(
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
-  var activePopover by remember {
+  val popoverSaver = remember {
+    Saver<HomePopover?, String>(
+      save = { it?.name ?: "" },
+      restore = { raw -> HomePopover.entries.firstOrNull { it.name == raw } },
+    )
+  }
+  val reviewSideSaver = remember {
+    Saver<ReviewSide, String>(
+      save = { it.name },
+      restore = { raw -> ReviewSide.entries.firstOrNull { it.name == raw } ?: ReviewSide.BOTH },
+    )
+  }
+  var activePopover by rememberSaveable(stateSaver = popoverSaver) {
     mutableStateOf<HomePopover?>(
       if (initialShowRecentGames && savedGames.isNotEmpty()) HomePopover.RECENT_GAMES else null,
     )
   }
-  var showImportDialog by remember { mutableStateOf(false) }
-  var showSettingsDialog by remember { mutableStateOf(false) }
-  var pgnDraft by remember { mutableStateOf("") }
-  var importReviewSide by remember { mutableStateOf(ReviewSide.BOTH) }
-  var importMistakeReviewEnabled by remember { mutableStateOf(true) }
-  var importError by remember { mutableStateOf<String?>(null) }
-
-  PlatformBackHandler(
-    enabled = activePopover == HomePopover.NEW_GAME_SETUP,
-  ) {
-    activePopover = null
-  }
+  var showImportDialog by rememberSaveable { mutableStateOf(false) }
+  var showSettingsDialog by rememberSaveable { mutableStateOf(false) }
+  var pgnDraft by rememberSaveable { mutableStateOf("") }
+  var importReviewSide by rememberSaveable(stateSaver = reviewSideSaver) { mutableStateOf(ReviewSide.BOTH) }
+  var importMistakeReviewEnabled by rememberSaveable { mutableStateOf(true) }
+  var importError by rememberSaveable { mutableStateOf<String?>(null) }
 
   val clipboardManager = LocalClipboardManager.current
   val launchPgnPicker = PlatformUi.current.rememberPgnFilePicker { fileText ->
@@ -345,6 +354,17 @@ fun HomeScreen(
           )
 
           HomeGridTile(
+            title = "Recent Games",
+            icon = Icons.Outlined.Analytics,
+            accentTint = if (hasSavedGames) style.accentRecentGames else style.textMuted,
+            enabled = hasSavedGames,
+            badgeText = if (hasSavedGames) "${savedGames.size}" else null,
+            statusLine = if (!hasSavedGames) "No games yet" else null,
+            onClick = { activePopover = HomePopover.RECENT_GAMES },
+            modifier = Modifier.testTag("home_recent_games_button"),
+          )
+
+          HomeGridTile(
             title = "Flashcards",
             icon = Icons.Outlined.School,
             accentTint = if (hasDue) style.accentEducation else style.textMuted,
@@ -357,79 +377,6 @@ fun HomeScreen(
             onClick = onOpenBlunderDrill,
             modifier = Modifier.testTag("home_blunder_drill_card"),
           )
-
-          HomeGridTile(
-            title = "Recent Games",
-            icon = Icons.Outlined.Analytics,
-            accentTint = if (hasSavedGames) style.accentRecentGames else style.textMuted,
-            enabled = hasSavedGames,
-            badgeText = if (hasSavedGames) "${savedGames.size}" else null,
-            statusLine = if (!hasSavedGames) "No games yet" else null,
-            onClick = { activePopover = HomePopover.RECENT_GAMES },
-            modifier = Modifier.testTag("home_recent_games_button"),
-          )
-        }
-      }
-    }
-
-    // Floating Themed Popovers (in-window overlay preserves real glass blur & all 7 theme styles)
-    val inWindowPopover = activePopover == HomePopover.NEW_GAME_SETUP
-    AnimatedVisibility(
-      visible = inWindowPopover,
-      enter = fadeIn() + scaleIn(initialScale = 0.94f),
-      exit = fadeOut() + scaleOut(targetScale = 0.96f),
-      modifier = Modifier.fillMaxSize(),
-    ) {
-      val currentPopover = activePopover
-      val scrimAlpha = if (style.isDark) 0.58f else 0.34f
-      Box(
-        modifier = Modifier
-          .fillMaxSize()
-          .background(Color.Black.copy(alpha = scrimAlpha))
-          .clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            onClick = { activePopover = null },
-          )
-          .windowInsetsPadding(WindowInsets.safeDrawing)
-          .padding(horizontal = 16.dp, vertical = 20.dp),
-        contentAlignment = Alignment.Center,
-      ) {
-        if (currentPopover == HomePopover.NEW_GAME_SETUP) {
-          val effectiveMode = if (selectedMode == GameMode.LOCAL_PASS_AND_PLAY) {
-            GameMode.LOCAL_PASS_AND_PLAY
-          } else {
-            GameMode.VS_BOT
-          }
-          ThemedPanel(
-            elevated = true,
-            modifier = Modifier
-              .widthIn(max = 520.dp)
-              .fillMaxWidth()
-              .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {},
-              ),
-          ) {
-            NewGamePopoverContent(
-              selectedMode = effectiveMode,
-              selectedBotLevel = selectedBotLevel,
-              selectedSide = selectedSide,
-              selectedTimeControl = selectedTimeControl,
-              ratingScale = ratingScale,
-              onSelectMode = onSelectMode,
-              onSelectBotLevel = onSelectBotLevel,
-              onSelectSide = onSelectSide,
-              onSelectTimeControl = onSelectTimeControl,
-              onPlay = {
-                onSelectMode(effectiveMode)
-                activePopover = null
-                onStartGame()
-              },
-              onDismiss = { activePopover = null },
-            )
-          }
         }
       }
     }
@@ -443,6 +390,51 @@ fun HomeScreen(
     if (activePopover == HomePopover.RECENT_GAMES && savedGames.isEmpty()) {
       activePopover = null
       onSaveRecentGamesScroll(0, 0)
+    }
+  }
+
+  if (activePopover == HomePopover.NEW_GAME_SETUP) {
+    val effectiveMode = if (selectedMode == GameMode.LOCAL_PASS_AND_PLAY) {
+      GameMode.LOCAL_PASS_AND_PLAY
+    } else {
+      GameMode.VS_BOT
+    }
+    val newGameScrollState = rememberScrollState()
+    val canScrollBackward by remember(newGameScrollState) {
+      derivedStateOf { newGameScrollState.canScrollBackward }
+    }
+    val canScrollForward by remember(newGameScrollState) {
+      derivedStateOf { newGameScrollState.canScrollForward }
+    }
+    ThemedOverlay(
+      title = "New Game",
+      canScrollBackward = canScrollBackward,
+      canScrollForward = canScrollForward,
+      onDismissRequest = { activePopover = null },
+      maxWidth = 520.dp,
+      height = null,
+      maxHeight = 620.dp,
+      navButtonTestTag = "close_popover_button",
+      closeContentDescription = "Close new game",
+      contentTestTag = "popover_new_game",
+    ) {
+      NewGamePopoverContent(
+        scrollState = newGameScrollState,
+        selectedMode = effectiveMode,
+        selectedBotLevel = selectedBotLevel,
+        selectedSide = selectedSide,
+        selectedTimeControl = selectedTimeControl,
+        ratingScale = ratingScale,
+        onSelectMode = onSelectMode,
+        onSelectBotLevel = onSelectBotLevel,
+        onSelectSide = onSelectSide,
+        onSelectTimeControl = onSelectTimeControl,
+        onPlay = {
+          onSelectMode(effectiveMode)
+          activePopover = null
+          onStartGame()
+        },
+      )
     }
   }
 
@@ -467,54 +459,68 @@ fun HomeScreen(
 
   if (showImportDialog) {
     val isWaterDialog = style.language == DesignLanguage.WATERMORPHISM
-    ThemedDialog(
+    val importScrollState = rememberScrollState()
+    val importCanScrollBackward by remember(importScrollState) {
+      derivedStateOf { importScrollState.canScrollBackward }
+    }
+    val importCanScrollForward by remember(importScrollState) {
+      derivedStateOf { importScrollState.canScrollForward }
+    }
+    ThemedOverlay(
+      title = "Import PGN",
+      canScrollBackward = importCanScrollBackward,
+      canScrollForward = importCanScrollForward,
       onDismissRequest = { showImportDialog = false },
-      scrollBody = true,
-      title = {
+      maxWidth = 500.dp,
+      height = null,
+      maxHeight = 560.dp,
+      navButtonTestTag = "close_import_pgn_button",
+      closeContentDescription = "Close import PGN",
+      contentTestTag = "import_pgn_dialog",
+      footer = {
         Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          val badgeDroplet = if (isWaterDialog) rememberWaterDropletState(gridCols = 18, gridRows = 18) else null
-          Box(
-            modifier = Modifier
-              .size(34.dp)
-              .then(
-                if (badgeDroplet != null) {
-                  Modifier.waterDropletContainer(
-                    state = badgeDroplet,
-                    cornerRadius = 17.dp,
-                    baseFill = Color(0xFF092236).copy(alpha = 0.86f),
-                    accentTint = style.accentPrimaryLight,
-                    refractStrengthDp = 3.2f,
-                    fresnelStrength = 0.45f,
-                    restInsetDp = 1.0f,
-                    deformAmplitude = 0.70f,
-                    castShadowAlpha = 0f,
-                  )
-                } else {
-                  Modifier
-                    .clip(themedControlShape(style, isM3 = isM3))
-                    .background(style.accentPrimary.copy(alpha = 0.14f))
-                },
-              ),
-            contentAlignment = Alignment.Center,
+          ThemedDialogActionPill(
+            onClick = { showImportDialog = false },
+            prominent = false,
+            height = 42.dp,
           ) {
-            Icon(
-              imageVector = Icons.Outlined.UploadFile,
-              contentDescription = null,
-              tint = if (isWaterDialog) style.accentPrimaryLight else style.accentPrimary,
-              modifier = Modifier.size(18.dp),
-            )
+            Text("Cancel", style = MaterialTheme.typography.labelLarge)
           }
-          Text(
-            text = "Import PGN",
-            style = MaterialTheme.typography.titleLarge,
-            color = style.textPrimary,
-          )
+          ThemedDialogActionPill(
+            onClick = {
+              when (val res = onImportPgn(pgnDraft, importReviewSide, importMistakeReviewEnabled)) {
+                is PgnParseResult.Success -> {
+                  pgnDraft = ""
+                  importReviewSide = ReviewSide.BOTH
+                  importMistakeReviewEnabled = true
+                  importError = null
+                  showImportDialog = false
+                }
+                is PgnParseResult.Error -> {
+                  importError = res.message
+                }
+              }
+            },
+            prominent = true,
+            height = 42.dp,
+            modifier = Modifier.testTag("pgn_submit_button"),
+          ) {
+            Text("Import", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+          }
         }
       },
-      text = {
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .verticalScroll(importScrollState)
+          .padding(OverlayTokens.BodyContentPadding),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -549,39 +555,43 @@ fun HomeScreen(
           }
         }
 
-        val inputShape = if (isWaterDialog) RoundedCornerShape(style.controlRadius) else RoundedCornerShape(style.chipRadius)
-        OutlinedTextField(
-          value = pgnDraft,
-          onValueChange = {
-            pgnDraft = it
-            importError = null
-          },
-          shape = inputShape,
-          label = { Text("PGN") },
-          placeholder = {
-            Text(
-              text = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ...",
-              color = style.textMuted,
-            )
-          },
-          minLines = 5,
-          maxLines = 8,
-          textStyle = MaterialTheme.typography.labelMedium.copy(
-            fontFamily = style.monoFontFamily,
-            color = style.textPrimary,
-          ),
-          colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = if (isWaterDialog) style.accentPrimaryLight.copy(alpha = 0.78f) else style.accentPrimary,
-            unfocusedBorderColor = if (isWaterDialog) style.accentPrimaryLight.copy(alpha = 0.28f) else style.outline,
-            focusedContainerColor = if (isWaterDialog) Color(0xFF041220).copy(alpha = 0.76f) else style.surfaceRecessed,
-            unfocusedContainerColor = if (isWaterDialog) Color(0xFF041220).copy(alpha = 0.64f) else style.surfaceRecessed,
-            focusedLabelColor = style.accentPrimaryLight,
-            unfocusedLabelColor = style.textSecondary,
-          ),
-          modifier = Modifier
-            .fillMaxWidth()
-            .testTag("pgn_input_field"),
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text(
+            text = "PGN",
+            style = MaterialTheme.typography.labelMedium,
+            color = style.textSecondary,
+          )
+          val inputShape = if (isWaterDialog) RoundedCornerShape(style.controlRadius) else RoundedCornerShape(style.chipRadius)
+          OutlinedTextField(
+            value = pgnDraft,
+            onValueChange = {
+              pgnDraft = it
+              importError = null
+            },
+            shape = inputShape,
+            placeholder = {
+              Text(
+                text = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ...",
+                color = style.textMuted,
+              )
+            },
+            minLines = 5,
+            maxLines = 8,
+            textStyle = MaterialTheme.typography.labelMedium.copy(
+              fontFamily = style.monoFontFamily,
+              color = style.textPrimary,
+            ),
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedBorderColor = if (isWaterDialog) style.accentPrimaryLight.copy(alpha = 0.78f) else style.accentPrimary,
+              unfocusedBorderColor = if (isWaterDialog) style.accentPrimaryLight.copy(alpha = 0.28f) else style.outline,
+              focusedContainerColor = if (isWaterDialog) Color(0xFF041220).copy(alpha = 0.76f) else style.surfaceRecessed,
+              unfocusedContainerColor = if (isWaterDialog) Color(0xFF041220).copy(alpha = 0.64f) else style.surfaceRecessed,
+            ),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("pgn_input_field"),
+          )
+        }
 
         // Two-step progressive reveal: attribution & mistake review appear once PGN text is present
         AnimatedVisibility(visible = pgnDraft.isNotBlank()) {
@@ -693,40 +703,8 @@ fun HomeScreen(
             }
           }
         }
-      },
-      dismissButton = {
-        ThemedDialogActionPill(
-          onClick = { showImportDialog = false },
-          prominent = false,
-          height = 42.dp,
-        ) {
-          Text("Cancel", style = MaterialTheme.typography.labelLarge)
-        }
-      },
-      confirmButton = {
-        ThemedDialogActionPill(
-          onClick = {
-            when (val res = onImportPgn(pgnDraft, importReviewSide, importMistakeReviewEnabled)) {
-              is PgnParseResult.Success -> {
-                pgnDraft = ""
-                importReviewSide = ReviewSide.BOTH
-                importMistakeReviewEnabled = true
-                importError = null
-                showImportDialog = false
-              }
-              is PgnParseResult.Error -> {
-                importError = res.message
-              }
-            }
-          },
-          prominent = true,
-          height = 42.dp,
-          modifier = Modifier.testTag("pgn_submit_button"),
-        ) {
-          Text("Import", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-        }
-      },
-    )
+      }
+    }
   }
 
   if (showSettingsDialog) {
@@ -1281,6 +1259,7 @@ private fun HomeGridTile(
 
 @Composable
 private fun NewGamePopoverContent(
+  scrollState: androidx.compose.foundation.ScrollState,
   selectedMode: GameMode,
   selectedBotLevel: BotDifficulty,
   selectedSide: SideChoice,
@@ -1291,7 +1270,6 @@ private fun NewGamePopoverContent(
   onSelectSide: (SideChoice) -> Unit,
   onSelectTimeControl: (TimeControl) -> Unit,
   onPlay: () -> Unit,
-  onDismiss: () -> Unit,
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
@@ -1301,17 +1279,10 @@ private fun NewGamePopoverContent(
   Column(
     modifier = Modifier
       .fillMaxWidth()
-      .verticalScroll(rememberScrollState())
-      .padding(16.dp)
-      .testTag("popover_new_game"),
+      .verticalScroll(scrollState)
+      .padding(OverlayTokens.BodyContentPadding),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    PopoverHeader(
-      title = "New Game",
-      icon = Icons.Rounded.PlayArrow,
-      accentTint = style.evalBest,
-      onDismiss = onDismiss,
-    )
 
     // Opponent mode toggle
     Row(
@@ -1435,23 +1406,7 @@ private fun NewGamePopoverContent(
                     piece = UiPiece(PieceType.KING, PieceColor.BLACK),
                     modifier = Modifier.size(22.dp),
                   )
-                  SideChoice.RANDOM -> {
-                    val randomShape = if (style.language == DesignLanguage.WIZARD_CHESS) wizardDiamondShape() else CircleShape
-                    Box(
-                      modifier = Modifier
-                        .size(18.dp)
-                        .clip(randomShape)
-                        .background(
-                          Brush.horizontalGradient(
-                            listOf(
-                              com.example.ui.theme.ChessPieceTokens.whiteFill,
-                              com.example.ui.theme.ChessPieceTokens.blackFill,
-                            ),
-                          ),
-                        )
-                        .border(1.dp, style.outline, randomShape),
-                    )
-                  }
+                  SideChoice.RANDOM -> RandomSideDisc(size = 20.dp)
                 }
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
@@ -1669,87 +1624,6 @@ private fun RecentGamesDialog(
   }
 }
 
-@Composable
-private fun PopoverHeader(
-  title: String,
-  icon: ImageVector,
-  accentTint: Color,
-  onDismiss: () -> Unit,
-  badgeText: String? = null,
-) {
-  val style = KnightLabTheme.style
-  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
-  val iconShape = themedControlShape(style, isM3)
-  val chipShape = themedChipShape(style, isM3)
-  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      Box(
-        modifier = Modifier
-          .size(34.dp)
-          .clip(iconShape)
-          .background(accentTint.copy(alpha = 0.14f)),
-        contentAlignment = Alignment.Center,
-      ) {
-        Icon(
-          imageVector = icon,
-          contentDescription = null,
-          tint = accentTint,
-          modifier = Modifier.size(19.dp),
-        )
-      }
-      Text(
-        text = title,
-        style = MaterialTheme.typography.titleLarge,
-        color = style.textPrimary,
-        modifier = Modifier.weight(1f),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-      if (badgeText != null) {
-        if (style.language == DesignLanguage.WATERMORPHISM) {
-          ThemedTagPill(
-            text = badgeText,
-            accentColor = style.accentPrimary,
-          )
-        } else {
-          Surface(
-            color = style.surfaceRecessed,
-            shape = chipShape,
-            border = BorderStroke(1.dp, style.outline.copy(alpha = 0.55f)),
-          ) {
-            Text(
-              text = badgeText,
-              style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.Bold,
-                fontFeatureSettings = "tnum",
-              ),
-              color = style.textPrimary,
-              modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-            )
-          }
-        }
-      }
-      IconButton(
-        onClick = onDismiss,
-        modifier = Modifier.testTag("close_popover_button"),
-      ) {
-        Icon(
-          imageVector = Icons.Outlined.Close,
-          contentDescription = "Close",
-          tint = style.textSecondary,
-        )
-      }
-    }
-    if (!isM3) {
-      ThemedDivider()
-    }
-  }
-}
-
 private fun SavedGame.winningColorOrNull(): PieceColor? = when (result) {
   "1-0" -> PieceColor.WHITE
   "0-1" -> PieceColor.BLACK
@@ -1822,14 +1696,6 @@ private fun SavedGameRow(
   val userOutcome = if (game.isInProgress) RecentGameUserOutcome.NEUTRAL else game.userOutcome()
   val isAnalyzed = game.isInProgress || game.analysis != null
 
-  val stripeColor = when {
-    game.isInProgress -> style.accentPrimary
-    userOutcome == RecentGameUserOutcome.WIN -> style.accentSecondary
-    userOutcome == RecentGameUserOutcome.LOSS -> style.evalBlunder
-    userOutcome == RecentGameUserOutcome.DRAW -> style.textMuted
-    else -> Color.Transparent
-  }
-
   val rowBg = if (isM3) style.surfaceRecessed.copy(alpha = 0.7f) else style.surface
   val shape = overlayGroupRowShape(style, position)
 
@@ -1849,17 +1715,7 @@ private fun SavedGameRow(
       .testTag("saved_game_${game.id}"),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    if (isM3) {
-      Spacer(modifier = Modifier.width(12.dp))
-    } else {
-      Box(
-        modifier = Modifier
-          .width(4.dp)
-          .height(58.dp)
-          .background(stripeColor),
-      )
-      Spacer(modifier = Modifier.width(10.dp))
-    }
+    Spacer(modifier = Modifier.width(12.dp))
 
     if (game.isInProgress) {
       Box(

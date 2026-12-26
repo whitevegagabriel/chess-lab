@@ -430,7 +430,7 @@ class DropletMembranePhysics(
 class WaterChannelPhysics(
   val samples: Int = 48,
   private val waveSpeed: Float = 26f,
-  private val damping: Float = 3.2f,
+  private val damping: Float = 6.4f,
 ) {
   val height = FloatArray(samples)
   private var prev = FloatArray(samples)
@@ -446,14 +446,14 @@ class WaterChannelPhysics(
 
   fun exciteBead(fraction: Float, deltaFraction: Float, isDragging: Boolean) {
     val xIdx = (fraction.coerceIn(0f, 1f) * (samples - 1))
-    val impulse = (-deltaFraction * 3.8f).coerceIn(-0.75f, 0.75f)
+    val impulse = (-deltaFraction * 1.4f).coerceIn(-0.28f, 0.28f)
     for (i in 0 until samples) {
       val d = i - xIdx
       val g = exp((-d * d / 7.5).toDouble()).toFloat()
-      height[i] = (height[i] + impulse * g).coerceIn(-1.5f, 1.5f)
+      height[i] = (height[i] + impulse * g).coerceIn(-0.6f, 0.6f)
     }
-    beadOffsetVel = (beadOffsetVel - deltaFraction * 26f).coerceIn(-6f, 6f)
-    val stretchTarget = if (isDragging) 0.16f + abs(deltaFraction) * 3.5f else 0f
+    beadOffsetVel = (beadOffsetVel - deltaFraction * 14f).coerceIn(-4f, 4f)
+    val stretchTarget = if (isDragging) 0.08f + abs(deltaFraction) * 1.8f else 0f
     beadSquashVel += (stretchTarget - beadSquash) * 14f
   }
 
@@ -462,9 +462,9 @@ class WaterChannelPhysics(
     for (i in 0 until samples) {
       val d = i - xIdx
       val g = exp((-d * d / 5.0).toDouble()).toFloat()
-      height[i] = (height[i] - strength * g).coerceIn(-1.5f, 1.5f)
+      height[i] = (height[i] - strength * g).coerceIn(-0.6f, 0.6f)
     }
-    beadSquashVel -= strength * 5.2f
+    beadSquashVel -= strength * 3.6f
   }
 
   fun step(dtSec: Float) {
@@ -472,7 +472,7 @@ class WaterChannelPhysics(
     val dt = dtSec.coerceAtMost(0.032f)
     val subDt = dt / 2f
     val alpha = waveSpeed * waveSpeed * subDt * subDt
-    val damp = (1f - damping * subDt).coerceIn(0.85f, 0.9999f)
+    val damp = (1f - damping * subDt).coerceIn(0.80f, 0.9999f)
 
     for (step in 0 until 2) {
       for (i in 0 until samples) {
@@ -481,7 +481,7 @@ class WaterChannelPhysics(
         val hR = if (i < samples - 1) height[i + 1] else hc
         val lap = hL + hR - 2f * hc
         val vel = (hc - prev[i]) * damp
-        next[i] = (hc + vel + alpha * lap - hc * 0.6f * subDt).coerceIn(-1.5f, 1.5f)
+        next[i] = (hc + vel + alpha * lap - hc * 0.6f * subDt).coerceIn(-0.6f, 0.6f)
       }
       for (i in 0 until samples) {
         prev[i] = height[i]

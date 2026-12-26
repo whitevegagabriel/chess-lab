@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -169,8 +170,8 @@ fun GameScreen(
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val isWater = style.language == DesignLanguage.WATERMORPHISM
-  var showResignConfirm by remember { mutableStateOf(false) }
-  var showSettingsDialog by remember { mutableStateOf(false) }
+  var showResignConfirm by rememberSaveable { mutableStateOf(false) }
+  var showSettingsDialog by rememberSaveable { mutableStateOf(false) }
 
   val topSide = if (state.flipped) PieceColor.WHITE else PieceColor.BLACK
   val bottomSide = if (state.flipped) PieceColor.BLACK else PieceColor.WHITE
@@ -191,15 +192,15 @@ fun GameScreen(
       (state.isWhiteTurn == (state.playerSide == PieceColor.WHITE)))
 
   KnightLabBackdrop(
-    modifier = modifier
-      .windowInsetsPadding(WindowInsets.statusBars)
-      .windowInsetsPadding(WindowInsets.navigationBars),
+    modifier = modifier,
   ) {
     Column(
       modifier = Modifier
         .widthIn(max = 600.dp)
         .fillMaxSize()
-        .align(Alignment.TopCenter),
+        .align(Alignment.TopCenter)
+        .windowInsetsPadding(WindowInsets.statusBars)
+        .windowInsetsPadding(WindowInsets.navigationBars),
     ) {
       // Compact Single-Line Header
       Row(

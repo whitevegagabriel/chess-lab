@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.example.chess.engine.PgnParseResult
 import com.example.chess.ui.haptics.rememberChessHapticPlayer
+import com.example.chess.ui.components.ThemedDialogHost
 import com.example.chess.ui.screens.AnalysisScreen
 import com.example.chess.ui.screens.BlunderDrillScreen
 import com.example.chess.ui.screens.GameScreen
@@ -98,7 +99,8 @@ fun ChessLabAppRoot(
     val mistakeReviewThreshold by viewModel.mistakeReviewThreshold.collectAsState()
     val snapshots by viewModel.snapshots.collectAsState()
 
-    when (currentRoute) {
+    ThemedDialogHost {
+      when (currentRoute) {
       ChessLabRoute.HOME -> HomeScreen(
         selectedMode = homeState.selectedMode,
         selectedBotLevel = homeState.selectedBotLevel,
@@ -298,6 +300,7 @@ fun ChessLabAppRoot(
         onResetSandbox = viewModel::resetDrillSandbox,
         onBoardAnimatingChanged = viewModel::setBoardAnimating,
       )
+      }
     }
   }
 }

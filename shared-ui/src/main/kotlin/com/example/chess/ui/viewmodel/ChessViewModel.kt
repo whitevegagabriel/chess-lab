@@ -2785,12 +2785,21 @@ class ChessViewModel(
     val activeCardId = card.cardId
     val usedHint = state.usedHintOnCurrentCard
     val passAlreadyLocked = state.hasPassedCurrentCard
-    _drillState.update {
-      it.copy(
-        phase = DrillCardPhase.EVALUATING,
-        selectedSquare = null,
-        legalTargets = emptySet(),
-        pendingPromotion = null,
+    val fromIdx = ChessHelpers.squareToIndex(move.from)
+    val toIdx = ChessHelpers.squareToIndex(move.to)
+    val pendingFen = simBoard.fen
+    _drillState.update { cur ->
+      recomputeDrillBoardVisuals(
+        cur.copy(
+          phase = DrillCardPhase.EVALUATING,
+          pendingAttemptFen = pendingFen,
+          pendingAttemptFrom = fromIdx,
+          pendingAttemptTo = toIdx,
+          selectedSquare = null,
+          legalTargets = emptySet(),
+          pendingPromotion = null,
+          boardTransitionMode = BoardTransitionMode.FORWARD_MOVE,
+        ),
       )
     }
 
@@ -2809,9 +2818,15 @@ class ChessViewModel(
         PlatformLogger.logError("Drill", "Failed grading drill attempt", t)
         _drillState.update { cur ->
           if (cur.currentCard?.cardId == activeCardId) {
-            cur.copy(
-              phase = DrillCardPhase.ATTEMPTING,
-              playOutStatusNote = userFacingEngineError(t, "Engine evaluation failed."),
+            recomputeDrillBoardVisuals(
+              cur.copy(
+                phase = DrillCardPhase.ATTEMPTING,
+                pendingAttemptFen = null,
+                pendingAttemptFrom = null,
+                pendingAttemptTo = null,
+                playOutStatusNote = userFacingEngineError(t, "Engine evaluation failed."),
+                boardTransitionMode = BoardTransitionMode.NONE,
+              ),
             )
           } else cur
         }
@@ -2866,6 +2881,9 @@ class ChessViewModel(
           val resolved = cur.copy(
             phase = nextPhase,
             lastGrade = grade,
+            pendingAttemptFen = null,
+            pendingAttemptFrom = null,
+            pendingAttemptTo = null,
             hasPassedCurrentCard = passNowLocked,
             pendingQueueAction = if (passNowLocked) DrillQueueAction.CLEAN_PASS else resolvedQueueAction,
             currentProgress = resolvedProgress ?: cur.currentProgress,
@@ -3054,6 +3072,9 @@ class ChessViewModel(
         legalTargets = emptySet(),
         lastMoveFrom = null,
         lastMoveTo = null,
+        pendingAttemptFen = null,
+        pendingAttemptFrom = null,
+        pendingAttemptTo = null,
         checkSquare = null,
         arrows = emptyList(),
         pendingPromotion = null,
@@ -3073,6 +3094,9 @@ class ChessViewModel(
       hasPassedCurrentCard = false,
       lastGrade = null,
       pendingQueueAction = null,
+      pendingAttemptFen = null,
+      pendingAttemptFrom = null,
+      pendingAttemptTo = null,
       opponentBotLevel = resolvedOpponent,
       isOpponentEloFromGame = card.opponentBotElo != null,
       isAttemptPositionTerminal = false,
@@ -3096,6 +3120,7 @@ class ChessViewModel(
     val fen = when {
       lastSandbox != null -> lastSandbox.fenAfter
       state.playOutBaseFen != null -> state.playOutBaseFen
+      state.phase == DrillCardPhase.EVALUATING && state.pendingAttemptFen != null -> state.pendingAttemptFen
       (state.phase == DrillCardPhase.RESOLVED_PASS ||
         state.phase == DrillCardPhase.RESOLVED_HINT ||
         state.phase == DrillCardPhase.RESOLVED_FAIL) &&
@@ -3123,6 +3148,9 @@ class ChessViewModel(
       state.playOutBaseFen != null && state.lastGrade != null && state.lastGrade.playedUci.length >= 4 -> {
         ChessHelpers.uciSquareToIndex(state.lastGrade.playedUci.take(2)) to
           ChessHelpers.uciSquareToIndex(state.lastGrade.playedUci.substring(2, 4))
+      }
+      state.phase == DrillCardPhase.EVALUATING && state.pendingAttemptFrom != null && state.pendingAttemptTo != null -> {
+        state.pendingAttemptFrom to state.pendingAttemptTo
       }
       (state.phase == DrillCardPhase.RESOLVED_PASS ||
         state.phase == DrillCardPhase.RESOLVED_HINT ||

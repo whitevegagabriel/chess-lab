@@ -316,8 +316,8 @@ fun OverlayScrollEdgeOverlays(
           Brush.verticalGradient(
             colors = listOf(
               Color.Transparent,
-              Color.Black.copy(alpha = if (style.isDark) 0.07f else 0.025f),
-              Color.Black.copy(alpha = if (style.isDark) 0.22f else 0.085f),
+              Color.Black.copy(alpha = if (style.isDark) 0.07f else 0.035f),
+              Color.Black.copy(alpha = if (style.isDark) 0.22f else 0.11f),
             ),
           ),
         ),
@@ -333,21 +333,23 @@ fun OverlayScrollEdgeOverlays(
         .fillMaxWidth()
         .height(1.dp)
         .graphicsLayer { alpha = bottomAlpha * (if (isWater) 0.65f else 1f) }
-        .background(style.outline.copy(alpha = 0.26f)),
+        .background(style.outline.copy(alpha = if (style.isDark) 0.30f else 0.62f)),
     )
-    Box(
-      modifier = Modifier
-        .align(Alignment.BottomCenter)
-        .padding(
-          start = if (isWater) 4.dp else 0.dp,
-          end = if (isWater) 4.dp else 0.dp,
-          bottom = if (isWater) 1.dp else 0.dp,
-        )
-        .fillMaxWidth()
-        .height(if (isWater) 1.dp else 1.5.dp)
-        .graphicsLayer { alpha = bottomAlpha * (if (isWater) 0.45f else 1f) }
-        .background(Color.White.copy(alpha = if (style.isDark) 0.16f else 0.72f)),
-    )
+    if (style.isDark) {
+      Box(
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .padding(
+            start = if (isWater) 4.dp else 0.dp,
+            end = if (isWater) 4.dp else 0.dp,
+            bottom = if (isWater) 1.dp else 0.dp,
+          )
+          .fillMaxWidth()
+          .height(if (isWater) 1.dp else 1.5.dp)
+          .graphicsLayer { alpha = bottomAlpha * (if (isWater) 0.45f else 1f) }
+          .background(Color.White.copy(alpha = 0.16f)),
+      )
+    }
   }
 }
 
@@ -361,6 +363,7 @@ fun ThemedOverlay(
   canScrollForward: Boolean,
   onDismissRequest: () -> Unit,
   modifier: Modifier = Modifier,
+  mode: ThemedDialogMode = ThemedDialogMode.MODAL,
   headerEndPadding: Dp = OverlayTokens.HeaderEndPadding,
   headerTrailing: (@Composable RowScope.() -> Unit)? = null,
   maxWidth: Dp = OverlayTokens.MaxWidth,
@@ -369,6 +372,7 @@ fun ThemedOverlay(
   navButtonTestTag: String = "overlay_close_button",
   closeContentDescription: String = "Close",
   contentTestTag: String? = null,
+  footer: (@Composable () -> Unit)? = null,
   content: @Composable () -> Unit,
 ) {
   ThemedPagedOverlay(
@@ -380,6 +384,7 @@ fun ThemedOverlay(
     onNavigateBack = onDismissRequest,
     onDismissRequest = onDismissRequest,
     modifier = modifier,
+    mode = mode,
     navButtonTestTag = { navButtonTestTag },
     headerEndPadding = headerEndPadding,
     headerTrailing = headerTrailing?.let { trailing -> { _ -> trailing() } },
@@ -388,6 +393,7 @@ fun ThemedOverlay(
     maxHeight = maxHeight,
     closeContentDescription = closeContentDescription,
     contentTestTag = contentTestTag,
+    footer = footer,
     content = { content() },
   )
 }
@@ -410,6 +416,7 @@ fun <T> ThemedPagedOverlay(
   onNavigateBack: () -> Unit,
   onDismissRequest: () -> Unit,
   modifier: Modifier = Modifier,
+  mode: ThemedDialogMode = ThemedDialogMode.MODAL,
   isForwardTransition: (from: T, to: T) -> Boolean = { _, _ -> true },
   navButtonTestTag: (T) -> String = { "overlay_nav_button" },
   headerEndPadding: Dp = OverlayTokens.HeaderEndPadding,
@@ -420,10 +427,12 @@ fun <T> ThemedPagedOverlay(
   closeContentDescription: String = "Close",
   backContentDescription: String = "Back",
   contentTestTag: String? = null,
+  footer: (@Composable () -> Unit)? = null,
   content: @Composable (T) -> Unit,
 ) {
   val style = KnightLabTheme.style
   val isRoot = isRootPage(activePage)
+  val isFullScreen = mode == ThemedDialogMode.FULL_SCREEN
   val headerDividerAlpha by animateFloatAsState(
     targetValue = if (canScrollBackward) 1f else 0f,
     animationSpec = tween(durationMillis = OverlayTokens.HeaderDividerFadeMs),
@@ -432,6 +441,7 @@ fun <T> ThemedPagedOverlay(
 
   ThemedDialog(
     onDismissRequest = onDismissRequest,
+    mode = mode,
     scrollBody = false,
     contentPadding = PaddingValues(0.dp),
     maxWidth = maxWidth,
@@ -443,10 +453,10 @@ fun <T> ThemedPagedOverlay(
         modifier = Modifier
           .fillMaxWidth()
           .then(
-            if (height != null) {
-              Modifier.height(height)
-            } else {
-              Modifier.heightIn(max = maxHeight)
+            when {
+              isFullScreen -> Modifier.fillMaxSize()
+              height != null -> Modifier.height(height)
+              else -> Modifier.heightIn(max = maxHeight)
             },
           )
           .then(if (contentTestTag != null) Modifier.testTag(contentTestTag) else Modifier),
@@ -541,12 +551,12 @@ fun <T> ThemedPagedOverlay(
         Box(
           modifier = Modifier
             .fillMaxWidth()
-            .weight(1f, fill = height != null)
+            .weight(1f, fill = isFullScreen || height != null)
             .clipToBounds(),
         ) {
           AnimatedContent(
             targetState = activePage,
-            modifier = if (height != null) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
+            modifier = if (isFullScreen || height != null) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
             transitionSpec = {
               val forward = isForwardTransition(initialState, targetState)
               if (forward) {
@@ -571,6 +581,21 @@ fun <T> ThemedPagedOverlay(
             canScrollForward = canScrollForward,
             modifier = Modifier.matchParentSize(),
           )
+        }
+
+        if (footer != null) {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(
+                start = OverlayTokens.BodyHorizontalPadding,
+                end = OverlayTokens.BodyHorizontalPadding,
+                top = 10.dp,
+                bottom = 16.dp,
+              ),
+          ) {
+            footer()
+          }
         }
       }
     },

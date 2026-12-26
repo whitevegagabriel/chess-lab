@@ -16,14 +16,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.Text
 import com.example.chess.model.DesignLanguage
 import com.example.chess.model.PieceColor
 import com.example.chess.model.PieceType
@@ -200,5 +205,74 @@ private fun SplitSideDisc(size: Dp) {
       strokeWidth = 1.dp.toPx(),
     )
     drawCircle(color = style.outline, style = Stroke(width = strokePx))
+  }
+}
+
+/**
+ * Half-white / half-black split badge with an overlaid dual-contrast question mark,
+ * communicating a random side choice cleanly across every design language.
+ */
+@Composable
+fun RandomSideDisc(
+  size: Dp,
+  modifier: Modifier = Modifier,
+) {
+  val style = KnightLabTheme.style
+  val shape = if (style.language == DesignLanguage.WIZARD_CHESS) wizardDiamondShape() else CircleShape
+  val whiteFill = Color(0xFFF6F7F9)
+  val blackFill = Color(0xFF171B22)
+  val glyphSp = (size.value * 0.68f).sp
+
+  Box(
+    modifier = modifier
+      .size(size)
+      .clip(shape)
+      .border(1.2.dp, style.outline, shape),
+    contentAlignment = Alignment.Center,
+  ) {
+    Canvas(modifier = Modifier.size(size)) {
+      val halfW = this.size.width * 0.5f
+      drawRect(
+        color = whiteFill,
+        topLeft = Offset.Zero,
+        size = androidx.compose.ui.geometry.Size(halfW, this.size.height),
+      )
+      drawRect(
+        color = blackFill,
+        topLeft = Offset(halfW, 0f),
+        size = androidx.compose.ui.geometry.Size(halfW, this.size.height),
+      )
+      drawLine(
+        color = style.outline.copy(alpha = 0.72f),
+        start = Offset(halfW, 0f),
+        end = Offset(halfW, this.size.height),
+        strokeWidth = 0.8.dp.toPx(),
+      )
+    }
+
+    Text(
+      text = "?",
+      color = blackFill,
+      fontSize = glyphSp,
+      lineHeight = glyphSp,
+      fontWeight = FontWeight.ExtraBold,
+      modifier = Modifier.drawWithContent {
+        clipRect(right = this.size.width * 0.5f) {
+          this@drawWithContent.drawContent()
+        }
+      },
+    )
+    Text(
+      text = "?",
+      color = whiteFill,
+      fontSize = glyphSp,
+      lineHeight = glyphSp,
+      fontWeight = FontWeight.ExtraBold,
+      modifier = Modifier.drawWithContent {
+        clipRect(left = this.size.width * 0.5f) {
+          this@drawWithContent.drawContent()
+        }
+      },
+    )
   }
 }

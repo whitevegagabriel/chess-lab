@@ -729,7 +729,7 @@ fun ChessBoardView(
             val event = awaitPointerEvent()
             val change = event.changes.firstOrNull { it.id == down.id } ?: break
 
-            if (!isDragging && change.isConsumed) {
+            if (change.isConsumed) {
               draggingFrom = null
               dragPosition = null
               dragHoverSquare = null

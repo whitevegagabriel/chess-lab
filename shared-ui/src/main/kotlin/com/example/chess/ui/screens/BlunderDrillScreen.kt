@@ -13,6 +13,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,6 +79,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
@@ -161,6 +164,9 @@ data class BlunderDrillUiState(
   val legalTargets: Set<Int> = emptySet(),
   val lastMoveFrom: Int? = null,
   val lastMoveTo: Int? = null,
+  val pendingAttemptFen: String? = null,
+  val pendingAttemptFrom: Int? = null,
+  val pendingAttemptTo: Int? = null,
   val checkSquare: Int? = null,
   val arrows: List<BoardArrow> = emptyList(),
   val pendingPromotion: PendingPromotion? = null,
@@ -208,15 +214,15 @@ fun BlunderDrillScreen(
   val currentCard = state.currentCard
 
   KnightLabBackdrop(
-    modifier = modifier
-      .windowInsetsPadding(WindowInsets.statusBars)
-      .windowInsetsPadding(WindowInsets.navigationBars),
+    modifier = modifier,
   ) {
     Column(
       modifier = Modifier
         .widthIn(max = 600.dp)
         .fillMaxSize()
-        .align(Alignment.TopCenter),
+        .align(Alignment.TopCenter)
+        .windowInsetsPadding(WindowInsets.statusBars)
+        .windowInsetsPadding(WindowInsets.navigationBars),
     ) {
       // Top Bar
       Row(
@@ -392,6 +398,11 @@ fun BlunderDrillScreen(
                 onDragMove = onDragMove,
                 onBoardAnimatingChanged = onBoardAnimatingChanged,
                 onCardWidthChanged = { cardWidthPx = it },
+                onFastBoardFlick = { direction ->
+                  if (currentCanSwipe) {
+                    dismissCardAnimated(direction, advanceAction = currentIsAdvance)
+                  }
+                },
                 cardGestureModifier = Modifier.pointerInput(currentCard.cardId) {
                   val tracker = VelocityTracker()
                   var crossedThreshold = false
@@ -411,11 +422,11 @@ fun BlunderDrillScreen(
                       if (!currentCanSwipe) return@detectHorizontalDragGestures
                       val vx = tracker.calculateVelocity().x
                       val curX = offsetX.value
-                      val threshold = (cardWidthPx * 0.27f).coerceAtLeast(with(density) { 84.dp.toPx() })
+                      val threshold = (cardWidthPx * 0.25f).coerceAtLeast(with(density) { 72.dp.toPx() })
                       val shouldDismiss = abs(curX) >= threshold ||
-                        (abs(vx) > 950f && abs(curX) > with(density) { 24.dp.toPx() })
+                        (abs(vx) > 620f && abs(curX) > with(density) { 18.dp.toPx() })
                       if (shouldDismiss) {
-                        val dir = if (abs(vx) > 350f) vx else curX
+                        val dir = if (abs(vx) > 260f) vx else curX
                         dismissCardAnimated(dir, advanceAction = currentIsAdvance)
                       } else {
                         swipeScope.launch {
@@ -541,6 +552,7 @@ private fun SwipeableMistakeCardDeck(
   onDragMove: (Int, Int) -> Unit,
   onBoardAnimatingChanged: (Boolean) -> Unit,
   onCardWidthChanged: (Float) -> Unit,
+  onFastBoardFlick: (Float) -> Unit,
   cardGestureModifier: Modifier,
   modifier: Modifier = Modifier,
 ) {
@@ -1034,10 +1046,41 @@ private fun SwipeableMistakeCardDeck(
           }
 
           // Interactive chess board embedded inside the card
+          val currentOnFastBoardFlick by rememberUpdatedState(onFastBoardFlick)
           Box(
             modifier = Modifier
               .fillMaxWidth()
-              .height(boardSize),
+              .height(boardSize)
+              .pointerInput(card.cardId, isDismissing) {
+                if (isDismissing) return@pointerInput
+                val minFlickDistancePx = 44.dp.toPx()
+                val minFlickVelocityPxPerSec = 950f
+                awaitEachGesture {
+                  val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                  val tracker = VelocityTracker()
+                  tracker.addPosition(down.uptimeMillis, down.position)
+                  var flicked = false
+                  while (true) {
+                    val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                    if (!flicked) {
+                      val dx = change.position.x - down.position.x
+                      val dy = change.position.y - down.position.y
+                      val vx = tracker.calculateVelocity().x
+                      val stronglyHorizontal = abs(dx) > abs(dy) * 2.1f
+                      if (stronglyHorizontal && abs(dx) >= minFlickDistancePx && abs(vx) >= minFlickVelocityPxPerSec) {
+                        flicked = true
+                        change.consume()
+                        currentOnFastBoardFlick(vx)
+                      }
+                    } else {
+                      change.consume()
+                    }
+                    if (!change.pressed) break
+                  }
+                }
+              },
             contentAlignment = Alignment.Center,
           ) {
             val isBoardInteractive = !isDismissing &&
@@ -1068,14 +1111,10 @@ private fun SwipeableMistakeCardDeck(
           }
         }
 
-        // Floating swipe stamp badge when dragging past slop
-        if (swipeBadgeAlpha > 0.02f) {
+        // Floating swipe stamp badge when advancing (no badge shown when skipping)
+        if (swipeBadgeAlpha > 0.02f && isAdvanceSwipe) {
           val isSwipingRight = offsetX >= 0f
-          val stampLabel = when {
-            isAdvanceSwipe && state.queue.size <= 1 -> "FINISH"
-            isAdvanceSwipe -> "NEXT"
-            else -> "SKIP"
-          }
+          val stampLabel = if (state.queue.size <= 1) "FINISH" else "NEXT"
           Surface(
             color = swipeActionTint.copy(alpha = 0.92f),
             shape = chipShape,

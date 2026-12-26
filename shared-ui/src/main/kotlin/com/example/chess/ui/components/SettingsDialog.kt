@@ -59,6 +59,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -138,7 +140,13 @@ fun SettingsDialog(
   val style = KnightLabTheme.style
   val platformUi = PlatformUi.current
   val clipboardManager = LocalClipboardManager.current
-  var activePage by remember { mutableStateOf(SettingsPage.MAIN) }
+  val pageSaver = remember {
+    Saver<SettingsPage, String>(
+      save = { it.name },
+      restore = { raw -> runCatching { SettingsPage.valueOf(raw) }.getOrDefault(SettingsPage.MAIN) },
+    )
+  }
+  var activePage by rememberSaveable(stateSaver = pageSaver) { mutableStateOf(SettingsPage.MAIN) }
   var failureLogsText by remember { mutableStateOf(platformUi.readFailureLogs()) }
   var copiedFailureLogs by remember { mutableStateOf(false) }
   var copiedSamplePgn by remember { mutableStateOf(false) }
@@ -175,6 +183,7 @@ fun SettingsDialog(
 
   ThemedPagedOverlay(
     activePage = activePage,
+    mode = ThemedDialogMode.FULL_SCREEN,
     isRootPage = { it == SettingsPage.MAIN },
     pageTitle = { page ->
       if (page == SettingsPage.FAILURE_LOGS && logEntryCount > 0) {

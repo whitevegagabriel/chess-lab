@@ -60,6 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -503,7 +504,7 @@ fun AnalysisScreen(
 ) {
   PlatformBackHandler(onBack = onNavigateBack)
   val style = KnightLabTheme.style
-  var showSettingsDialog by remember { mutableStateOf(false) }
+  var showSettingsDialog by rememberSaveable { mutableStateOf(false) }
 
   val activeMainPly = if (state.isExploring) state.branchBasePly else state.selectedPly
   val selectedAnalyzed = state.analyzedMoves.firstOrNull { it.ply == activeMainPly }
@@ -548,15 +549,15 @@ fun AnalysisScreen(
   val canJumpEnd = state.isExploring || state.selectedPly < state.moves.size
 
   KnightLabBackdrop(
-    modifier = modifier
-      .windowInsetsPadding(WindowInsets.statusBars)
-      .windowInsetsPadding(WindowInsets.navigationBars),
+    modifier = modifier,
   ) {
     Column(
       modifier = Modifier
         .widthIn(max = 600.dp)
         .fillMaxSize()
-        .align(Alignment.TopCenter),
+        .align(Alignment.TopCenter)
+        .windowInsetsPadding(WindowInsets.statusBars)
+        .windowInsetsPadding(WindowInsets.navigationBars),
     ) {
       // Compact Top Bar
       Row(
