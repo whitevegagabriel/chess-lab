@@ -2256,6 +2256,13 @@ class ChessViewModel(
         }
         val absIndex = (snapshot.branchBasePly + playedMove.ply - 1)
           .coerceAtLeast(0)
+        val prevAnalyzed = if (targetExplorationPly > 1) {
+          snapshot.explorationAnalyzedMoves.firstOrNull { it.ply == playedMove.ply - 1 }
+        } else if (snapshot.branchBasePly > 0) {
+          snapshot.analyzedMoves.getOrNull(snapshot.branchBasePly - 1)
+        } else {
+          null
+        }
         analyzer.classifyWithSameRootVerification(
           move = playedMove,
           beforeSearch = beforeSearch,
@@ -2263,6 +2270,8 @@ class ChessViewModel(
           moveIndexInGame = absIndex,
           openingBookEntry = null,
           profile = engine.engineProfile,
+          previousMoveQuality = prevAnalyzed?.quality,
+          previousEvalBeforeWhiteCp = prevAnalyzed?.evalBeforeWhiteCp,
         )
       } else {
         null

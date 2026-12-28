@@ -1661,4 +1661,72 @@ class ChessEngineAndAnalyzerTest {
     assertTrue(base.copy(showMoveRatings = false).resolvePulseHighlightSquares(hungPiece).isEmpty())
     assertTrue(base.resolvePulseHighlightSquares(positionalSlip).isEmpty())
   }
+
+  @Test
+  fun missRequiresOpponentMistakeAndDoesNotMaskBlunders() {
+    val startFen = Board().fen
+    val afterE4 = Board().apply { doMove(ChessHelpers.uciToMove("e2e4", Side.WHITE)!!, true) }.fen
+    val move = MoveRecord(ply = 15, san = "Nf3", uci = "g1f3", fenBefore = startFen, fenAfter = afterE4, isWhiteMove = true)
+    val dummyEngine = object : com.example.chess.engine.ChessEngine {
+      override val supportsMultiPv: Boolean = true
+      override suspend fun findBestMove(fen: String, depth: Int, timeLimitMs: Long) =
+        com.example.chess.engine.EngineSearchResult("e2e4", 0, 0, listOf("e2e4"))
+      override suspend fun evaluatePosition(fen: String, depth: Int, timeLimitMs: Long) = findBestMove(fen, depth, timeLimitMs)
+      override suspend fun evaluatePositionMultiPv(fen: String, depth: Int, timeLimitMs: Long, multiPv: Int) = findBestMove(fen, depth, timeLimitMs)
+      override suspend fun chooseBotMove(fen: String, preset: DifficultyPreset) = findBestMove(fen, 1, 100L)
+      override suspend fun chooseBotMove(fen: String, level: com.example.chess.model.BotDifficulty) = findBestMove(fen, 1, 100L)
+    }
+    val analyzer = BlunderAnalyzer(dummyEngine)
+
+    // 1. Equal (0) -> opp blundered (+300) -> quiet move back to 0 = MISS
+    val equalMissedPunish = analyzer.classifySingleMove(
+      move = move,
+      beforeSearch = com.example.chess.engine.EngineSearchResult("d2d4", 300, 300, listOf("d2d4")),
+      afterSearch = com.example.chess.engine.EngineSearchResult("e7e5", 0, 0, listOf("e7e5")),
+      previousMoveQuality = MoveQuality.BLUNDER,
+      previousEvalBeforeWhiteCp = 0,
+    )
+    assertEquals(MoveQuality.MISS, equalMissedPunish.quality)
+    assertTrue(equalMissedPunish.explanation.contains("punish", ignoreCase = true))
+
+    // 2. Equal (0) -> opp blundered (+300) -> mover hangs queen (-500) = BLUNDER, not MISS
+    val selfBlunderAfterOppBlunder = analyzer.classifySingleMove(
+      move = move,
+      beforeSearch = com.example.chess.engine.EngineSearchResult("d2d4", 300, 300, listOf("d2d4")),
+      afterSearch = com.example.chess.engine.EngineSearchResult("e7e5", -500, 500, listOf("e7e5")),
+      previousMoveQuality = MoveQuality.BLUNDER,
+      previousEvalBeforeWhiteCp = 0,
+    )
+    assertEquals(MoveQuality.BLUNDER, selfBlunderAfterOppBlunder.quality)
+
+    // 3. Losing (-500) -> opp blundered rook (-100) -> mover misses it (-500) = MISS
+    val losingMissedPunish = analyzer.classifySingleMove(
+      move = move,
+      beforeSearch = com.example.chess.engine.EngineSearchResult("d2d4", -100, -100, listOf("d2d4")),
+      afterSearch = com.example.chess.engine.EngineSearchResult("e7e5", -500, 500, listOf("e7e5")),
+      previousMoveQuality = MoveQuality.BLUNDER,
+      previousEvalBeforeWhiteCp = -500,
+    )
+    assertEquals(MoveQuality.MISS, losingMissedPunish.quality)
+
+    // 4. Winning (+550) -> opp blunders into mate-in-1 (+9998) -> mover stays up (+550) = MISS (not swallowed by GOOD)
+    val missedMateAfterOppBlunder = analyzer.classifySingleMove(
+      move = move,
+      beforeSearch = com.example.chess.engine.EngineSearchResult("d2d4", 9998, 9998, listOf("d2d4"), isMateScore = true, mateInPlies = 1),
+      afterSearch = com.example.chess.engine.EngineSearchResult("e7e5", 550, -550, listOf("e7e5")),
+      previousMoveQuality = MoveQuality.BLUNDER,
+      previousEvalBeforeWhiteCp = 550,
+    )
+    assertEquals(MoveQuality.MISS, missedMateAfterOppBlunder.quality)
+
+    // 5. Opponent did NOT err -> quiet error by mover is MISTAKE/BLUNDER, never MISS
+    val ownMistakeNoOppError = analyzer.classifySingleMove(
+      move = move,
+      beforeSearch = com.example.chess.engine.EngineSearchResult("d2d4", 300, 300, listOf("d2d4")),
+      afterSearch = com.example.chess.engine.EngineSearchResult("e7e5", 0, 0, listOf("e7e5")),
+      previousMoveQuality = MoveQuality.GOOD,
+      previousEvalBeforeWhiteCp = 300,
+    )
+    assertEquals(MoveQuality.BLUNDER, ownMistakeNoOppError.quality)
+  }
 }

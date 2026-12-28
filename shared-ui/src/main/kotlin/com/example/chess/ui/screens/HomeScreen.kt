@@ -1911,36 +1911,6 @@ private fun SavedGameRow(
             modifier = Modifier.testTag("toggle_review_${game.id}"),
           )
 
-          if (game.mode == GameMode.IMPORTED_PGN) {
-            HorizontalDivider(thickness = 1.dp, color = style.hairline)
-            ReviewSide.entries.forEach { side ->
-              val selected = game.resolvedReviewSides == side
-              DropdownMenuItem(
-                text = {
-                  Text(
-                    text = "Played as ${side.label}",
-                    color = style.textPrimary,
-                  )
-                },
-                trailingIcon = if (selected) {
-                  {
-                    Icon(
-                      imageVector = Icons.Outlined.Check,
-                      contentDescription = null,
-                      tint = style.accentPrimary,
-                      modifier = Modifier.size(18.dp),
-                    )
-                  }
-                } else null,
-                onClick = {
-                  menuExpanded = false
-                  onSetReviewSides(side)
-                },
-                modifier = Modifier.testTag("game_side_${game.id}_${side.name.lowercase()}"),
-              )
-            }
-          }
-
           HorizontalDivider(thickness = 1.dp, color = style.hairline)
         }
         DropdownMenuItem(

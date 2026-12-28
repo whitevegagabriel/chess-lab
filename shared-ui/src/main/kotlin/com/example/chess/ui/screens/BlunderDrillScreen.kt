@@ -982,7 +982,8 @@ private fun SwipeableMistakeCardDeck(
                 }
                 if (phase == DrillCardPhase.RESOLVED_FAIL) {
                   Text(
-                    text = "Not quite — want to try again?",
+                    text = grade?.feedbackDetail?.takeIf { it.isNotBlank() }
+                      ?: "Try another move?",
                     style = MaterialTheme.typography.bodySmall,
                     color = style.textPrimary,
                   )

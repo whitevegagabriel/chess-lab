@@ -14,6 +14,7 @@ import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Side
 import com.example.chess.platform.formatTenths
 import com.github.bhlangonijr.chesslib.move.Move
+import kotlin.math.abs
 
 enum class DrillOutcome {
   CLEAN_PASS,
@@ -30,6 +31,7 @@ enum class DrillQueueAction {
 
 data class DrillAttemptGrade(
   val outcome: DrillOutcome,
+  val quality: MoveQuality,
   val isBestMove: Boolean,
   val isRepeatedBlunder: Boolean,
   val playedSan: String,
@@ -47,7 +49,6 @@ object BlunderDrillManager {
   const val ONE_DAY_MS = 24L * 60L * 60L * 1000L
   const val THREE_DAYS_MS = 3L * ONE_DAY_MS
   const val MASTERED_INTERVAL_MS = 3650L * ONE_DAY_MS
-  private const val MAX_ACCEPTABLE_CP_LOSS = 85
 
   /**
    * Extracts drill cards strictly from persisted games that have completed analysis.
@@ -64,13 +65,19 @@ object BlunderDrillManager {
       if (!game.isMistakeReviewEnabled) continue
       val analysis = game.analysis ?: continue
       val gameLabel = formatGameLabel(game, ratingScale)
-      for (move in analysis) {
+      for ((analysisIdx, move) in analysis.withIndex()) {
         if (!game.isHighlightedMove(move)) continue
         if (!threshold.matches(move.quality)) continue
         val bestUci = move.bestMoveUci?.takeIf { it.length >= 4 } ?: continue
         val bestSan = move.bestMoveSan ?: bestUci
 
         val prevOpponentMove = if (move.ply >= 2) game.moves.getOrNull(move.ply - 2) else null
+        val prevAnalyzed = if (analysisIdx > 0) {
+          analysis[analysisIdx - 1].takeIf { it.ply == move.ply - 1 }
+        } else {
+          null
+        }
+        val cachedBefore = game.positionEvals?.get(move.fenBefore)
         val oppFrom = prevOpponentMove?.uci?.takeIf { it.length >= 4 }
           ?.let { ChessHelpers.uciSquareToIndex(it.substring(0, 2)) }
         val oppTo = prevOpponentMove?.uci?.takeIf { it.length >= 4 }
@@ -103,6 +110,11 @@ object BlunderDrillManager {
             opponentLastMoveSan = prevOpponentMove?.san,
             gameContextLabel = "$gameLabel • Move ${(move.ply + 1) / 2}",
             opponentBotElo = game.resolvedBotBaseElo,
+            previousMoveQuality = prevAnalyzed?.quality,
+            previousEvalBeforeWhiteCp = prevAnalyzed?.evalBeforeWhiteCp,
+            beforeIsMateScore = cachedBefore?.isMateScore ?: (abs(move.evalBeforeWhiteCp) > 5000),
+            beforeMateInPlies = cachedBefore?.mateInPlies,
+            secondBestScoreWhiteCp = cachedBefore?.secondBestScoreWhiteCp,
           ),
         )
       }
@@ -333,142 +345,143 @@ object BlunderDrillManager {
     check(board.doMove(move, true)) { "Illegal drill move: $playedUci" }
     val fenAfter = board.fen
 
-    // Repeating the exact same blunder is an immediate failure regardless of engine depth.
-    if (playedUci == card.playerMovedUci) {
-      return DrillAttemptGrade(
-        outcome = DrillOutcome.FAILED,
-        isBestMove = false,
-        isRepeatedBlunder = true,
-        playedSan = playedSan,
-        playedUci = playedUci,
-        fenAfterAttempt = fenAfter,
-        evalAfterWhiteCp = card.evalAfterWhiteCp,
-        evalLossCp = card.cpLoss,
-        refutationSan = card.refutationPvSan.firstOrNull(),
-        refutationUci = card.refutationPvUci.firstOrNull(),
-        feedbackHeadline = "Same ${card.quality.label.lowercase()}: $playedSan",
-        feedbackDetail = "Try another move?",
-      )
-    }
-
-    // Immediate checkmate or matching the analyzed engine best move always succeeds cleanly (unless hinted).
-    if (board.isMated || playedUci == card.bestMoveUci) {
-      val verdictOutcome = if (usedHint) DrillOutcome.HINT_SOLVED else DrillOutcome.CLEAN_PASS
-      val mateScore = if (board.isMated) {
-        if (card.isWhiteToMove) 9999 else -9999
-      } else {
-        card.evalBeforeWhiteCp
-      }
-      return DrillAttemptGrade(
-        outcome = verdictOutcome,
-        isBestMove = true,
-        isRepeatedBlunder = false,
-        playedSan = playedSan,
-        playedUci = playedUci,
-        fenAfterAttempt = fenAfter,
-        evalAfterWhiteCp = mateScore,
-        evalLossCp = 0,
-        feedbackHeadline = if (usedHint) {
-          "Best: $playedSan (hint)"
-        } else {
-          "Best: $playedSan"
-        },
-        feedbackDetail = if (usedHint) {
-          "Re-queued so you can solve without hints."
-        } else {
-          ""
-        },
-      )
-    }
-
-    val afterEval = BlunderAnalyzer.evaluatePositionWithRetry(
-      engine = engine,
-      fen = fenAfter,
-      depth = engine.recommendedBranchDepth,
-      timeLimitMs = 280L,
-      maxRetries = 1,
+    val isMateBefore = card.beforeIsMateScore || abs(card.evalBeforeWhiteCp) > 5000
+    val beforeSearch = EngineSearchResult(
+      bestMoveUci = card.bestMoveUci,
+      scoreWhiteCp = card.evalBeforeWhiteCp,
+      scoreSideToMoveCp = if (card.isWhiteToMove) card.evalBeforeWhiteCp else -card.evalBeforeWhiteCp,
+      pvUci = card.bestPvUci.ifEmpty { listOf(card.bestMoveUci) },
+      isMateScore = isMateBefore,
+      mateInPlies = card.beforeMateInPlies,
+      secondBestScoreWhiteCp = card.secondBestScoreWhiteCp,
     )
 
-    val evalLoss = if (card.isWhiteToMove) {
-      (card.evalBeforeWhiteCp - afterEval.scoreWhiteCp).coerceAtLeast(0)
+    val evalTimeLimitMs = if (engine.engineProfile.safetyMovetimeMs > 0L) {
+      engine.engineProfile.safetyMovetimeMs
     } else {
-      (afterEval.scoreWhiteCp - card.evalBeforeWhiteCp).coerceAtLeast(0)
+      600L
     }
 
-    val allowsMateAgainstMover = afterEval.isMateScore &&
-      ((card.isWhiteToMove && afterEval.scoreWhiteCp < -5000) ||
-        (!card.isWhiteToMove && afterEval.scoreWhiteCp > 5000))
-
-    val isSoundMove = if (allowsMateAgainstMover) {
-      false
-    } else when (card.quality) {
-      MoveQuality.EXCELLENT -> evalLoss <= 8 && evalLoss < card.cpLoss
-      MoveQuality.GOOD -> evalLoss <= 25 && evalLoss < card.cpLoss
-      MoveQuality.INACCURACY -> evalLoss < minOf(MAX_ACCEPTABLE_CP_LOSS, (card.cpLoss * 0.65).toInt().coerceAtLeast(35))
-      else -> evalLoss < MAX_ACCEPTABLE_CP_LOSS &&
-        evalLoss <= (card.cpLoss * 0.6).toInt().coerceAtLeast(MAX_ACCEPTABLE_CP_LOSS - 1)
+    val afterSearch = when {
+      board.isMated -> {
+        val mateWhiteCp = if (card.isWhiteToMove) 9999 else -9999
+        EngineSearchResult(
+          bestMoveUci = null,
+          scoreWhiteCp = mateWhiteCp,
+          scoreSideToMoveCp = -9999,
+          pvUci = emptyList(),
+          isMateScore = true,
+          mateInPlies = 0,
+        )
+      }
+      playedUci == card.bestMoveUci -> {
+        EngineSearchResult(
+          bestMoveUci = card.bestPvUci.getOrNull(1),
+          scoreWhiteCp = card.evalBeforeWhiteCp,
+          scoreSideToMoveCp = if (card.isWhiteToMove) -card.evalBeforeWhiteCp else card.evalBeforeWhiteCp,
+          pvUci = card.bestPvUci.drop(1),
+          isMateScore = isMateBefore,
+          mateInPlies = card.beforeMateInPlies?.let { (it - 1).coerceAtLeast(0) },
+        )
+      }
+      else -> {
+        BlunderAnalyzer.evaluatePositionWithRetry(
+          engine = engine,
+          fen = fenAfter,
+          depth = engine.recommendedBranchDepth,
+          timeLimitMs = evalTimeLimitMs,
+          maxRetries = 1,
+        )
+      }
     }
 
-    if (isSoundMove) {
-      val isPracticallyBest = evalLoss <= 20
-      val verdictOutcome = if (usedHint) DrillOutcome.HINT_SOLVED else DrillOutcome.CLEAN_PASS
-      val headline = when {
-        usedHint -> "Sound: $playedSan (hint)"
-        isPracticallyBest -> "Strong: $playedSan"
-        else -> "Sound: $playedSan"
-      }
-      val detail = if (usedHint) {
-        "Re-queued so you can solve without hints."
-      } else {
-        ""
-      }
-      return DrillAttemptGrade(
-        outcome = verdictOutcome,
-        isBestMove = isPracticallyBest,
-        isRepeatedBlunder = false,
-        playedSan = playedSan,
-        playedUci = playedUci,
-        fenAfterAttempt = fenAfter,
-        evalAfterWhiteCp = afterEval.scoreWhiteCp,
-        evalLossCp = evalLoss,
-        feedbackHeadline = headline,
-        feedbackDetail = detail,
+    val record = com.example.chess.model.MoveRecord(
+      ply = card.ply,
+      san = playedSan,
+      uci = playedUci,
+      fenBefore = card.fenBefore,
+      fenAfter = fenAfter,
+      isWhiteMove = card.isWhiteToMove,
+    )
+
+    val analyzer = BlunderAnalyzer(engine)
+    val analyzed = analyzer.classifyWithSameRootVerification(
+      move = record,
+      beforeSearch = beforeSearch,
+      afterSearch = afterSearch,
+      moveIndexInGame = (card.ply - 1).coerceAtLeast(0),
+      openingBookEntry = null,
+      profile = engine.engineProfile.copy(depth = engine.recommendedBranchDepth),
+      previousMoveQuality = card.previousMoveQuality,
+      previousEvalBeforeWhiteCp = card.previousEvalBeforeWhiteCp,
+    )
+
+    val quality = analyzed.quality
+    val moverHadForcedMate = isMateBefore &&
+      ((card.isWhiteToMove && card.evalBeforeWhiteCp > 5000) ||
+        (!card.isWhiteToMove && card.evalBeforeWhiteCp < -5000))
+    val moverFoundForcedMate = board.isMated ||
+      (card.isWhiteToMove && analyzed.evalAfterWhiteCp > 5000) ||
+      (!card.isWhiteToMove && analyzed.evalAfterWhiteCp < -5000)
+
+    val isPassingQuality = when (card.quality) {
+      MoveQuality.EXCELLENT -> quality == MoveQuality.BEST || quality == MoveQuality.GREAT
+      MoveQuality.GOOD -> quality == MoveQuality.BEST || quality == MoveQuality.GREAT || quality == MoveQuality.EXCELLENT
+      else -> quality == MoveQuality.BEST || quality == MoveQuality.GREAT || quality == MoveQuality.EXCELLENT || quality == MoveQuality.GOOD
+    }
+
+    val passed = board.isMated || playedUci == card.bestMoveUci || (
+      isPassingQuality && (!moverHadForcedMate || moverFoundForcedMate)
       )
+
+    val outcome = when {
+      !passed -> DrillOutcome.FAILED
+      usedHint -> DrillOutcome.HINT_SOLVED
+      else -> DrillOutcome.CLEAN_PASS
     }
 
-    val refUci = afterEval.bestMoveUci
-    val refSan = if (refUci != null) {
-      val refBoard = Board().apply { loadFromFen(fenAfter) }
-      val m = ChessHelpers.uciToMove(refUci, refBoard.sideToMove)
-      if (m != null) ChessHelpers.computeSan(refBoard, m) else refUci
-    } else null
+    val isBestLike = quality == MoveQuality.BEST || quality == MoveQuality.GREAT || board.isMated
+    val isRepeatedMove = !passed && playedUci == card.playerMovedUci
+    val refSan = analyzed.refutationPvSan.firstOrNull()
+    val refUci = analyzed.refutationPvUci.firstOrNull()
 
-    val pawnsLost = formatTenths(evalLoss / 100.0)
-    val failDetail = buildString {
-      if (allowsMateAgainstMover) {
-        append("Allows forced checkmate")
-      } else {
-        append("Loses ~$pawnsLost pawns")
+    val headline = when {
+      passed && usedHint -> "${quality.label}: $playedSan (hint)"
+      else -> "${quality.label}: $playedSan"
+    }
+
+    val detail = when {
+      passed && usedHint -> "Re-queued so you can solve without hints."
+      passed -> ""
+      analyzed.explanation.isNotBlank() -> analyzed.explanation
+      moverHadForcedMate && !moverFoundForcedMate -> "Missed the forced checkmate."
+      isRepeatedMove -> "Same move played in the game."
+      else -> {
+        val pawnsLost = formatTenths(analyzed.cpLoss / 100.0)
+        buildString {
+          append("Loses ~$pawnsLost pawns")
+          if (refSan != null) {
+            append(" after $refSan")
+          }
+          append(".")
+        }
       }
-      if (refSan != null) {
-        append(" after $refSan")
-      }
-      append(".")
     }
 
     return DrillAttemptGrade(
-      outcome = DrillOutcome.FAILED,
-      isBestMove = false,
-      isRepeatedBlunder = false,
+      outcome = outcome,
+      quality = quality,
+      isBestMove = isBestLike,
+      isRepeatedBlunder = isRepeatedMove,
       playedSan = playedSan,
       playedUci = playedUci,
       fenAfterAttempt = fenAfter,
-      evalAfterWhiteCp = afterEval.scoreWhiteCp,
-      evalLossCp = evalLoss,
+      evalAfterWhiteCp = analyzed.evalAfterWhiteCp,
+      evalLossCp = analyzed.cpLoss,
       refutationSan = refSan,
       refutationUci = refUci,
-      feedbackHeadline = "$playedSan still runs into trouble",
-      feedbackDetail = failDetail,
+      feedbackHeadline = headline,
+      feedbackDetail = detail,
     )
   }
 

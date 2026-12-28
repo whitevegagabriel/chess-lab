@@ -87,7 +87,7 @@ class BlunderAnalyzer(
 ) {
 
   companion object {
-    const val CURRENT_ANALYSIS_VERSION = 11
+    const val CURRENT_ANALYSIS_VERSION = 13
     const val ANALYSIS_DEPTH = 12
     const val ANALYSIS_TIME_LIMIT_MS = 0L
     const val MAX_STEP_RETRIES = 2
@@ -341,10 +341,12 @@ class BlunderAnalyzer(
     }
 
     var stillInBook = true
+    var previousMoveQuality: MoveQuality? = null
     if (effectivePool == null || effectivePool.effectiveMaxWorkers <= 1) {
       return@withContext moves.mapIndexed { index, move ->
         val beforeSearch = resultsByFen[index]
         val afterSearch = resultsByFen[index + 1]
+        val previousEvalBeforeWhiteCp = if (index > 0) resultsByFen[index - 1].scoreWhiteCp else null
         val bookEntry = if (stillInBook && index < OpeningBook.MAX_BOOK_PLIES) {
           OpeningBook.lookupMove(move.fenBefore, move.uci)
         } else {
@@ -357,10 +359,13 @@ class BlunderAnalyzer(
           moveIndexInGame = index,
           openingBookEntry = bookEntry,
           profile = effectiveProfile,
+          previousMoveQuality = previousMoveQuality,
+          previousEvalBeforeWhiteCp = previousEvalBeforeWhiteCp,
         )
         if (classified.quality != MoveQuality.BOOK) {
           stillInBook = false
         }
+        previousMoveQuality = classified.quality
         classified
       }
     }
@@ -369,9 +374,11 @@ class BlunderAnalyzer(
     val rawBookEntries = arrayOfNulls<OpeningBookEntry>(moves.size)
     val verifyCandidates = mutableListOf<Pair<Int, String>>()
     var possibleStillInBook = true
+    var previousInitialQuality: MoveQuality? = null
     for ((index, move) in moves.withIndex()) {
       val beforeSearch = resultsByFen[index]
       val afterSearch = resultsByFen[index + 1]
+      val previousEvalBeforeWhiteCp = if (index > 0) resultsByFen[index - 1].scoreWhiteCp else null
       val rawBook = if (possibleStillInBook && index < OpeningBook.MAX_BOOK_PLIES) {
         OpeningBook.lookupMove(move.fenBefore, move.uci)
       } else {
@@ -384,6 +391,8 @@ class BlunderAnalyzer(
         afterSearch = afterSearch,
         moveIndexInGame = index,
         openingBookEntry = rawBook,
+        previousMoveQuality = previousInitialQuality,
+        previousEvalBeforeWhiteCp = previousEvalBeforeWhiteCp,
       )
       val initialNoBook = if (rawBook != null) {
         classifySingleMove(
@@ -392,6 +401,8 @@ class BlunderAnalyzer(
           afterSearch = afterSearch,
           moveIndexInGame = index,
           openingBookEntry = null,
+          previousMoveQuality = previousInitialQuality,
+          previousEvalBeforeWhiteCp = previousEvalBeforeWhiteCp,
         )
       } else {
         initialWithBook
@@ -424,6 +435,7 @@ class BlunderAnalyzer(
       if (!canStayInBook) {
         possibleStillInBook = false
       }
+      previousInitialQuality = initialWithBook.quality
     }
 
     // Phase 2b: Fetch independent same-root search comparisons concurrently across the worker pool.
@@ -459,6 +471,8 @@ class BlunderAnalyzer(
     for ((index, move) in moves.withIndex()) {
       val beforeSearch = resultsByFen[index]
       val afterSearch = resultsByFen[index + 1]
+      val previousQuality = finalResults.lastOrNull()?.quality
+      val previousEvalBeforeWhiteCp = if (index > 0) resultsByFen[index - 1].scoreWhiteCp else null
       val bookEntry = if (stillInBook && index < OpeningBook.MAX_BOOK_PLIES) {
         rawBookEntries[index]
       } else {
@@ -470,6 +484,8 @@ class BlunderAnalyzer(
         afterSearch = afterSearch,
         moveIndexInGame = index,
         openingBookEntry = bookEntry,
+        previousMoveQuality = previousQuality,
+        previousEvalBeforeWhiteCp = previousEvalBeforeWhiteCp,
       )
       val wantsVerify = shouldRunSameRootVerification(
         targetEngine = engine,
@@ -486,6 +502,8 @@ class BlunderAnalyzer(
           afterSearch = verifiedPair.second,
           moveIndexInGame = index,
           openingBookEntry = bookEntry,
+          previousMoveQuality = previousQuality,
+          previousEvalBeforeWhiteCp = previousEvalBeforeWhiteCp,
         )
       } else {
         initial
@@ -510,6 +528,8 @@ class BlunderAnalyzer(
     moveIndexInGame: Int = (move.ply - 1).coerceAtLeast(0),
     openingBookEntry: OpeningBookEntry? = null,
     profile: EngineProfileSpec = engine.engineProfile,
+    previousMoveQuality: MoveQuality? = null,
+    previousEvalBeforeWhiteCp: Int? = null,
   ): AnalyzedMove {
     val initial = classifySingleMove(
       move = move,
@@ -517,6 +537,8 @@ class BlunderAnalyzer(
       afterSearch = afterSearch,
       moveIndexInGame = moveIndexInGame,
       openingBookEntry = openingBookEntry,
+      previousMoveQuality = previousMoveQuality,
+      previousEvalBeforeWhiteCp = previousEvalBeforeWhiteCp,
     )
     val bestUci = shouldRunSameRootVerification(
       targetEngine = engine,
@@ -536,6 +558,8 @@ class BlunderAnalyzer(
       profile = profile,
       bestUci = bestUci,
       initial = initial,
+      previousMoveQuality = previousMoveQuality,
+      previousEvalBeforeWhiteCp = previousEvalBeforeWhiteCp,
     )
   }
 
@@ -554,10 +578,16 @@ class BlunderAnalyzer(
     val wpBefore = winProbForMover(beforeSearch.scoreWhiteCp, move.isWhiteMove)
     val wpAfter = winProbForMover(afterSearch.scoreWhiteCp, move.isWhiteMove)
     val rawEpLoss = (wpBefore - wpAfter).coerceAtLeast(0.0)
+    val moverMateBefore = beforeSearch.isMateScore &&
+      ((move.isWhiteMove && beforeSearch.scoreWhiteCp > 5000) ||
+        (!move.isWhiteMove && beforeSearch.scoreWhiteCp < -5000))
+    val moverEvalAfterCp = if (move.isWhiteMove) afterSearch.scoreWhiteCp else -afterSearch.scoreWhiteCp
+    val moverMateAfter = afterSearch.isMateScore && moverEvalAfterCp > 5000
     val shouldVerify = initial.quality == MoveQuality.INACCURACY ||
       initial.quality == MoveQuality.MISTAKE ||
       initial.quality == MoveQuality.MISS ||
-      rawEpLoss in 0.025..0.18
+      rawEpLoss in 0.025..0.18 ||
+      (moverMateBefore && !moverMateAfter)
     return if (shouldVerify) bestUci else null
   }
 
@@ -612,6 +642,8 @@ class BlunderAnalyzer(
     profile: EngineProfileSpec,
     bestUci: String,
     initial: AnalyzedMove,
+    previousMoveQuality: MoveQuality? = null,
+    previousEvalBeforeWhiteCp: Int? = null,
   ): AnalyzedMove {
     val pair = fetchSameRootVerifiedPair(
       targetEngine = targetEngine,
@@ -626,6 +658,8 @@ class BlunderAnalyzer(
       afterSearch = pair.second,
       moveIndexInGame = moveIndexInGame,
       openingBookEntry = openingBookEntry,
+      previousMoveQuality = previousMoveQuality,
+      previousEvalBeforeWhiteCp = previousEvalBeforeWhiteCp,
     )
   }
 
@@ -635,6 +669,8 @@ class BlunderAnalyzer(
     afterSearch: EngineSearchResult,
     moveIndexInGame: Int = (move.ply - 1).coerceAtLeast(0),
     openingBookEntry: OpeningBookEntry? = null,
+    previousMoveQuality: MoveQuality? = null,
+    previousEvalBeforeWhiteCp: Int? = null,
   ): AnalyzedMove {
     val isBestMove = move.uci == beforeSearch.bestMoveUci
     val rawCpLoss = if (move.isWhiteMove) {
@@ -721,9 +757,15 @@ class BlunderAnalyzer(
           foundUniqueForcedMate
         )
 
-    val hadWinningOpportunity = wpBeforeMover >= 0.72 ||
-      (beforeSearch.isMateScore && (if (move.isWhiteMove) beforeSearch.scoreWhiteCp > 5000 else beforeSearch.scoreWhiteCp < -5000))
-    val stayedNonLosing = wpAfterMover >= 0.42
+    val opponentMadeMistake = previousMoveQuality == MoveQuality.MISTAKE ||
+      previousMoveQuality == MoveQuality.BLUNDER
+    val missedForcedMate = moverMateBefore && !moverMateAfter
+    val wpPrevBeforeMover = previousEvalBeforeWhiteCp?.let { winProbForMover(it, move.isWhiteMove) }
+    val netDropBelowPrev = wpPrevBeforeMover?.let { it - wpAfterMover } ?: 0.0
+    val didNotWorsenOwnPosition = netDropBelowPrev < 0.12
+    val missedOpponentMistake = opponentMadeMistake &&
+      didNotWorsenOwnPosition &&
+      (epLoss >= 0.145 || missedForcedMate)
     val alreadyDecisivelyWinning = wpAfterMover >= 0.85 && !blunderedIntoMate
 
     // Expected Points error thresholds (~55 cp inaccuracy, ~160 cp mistake near equal)
@@ -733,10 +775,10 @@ class BlunderAnalyzer(
     val quality = when {
       isBookMove -> MoveQuality.BOOK
       isOnlyStrongMove -> MoveQuality.GREAT
-      isBestMove || epLoss <= 0.006 -> MoveQuality.BEST
+      isBestMove -> MoveQuality.BEST
       blunderedIntoMate -> MoveQuality.BLUNDER
+      missedOpponentMistake -> MoveQuality.MISS
       alreadyDecisivelyWinning -> MoveQuality.GOOD
-      hadWinningOpportunity && stayedNonLosing && epLoss >= 0.165 -> MoveQuality.MISS
       epLoss >= 0.240 -> MoveQuality.BLUNDER
       epLoss >= mistakeThreshold -> MoveQuality.MISTAKE
       epLoss >= inaccuracyThreshold -> MoveQuality.INACCURACY
@@ -951,7 +993,7 @@ class BlunderAnalyzer(
     val bestMove = beforeSearch.bestMoveUci?.let { ChessHelpers.uciToMove(it, moverSide) }
     val bestDestIdx = bestMove?.to?.let { ChessHelpers.squareToIndex(it) }
 
-    // For MISS, prioritize what winning tactic or positional chance was missed
+    // For MISS, prioritize what tactic or punishment the opponent just allowed
     if (quality == MoveQuality.MISS && bestMove != null && bestMoveSan != null) {
       val afterBestBoard = boardBefore.clone()
       if (afterBestBoard.doMove(bestMove, true)) {
@@ -959,14 +1001,14 @@ class BlunderAnalyzer(
         if (intent != null) {
           return MoveExplanation(
             category = BlunderCategory.MISSED_TACTIC,
-            explanation = "Missed a winning chance: ${intent.text}.",
+            explanation = "Missed a chance to punish $oppName's mistake: ${intent.text}.",
             targetSquares = intent.highlightSquares.ifEmpty { listOfNotNull(bestDestIdx) },
           )
         }
       }
       return MoveExplanation(
         category = BlunderCategory.MISSED_TACTIC,
-        explanation = "Missed a big advantage. $bestMoveSan kept heavy pressure.",
+        explanation = "Missed a chance to punish $oppName's mistake with $bestMoveSan.",
         targetSquares = listOfNotNull(bestDestIdx),
       )
     }

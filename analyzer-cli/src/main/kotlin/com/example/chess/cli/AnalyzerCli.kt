@@ -410,6 +410,8 @@ private suspend fun runProbe(opts: Map<String, String>) {
     val (initialResult, initialLines) = queryTopLines(startFen)
     val board = Board().apply { loadFromFen(startFen) }
     var prevResult = initialResult
+    var prevQuality: MoveQuality? = null
+    var prevEvalBeforeWhiteCp: Int? = null
     val steps = mutableListOf<ProbeStepResult>()
 
     for ((idx, token) in moveTokens.withIndex()) {
@@ -439,6 +441,8 @@ private suspend fun runProbe(opts: Map<String, String>) {
         moveIndexInGame = (record.ply - 1).coerceAtLeast(0),
         openingBookEntry = bookEntry,
         profile = effectiveProfile,
+        previousMoveQuality = prevQuality,
+        previousEvalBeforeWhiteCp = prevEvalBeforeWhiteCp,
       )
       steps.add(
         ProbeStepResult(
@@ -457,6 +461,8 @@ private suspend fun runProbe(opts: Map<String, String>) {
           topLinesAfter = afterLines,
         ),
       )
+      prevEvalBeforeWhiteCp = prevResult.scoreWhiteCp
+      prevQuality = classified.quality
       prevResult = afterResult
     }
 

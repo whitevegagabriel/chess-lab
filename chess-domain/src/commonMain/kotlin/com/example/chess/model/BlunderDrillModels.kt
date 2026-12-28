@@ -49,6 +49,11 @@ data class BlunderDrillCard(
   val opponentLastMoveSan: String?,
   val gameContextLabel: String,
   val opponentBotElo: Int? = null,
+  val previousMoveQuality: MoveQuality? = null,
+  val previousEvalBeforeWhiteCp: Int? = null,
+  val beforeIsMateScore: Boolean = false,
+  val beforeMateInPlies: Int? = null,
+  val secondBestScoreWhiteCp: Int? = null,
 ) {
   val moveNumber: Int
     get() = (ply + 1) / 2
