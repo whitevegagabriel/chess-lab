@@ -27,3 +27,7 @@ Do **not** hand-compile `libstockfish.so` or replace the NNUE assets without upd
 - Release artifacts are intentionally **unsigned**; `.github/workflows/release.yml` publishes versioned `v*` tags (deployed to `/` on `gh-pages`) and a rolling `nightly` prerelease on every push to `main` (deployed to `/edge/` on `gh-pages`).
 - Keep `.tools/`, `webApp/src/wasmJsMain/resources/stockfish/`, and `app/src/main/assets/nn-1c0000000000.nnue` untracked (gitignored); `:app:ensureStockfishNnueAssets` automatically fetches and SHA-256-verifies missing NNUE files from `stockfish_build.lock` before `preBuild`.
 - Never modify `signingConfigs`, `applicationId`, or `metadata.json` `majorCapabilities`.
+
+## Temporary Workarounds
+
+- **Safari / WebKit 27.2 Skiko tail-call workaround (`webApp/webpack.config.d/skiko-no-tail-call.js`)** — Works around WebKit bug `329421` / JetBrains `CMP-10986`, where strict-mode JS→Wasm tail calls in Skiko's lazy export wrappers pass `NaN` for `f32`/`f64` arguments once JIT-optimized (causing `RuntimeException: Can't wrap nullptr` / blank screen on iOS/macOS Safari 27.2 and Chrome on iOS 27.2). **Remove** this file and this bullet once Safari `27.x` ships the fix for WebKit bug `329421` **or** once Skiko stops emitting lazy `loadedWasm._` tail-call wrappers, then verify `/edge/` renders on iOS/macOS Safari. The plugin intentionally fails the build if `loadedWasm._` is present with 0 matched wrappers so a Skiko upgrade forces review instead of silently leaving the bug unpatched.
