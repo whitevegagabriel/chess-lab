@@ -11,6 +11,7 @@ import com.github.bhlangonijr.chesslib.Piece
 import com.github.bhlangonijr.chesslib.PieceType
 import com.github.bhlangonijr.chesslib.Side
 import com.github.bhlangonijr.chesslib.Square
+import com.example.chess.platform.PlatformLogger
 import com.example.chess.platform.currentTimeMillis
 import com.example.chess.platform.randomUuidString
 import com.github.bhlangonijr.chesslib.move.Move
@@ -22,7 +23,6 @@ sealed interface PgnParseResult {
 
 object PgnParser {
   private val TAG_REGEX = Regex("""^\s*\[([A-Za-z0-9_]+)\s+"((?:[^"\\]|\\.)*)"\s*\]\s*$""")
-  private val SAN_REGEX = Regex("""^([KQRBN])?([a-h])?([1-8])?x?([a-h][1-8])(?:=?([QRBNqrbn]))?$""")
   private val RESULT_TOKENS = setOf("1-0", "0-1", "1/2-1/2", "*")
 
   fun extractPlayerNames(rawInput: String): Pair<String?, String?> {
@@ -104,7 +104,12 @@ object PgnParser {
       val fenBefore = board.fen
       val isWhite = board.sideToMove == Side.WHITE
       val matchedMove = resolveSanMove(board, rawToken)
-        ?: return PgnParseResult.Error("Could not parse move \"$rawToken\" at ply ${records.size + 1}.")
+      if (matchedMove == null) {
+        val reason = explainResolveFailure(board, rawToken)
+        val msg = "Could not parse move \"$rawToken\" at ply ${records.size + 1}. [$reason]"
+        PlatformLogger.logError("PgnParser", msg)
+        return PgnParseResult.Error(msg)
+      }
 
       val canonicalSan = ChessHelpers.computeSan(board, matchedMove)
       val uci = ChessHelpers.moveToUci(matchedMove)
@@ -225,8 +230,14 @@ object PgnParser {
       if (raw.startsWith("[")) break
       if (raw.startsWith("$")) continue // NAG
 
-      // Strip leading move numbers like "1.", "1...", "12.e4"
-      var tok = raw.replace(Regex("""^\d+\.+"""), "")
+      // Strip leading move numbers like "1.", "1...", "12.e4" without Regex (avoids Wasm/JVM dialect quirks)
+      var tok = raw
+      var prefixEnd = 0
+      while (prefixEnd < tok.length && tok[prefixEnd] in '0'..'9') prefixEnd++
+      if (prefixEnd > 0 && prefixEnd < tok.length && tok[prefixEnd] == '.') {
+        while (prefixEnd < tok.length && tok[prefixEnd] == '.') prefixEnd++
+        tok = tok.substring(prefixEnd)
+      }
       if (tok.isEmpty()) continue
       if (tok == "..." || tok == "..") continue
 
@@ -248,6 +259,8 @@ object PgnParser {
 
   private fun resolveSanMove(board: Board, rawSan: String): Move? {
     var san = rawSan
+      .replace("\u200B", "")
+      .replace("\uFEFF", "")
       .replace("e.p.", "")
       .trimEnd('+', '#', '!', '?')
       .trim()
@@ -281,23 +294,22 @@ object PgnParser {
       }
     }
 
-    val match = SAN_REGEX.matchEntire(san) ?: return null
-    val pieceChar = match.groupValues[1]
-    val fromFileChar = match.groupValues[2].firstOrNull()
-    val fromRankChar = match.groupValues[3].firstOrNull()
-    val toSqStr = match.groupValues[4]
-    val promoChar = match.groupValues[5].firstOrNull()?.uppercaseChar()
+    val parsed = parseSanComponents(san) ?: return null
+    val pieceChar = parsed.pieceChar
+    val fromFileChar = parsed.fromFile
+    val fromRankChar = parsed.fromRank
+    val targetSq = ChessHelpers.indexToSquare((parsed.toRank - '1') * 8 + (parsed.toFile - 'a'))
+    if (targetSq == Square.NONE) return null
+    val promoChar = parsed.promoChar
 
     val expectedPieceType = when (pieceChar) {
-      "K" -> PieceType.KING
-      "Q" -> PieceType.QUEEN
-      "R" -> PieceType.ROOK
-      "B" -> PieceType.BISHOP
-      "N" -> PieceType.KNIGHT
+      'K' -> PieceType.KING
+      'Q' -> PieceType.QUEEN
+      'R' -> PieceType.ROOK
+      'B' -> PieceType.BISHOP
+      'N' -> PieceType.KNIGHT
       else -> PieceType.PAWN
     }
-
-    val targetSq = runCatching { Square.valueOf(toSqStr.uppercase()) }.getOrNull() ?: return null
     val expectedPromo = when (promoChar) {
       'Q' -> PieceType.QUEEN
       'R' -> PieceType.ROOK
@@ -326,5 +338,115 @@ object PgnParser {
         move.promotion == Piece.NONE
       }
     }
+  }
+
+  private data class ParsedSan(
+    val pieceChar: Char?,
+    val fromFile: Char?,
+    val fromRank: Char?,
+    val toFile: Char,
+    val toRank: Char,
+    val promoChar: Char?,
+  )
+
+  /**
+   * Deterministic, regex-free SAN parser matching:
+   * ([KQRBN])?([a-h])?([1-8])?x?([a-h][1-8])(=?[QRBNqrbn])?
+   * Avoids Kotlin/Wasm vs JVM Regex engine differences (e.g. optional prefix groups).
+   */
+  private fun parseSanComponents(san: String): ParsedSan? {
+    var i = 0
+    val len = san.length
+    if (len < 2) return null
+
+    // Optional promotion suffix: (=?[QRBNqrbn])
+    var end = len
+    var promoChar: Char? = null
+    if (end >= 3) {
+      val last = san[end - 1].uppercaseChar()
+      if (last == 'Q' || last == 'R' || last == 'B' || last == 'N') {
+        val prev = san[end - 2]
+        if (prev == '=') {
+          promoChar = last
+          end -= 2
+        } else if (prev in '1'..'8') {
+          promoChar = last
+          end -= 1
+        }
+      }
+    }
+
+    // Required destination square: [a-h][1-8]
+    if (end - i < 2) return null
+    val toFile = san[end - 2]
+    val toRank = san[end - 1]
+    if (toFile !in 'a'..'h' || toRank !in '1'..'8') return null
+    end -= 2
+
+    // Optional capture marker: 'x'
+    if (end > i && san[end - 1] == 'x') {
+      end -= 1
+    }
+
+    // Optional piece letter: [KQRBN]
+    var pieceChar: Char? = null
+    if (i < end && san[i] in "KQRBN") {
+      pieceChar = san[i]
+      i += 1
+    }
+
+    // Optional disambiguation: [a-h]?[1-8]?
+    var fromFile: Char? = null
+    var fromRank: Char? = null
+    if (i < end && san[i] in 'a'..'h') {
+      fromFile = san[i]
+      i += 1
+    }
+    if (i < end && san[i] in '1'..'8') {
+      fromRank = san[i]
+      i += 1
+    }
+
+    if (i != end) return null
+    return ParsedSan(
+      pieceChar = pieceChar,
+      fromFile = fromFile,
+      fromRank = fromRank,
+      toFile = toFile,
+      toRank = toRank,
+      promoChar = promoChar,
+    )
+  }
+
+  private fun explainResolveFailure(board: Board, rawSan: String): String {
+    val san = rawSan
+      .replace("\u200B", "")
+      .replace("\uFEFF", "")
+      .replace("e.p.", "")
+      .trimEnd('+', '#', '!', '?')
+      .trim()
+    val parsed = parseSanComponents(san)
+    if (parsed == null) {
+      val codes = rawSan.map { it.code.toString(16) }.joinToString(",")
+      return "stage=parse_san_failed len=${rawSan.length} codes=[$codes]"
+    }
+    val sqIdx = (parsed.toRank - '1') * 8 + (parsed.toFile - 'a')
+    val targetSq = ChessHelpers.indexToSquare(sqIdx)
+    val expectedPieceType = when (parsed.pieceChar) {
+      'K' -> PieceType.KING
+      'Q' -> PieceType.QUEEN
+      'R' -> PieceType.ROOK
+      'B' -> PieceType.BISHOP
+      'N' -> PieceType.KNIGHT
+      else -> PieceType.PAWN
+    }
+    val legal = board.legalMoves()
+    val toTarget = legal.filter { it.to == targetSq }.joinToString(";") { m ->
+      val p = board.getPiece(m.from)
+      "${m.from}->${m.to}:type=${p.pieceType},promo=${m.promotion},isNone=${m.promotion == Piece.NONE}"
+    }
+    return "stage=legal_match target=$targetSq(idx=$sqIdx) want=$expectedPieceType" +
+      ",from=${parsed.fromFile ?: "-"},${parsed.fromRank ?: "-"},promo=${parsed.promoChar ?: "-"}" +
+      " legal=${legal.size} toTarget=[$toTarget]"
   }
 }
