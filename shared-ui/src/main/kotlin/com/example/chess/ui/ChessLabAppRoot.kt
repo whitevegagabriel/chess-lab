@@ -295,6 +295,8 @@ fun ChessLabAppRoot(
         onRetryCard = viewModel::retryCurrentDrillCard,
         onStartOpponentPlayOut = viewModel::startDrillOpponentPlayOut,
         onStopOpponentPlayOut = viewModel::stopDrillOpponentPlayOut,
+        onSetPlayOutDifficulty = viewModel::setDrillPlayOutDifficulty,
+        onResetPlayOutDifficulty = viewModel::resetDrillPlayOutDifficultyToGame,
         onUndoSandboxMove = viewModel::undoDrillSandbox,
         onNextCard = viewModel::advanceToNextDrillCard,
         onResetSandbox = viewModel::resetDrillSandbox,

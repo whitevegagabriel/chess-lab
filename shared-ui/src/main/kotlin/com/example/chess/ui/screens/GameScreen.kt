@@ -617,42 +617,33 @@ internal fun winnerSideFromResult(result: String): PieceColor? = when (result.tr
 }
 
 internal fun formatGameOutcome(result: String, resultReason: String): String {
-  val trimmed = resultReason.trim()
-  val lower = trimmed.lowercase()
+  val lower = resultReason.trim().lowercase()
   val winner = when (result.trim()) {
     "1-0" -> "White"
     "0-1" -> "Black"
     else -> null
   }
   if (winner != null) {
-    val tailMatch = Regex("""\bwon\s+(by|on)\s+(.+)$""", RegexOption.IGNORE_CASE).find(trimmed)
     return when {
-      lower.isEmpty() || lower == "normal" || lower == "white won" || lower == "black won" ||
-        lower == "imported pgn" || lower.endsWith(" won") -> "$winner won"
       lower.contains("checkmate") -> "$winner won by checkmate"
       lower.contains("resign") -> "$winner won by resignation"
       lower.contains("time") -> "$winner won on time"
       lower.contains("abandon") -> "$winner won by abandonment"
       lower.contains("forfeit") -> "$winner won by forfeit"
-      tailMatch != null -> "$winner won ${tailMatch.groupValues[1].lowercase()} ${tailMatch.groupValues[2].trim()}"
-      else -> "$winner won • $trimmed"
+      else -> "$winner won"
     }
   }
   if (result.trim() == "1/2-1/2") {
-    val drawTail = Regex("""\bdrawn?\s+by\s+(.+)$""", RegexOption.IGNORE_CASE).find(trimmed)
     return when {
-      lower.isEmpty() || lower == "draw" || lower == "game drawn" || lower == "normal" ||
-        lower == "imported pgn" -> "Draw"
       lower.contains("stalemate") -> "Draw by stalemate"
       lower.contains("repetition") -> "Draw by repetition"
       lower.contains("insufficient") -> "Draw by insufficient material"
       lower.contains("50") || lower.contains("fifty") -> "Draw by 50-move rule"
       lower.contains("agreement") -> "Draw by agreement"
-      drawTail != null -> "Draw by ${drawTail.groupValues[1].trim()}"
-      else -> "Draw • $trimmed"
+      else -> "Draw"
     }
   }
-  return trimmed.ifEmpty { result }
+  return "In progress"
 }
 
 @Composable

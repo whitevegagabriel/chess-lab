@@ -2,6 +2,7 @@
 
 package com.example.web
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
 import com.example.chess.engine.AnalysisEnginePool
@@ -17,8 +18,11 @@ private external fun jsDocumentBody(): org.w3c.dom.HTMLElement
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
+  jsBootSetStage("preloading_assets")
   WebPlatformUi.preloadFontsAndInstall {
+    jsBootSetStage("opening_indexeddb")
     IndexedDbTextStore.open { textStore ->
+      jsBootSetStage("initializing_viewmodel")
       val primaryEngine = WebStockfishEngine()
       val enginePool = AnalysisEnginePool(
         primary = primaryEngine,
@@ -42,8 +46,11 @@ fun main() {
       )
 
       jsRegisterPageHideListener { viewModel.pauseActiveGame() }
-      jsHideLoadingSplash()
+      jsBootSetStage("mounting_compose")
       ComposeViewport(jsDocumentBody()) {
+        LaunchedEffect(Unit) {
+          jsHideLoadingSplash()
+        }
         ChessLabAppRoot(viewModel = viewModel)
       }
     }

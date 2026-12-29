@@ -138,7 +138,7 @@ object PgnParser {
       ?: parsedResultFromMoves?.takeIf { it in RESULT_TOKENS && it != "*" }
       ?: inferredResult
 
-    val reason = headers["Termination"]?.takeIf { it.isNotBlank() }
+    val reason = headers["Termination"]?.trim()?.takeIf { it.isNotBlank() && it != "*" }
       ?: when {
         board.isMated -> "Checkmate"
         board.isStaleMate -> "Stalemate"

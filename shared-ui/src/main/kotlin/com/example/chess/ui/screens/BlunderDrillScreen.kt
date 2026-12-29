@@ -52,13 +52,16 @@ import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -72,6 +75,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,14 +89,19 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.example.chess.engine.BlunderDrillManager
 import com.example.chess.engine.DrillAttemptGrade
 import com.example.chess.engine.DrillQueueAction
-import com.example.chess.model.BlunderCategory
 import com.example.chess.model.BlunderDrillCard
 import com.example.chess.model.BotDifficulty
 import com.example.chess.model.BotDifficultyCatalog
@@ -109,8 +118,10 @@ import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
 import com.example.chess.ui.components.ThemedDialog
 import com.example.chess.ui.components.ThemedDialogActionPill
+import com.example.chess.ui.components.ThemedLcdWell
 import com.example.chess.ui.components.ThemedPanel
 import com.example.chess.ui.components.ThemedPrimaryButton
+import com.example.chess.ui.components.ThemedStrengthSlider
 import com.example.chess.ui.components.UiPiece
 import com.example.chess.ui.components.rememberWaterDropletState
 import com.example.chess.ui.components.themedChipShape
@@ -134,7 +145,9 @@ enum class DrillCardPhase {
 data class BlunderDrillUiState(
   val scopedGameId: String? = null,
   val scopedTitle: String? = null,
+  val isLoading: Boolean = false,
   val queue: List<BlunderDrillCard> = emptyList(),
+  val cardDealSequence: Int = 0,
   val initialQueueCount: Int = 0,
   val completedCleanCount: Int = 0,
   val hintSolvedCount: Int = 0,
@@ -162,6 +175,7 @@ data class BlunderDrillUiState(
   val displayPieces: Map<Int, UiPiece> = emptyMap(),
   val selectedSquare: Int? = null,
   val legalTargets: Set<Int> = emptySet(),
+  val hintHighlightSquares: Set<Int> = emptySet(),
   val lastMoveFrom: Int? = null,
   val lastMoveTo: Int? = null,
   val pendingAttemptFen: String? = null,
@@ -202,6 +216,8 @@ fun BlunderDrillScreen(
   onRetryCard: () -> Unit = {},
   onStartOpponentPlayOut: () -> Unit = {},
   onStopOpponentPlayOut: () -> Unit = {},
+  onSetPlayOutDifficulty: (Int) -> Unit = {},
+  onResetPlayOutDifficulty: () -> Unit = {},
   onUndoSandboxMove: () -> Unit = {},
   onNextCard: () -> Unit,
   onResetSandbox: () -> Unit,
@@ -211,7 +227,13 @@ fun BlunderDrillScreen(
   PlatformBackHandler(onBack = onNavigateBack)
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
+  var showPlayOutStrength by rememberSaveable { mutableStateOf(false) }
   val currentCard = state.currentCard
+  LaunchedEffect(currentCard?.cardId, state.isPlayingOutWithBot) {
+    if (state.isPlayingOutWithBot || currentCard == null) {
+      showPlayOutStrength = false
+    }
+  }
 
   KnightLabBackdrop(
     modifier = modifier,
@@ -264,29 +286,25 @@ fun BlunderDrillScreen(
         }
       }
 
-      val progressFraction = if (state.initialQueueCount > 0) {
-        val clearedFromSession = (state.initialQueueCount - state.queue.size).coerceAtLeast(0)
-        (clearedFromSession.toFloat() / state.initialQueueCount.toFloat()).coerceIn(0f, 1f)
-      } else {
-        1f
-      }
-      LinearProgressIndicator(
-        progress = { progressFraction },
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(3.dp),
-        color = style.accentSecondary,
-        trackColor = style.surfaceRecessed,
-      )
-
       if (currentCard == null) {
-        DrillSessionCompleteView(
-          state = state,
-          onNavigateBack = onNavigateBack,
-          modifier = Modifier
-            .fillMaxWidth()
-            .weight(1f),
-        )
+        if (state.isLoading) {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .weight(1f),
+            contentAlignment = Alignment.Center,
+          ) {
+            CircularProgressIndicator(color = style.accentPrimary)
+          }
+        } else {
+          DrillSessionCompleteView(
+            state = state,
+            onNavigateBack = onNavigateBack,
+            modifier = Modifier
+              .fillMaxWidth()
+              .weight(1f),
+          )
+        }
       } else {
         BoxWithConstraints(
           modifier = Modifier
@@ -306,7 +324,6 @@ fun BlunderDrillScreen(
             else -> 0.dp
           }
           val hasExtraCardStrip = state.phase != DrillCardPhase.ATTEMPTING ||
-            state.hintTier >= 1 ||
             state.isPlayingOutWithBot
           val cardChromOverhead = if (hasExtraCardStrip) 144.dp else 70.dp
           val cardHeightBudget = (availHeight - footerHeightReserve - stackPeekReserve - 24.dp)
@@ -318,16 +335,17 @@ fun BlunderDrillScreen(
           ).coerceAtLeast(180.dp)
           val extraStripMaxHeight = (cardHeightBudget - boardSize - 60.dp).coerceAtLeast(72.dp)
 
+          val cardInstanceKey = "${currentCard.cardId}#${state.cardDealSequence}"
           val swipeScope = rememberCoroutineScope()
           val hapticsEnabled = KnightLabTheme.hapticsEnabled
           val haptics = PlatformUi.current.rememberFeedbackHaptics()
           val density = LocalDensity.current
-          val offsetX = remember(currentCard.cardId) { Animatable(0f) }
-          val dealScale = remember(currentCard.cardId) { Animatable(0.95f) }
+          val offsetX = remember(cardInstanceKey) { Animatable(0f) }
+          val dealScale = remember(cardInstanceKey) { Animatable(0.95f) }
           var cardWidthPx by remember { mutableFloatStateOf(0f) }
-          var isDismissing by remember(currentCard.cardId) { mutableStateOf(false) }
+          var isDismissing by remember(cardInstanceKey) { mutableStateOf(false) }
 
-          LaunchedEffect(currentCard.cardId) {
+          LaunchedEffect(cardInstanceKey) {
             dealScale.animateTo(
               targetValue = 1f,
               animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
@@ -403,7 +421,7 @@ fun BlunderDrillScreen(
                     dismissCardAnimated(direction, advanceAction = currentIsAdvance)
                   }
                 },
-                cardGestureModifier = Modifier.pointerInput(currentCard.cardId) {
+                cardGestureModifier = Modifier.pointerInput(cardInstanceKey) {
                   val tracker = VelocityTracker()
                   var crossedThreshold = false
                   detectHorizontalDragGestures(
@@ -459,8 +477,19 @@ fun BlunderDrillScreen(
               onRevealHint = onRevealHint,
               onSkipCard = { dismissCardAnimated(-1f, advanceAction = false) },
               onRetryCard = onRetryCard,
-              onStartOpponentPlayOut = onStartOpponentPlayOut,
-              onNextCard = { dismissCardAnimated(1f, advanceAction = true) },
+              onStartOpponentPlayOut = {
+                showPlayOutStrength = false
+                onStartOpponentPlayOut()
+              },
+              showPlayOutStrength = showPlayOutStrength,
+              onTogglePlayOutStrength = { showPlayOutStrength = !showPlayOutStrength },
+              onDismissPlayOutStrength = { showPlayOutStrength = false },
+              onSetPlayOutDifficulty = onSetPlayOutDifficulty,
+              onResetPlayOutDifficulty = onResetPlayOutDifficulty,
+              onNextCard = {
+                showPlayOutStrength = false
+                dismissCardAnimated(1f, advanceAction = true)
+              },
             )
           }
         }
@@ -570,14 +599,11 @@ private fun SwipeableMistakeCardDeck(
   val borderTint = when {
     swipeBadgeAlpha > 0.35f -> swipeActionTint.copy(alpha = (0.45f + swipeBadgeAlpha * 0.45f).coerceAtMost(0.95f))
     state.isPlayingOutWithBot -> style.accentPrimary.copy(alpha = 0.75f)
-    state.phase == DrillCardPhase.RESOLVED_PASS -> style.evalBest.copy(alpha = 0.75f)
-    state.phase == DrillCardPhase.RESOLVED_HINT -> style.evalMistake.copy(alpha = 0.75f)
+    state.phase == DrillCardPhase.RESOLVED_PASS ||
+      state.phase == DrillCardPhase.RESOLVED_HINT -> style.evalBest.copy(alpha = 0.75f)
     state.phase == DrillCardPhase.RESOLVED_FAIL -> style.evalBlunder.copy(alpha = 0.75f)
     else -> null
   }
-
-  val cardCountIndex = (state.initialQueueCount - state.queue.size + 1).coerceAtLeast(1)
-  val cardCountTotal = state.initialQueueCount.coerceAtLeast(state.queue.size)
 
   var frontCardHeightPx by remember { mutableIntStateOf(0) }
   val backCardHeightModifier = if (frontCardHeightPx > 0) {
@@ -741,45 +767,24 @@ private fun SwipeableMistakeCardDeck(
                 }
               }
 
-              if (state.usedHintOnCurrentCard && !state.isResolved && !state.hasPassedCurrentCard) {
-                Surface(
-                  color = style.evalMistake.copy(alpha = 0.18f),
-                  shape = chipShape,
-                  modifier = Modifier.testTag("drill_hint_no_pass_badge"),
-                ) {
-                  Text(
-                    text = "Hint used • No pass",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = style.evalMistake,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                  )
-                }
-              }
             }
 
-            if (cardCountTotal > 0) {
-              Text(
-                text = "$cardCountIndex/$cardCountTotal",
-                style = MaterialTheme.typography.labelSmall.copy(
-                  fontFamily = style.monoFontFamily,
-                  fontWeight = FontWeight.SemiBold,
-                  fontFeatureSettings = "tnum",
-                ),
-                color = style.textMuted,
-              )
-            }
+            val effectiveProgress = state.currentProgress ?: DrillCardProgress(cardId = card.cardId)
+            MasteryMeter(
+              progress = effectiveProgress,
+            )
           }
 
-          if (state.phase != DrillCardPhase.ATTEMPTING || state.hintTier >= 1 || state.isPlayingOutWithBot) {
+          if (state.phase != DrillCardPhase.ATTEMPTING || state.isPlayingOutWithBot) {
             AnimatedContent(
-              targetState = Triple(state.phase, state.hintTier, state.isPlayingOutWithBot),
+              targetState = state.phase to state.isPlayingOutWithBot,
               transitionSpec = { fadeIn() togetherWith fadeOut() },
               label = "drillCardBody",
               modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = extraStripMaxHeight)
                 .verticalScroll(rememberScrollState()),
-            ) { (phase, hintTier, isPlayingOutWithBot) ->
+            ) { (phase, isPlayingOutWithBot) ->
           val grade = state.lastGrade
           when {
             isPlayingOutWithBot && grade != null -> {
@@ -898,23 +903,7 @@ private fun SwipeableMistakeCardDeck(
               }
             }
 
-            phase == DrillCardPhase.ATTEMPTING -> {
-              if (hintTier >= 1) {
-                val categoryHint = hintPromptForCategory(card.category)
-                val pieceSq = card.bestMoveUci.take(2)
-                val hintLine = if (hintTier >= 2) {
-                  "$categoryHint Look at the piece on $pieceSq."
-                } else {
-                  categoryHint
-                }
-                Text(
-                  text = hintLine,
-                  style = MaterialTheme.typography.labelMedium,
-                  color = style.evalMistake,
-                  modifier = Modifier.testTag("drill_hint_text"),
-                )
-              }
-            }
+            phase == DrillCardPhase.ATTEMPTING -> Unit
 
             phase == DrillCardPhase.EVALUATING -> {
               Row(
@@ -939,13 +928,13 @@ private fun SwipeableMistakeCardDeck(
               phase == DrillCardPhase.RESOLVED_HINT ||
               phase == DrillCardPhase.RESOLVED_FAIL -> {
               val statusColor = when (phase) {
-                DrillCardPhase.RESOLVED_PASS -> style.evalBest
-                DrillCardPhase.RESOLVED_HINT -> style.evalMistake
+                DrillCardPhase.RESOLVED_PASS,
+                DrillCardPhase.RESOLVED_HINT -> style.evalBest
                 else -> style.evalBlunder
               }
               val statusIcon = when (phase) {
-                DrillCardPhase.RESOLVED_PASS -> Icons.Outlined.CheckCircle
-                DrillCardPhase.RESOLVED_HINT -> Icons.Outlined.Lightbulb
+                DrillCardPhase.RESOLVED_PASS,
+                DrillCardPhase.RESOLVED_HINT -> Icons.Outlined.CheckCircle
                 else -> Icons.Outlined.ErrorOutline
               }
               Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -980,57 +969,12 @@ private fun SwipeableMistakeCardDeck(
                     )
                   }
                 }
-                if (phase == DrillCardPhase.RESOLVED_FAIL) {
+                if (grade != null && grade.feedbackDetail.isNotBlank()) {
                   Text(
-                    text = grade?.feedbackDetail?.takeIf { it.isNotBlank() }
-                      ?: "Try another move?",
+                    text = grade.feedbackDetail,
                     style = MaterialTheme.typography.bodySmall,
                     color = style.textPrimary,
                   )
-                } else {
-                  if (grade != null && grade.feedbackDetail.isNotBlank()) {
-                    Text(
-                      text = grade.feedbackDetail,
-                      style = MaterialTheme.typography.bodySmall,
-                      color = style.textPrimary,
-                    )
-                  }
-                  Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                  ) {
-                    Text(
-                      text = "In game: ${card.playerMovedSan}${card.quality.symbol}",
-                      style = MaterialTheme.typography.labelSmall.copy(fontFamily = style.monoFontFamily),
-                      color = style.evalBlunder,
-                    )
-                    Text(
-                      text = "•",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = style.textMuted,
-                    )
-                    Text(
-                      text = "Best: ${card.bestMoveSan}",
-                      style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = style.monoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                      ),
-                      color = style.evalBest,
-                    )
-                    if (phase == DrillCardPhase.RESOLVED_PASS && state.currentProgress != null) {
-                      val streak = state.currentProgress.cleanStreak
-                      val reviewTag = when {
-                        state.currentProgress.isMastered -> "Mastered"
-                        streak == 1 -> "Next: 1d"
-                        else -> "Next: 3d"
-                      }
-                      Text(
-                        text = "• $reviewTag",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = style.textSecondary,
-                      )
-                    }
-                  }
                 }
 
                 if (state.sandboxMoves.isNotEmpty()) {
@@ -1098,6 +1042,7 @@ private fun SwipeableMistakeCardDeck(
               lastMoveTo = state.lastMoveTo,
               checkSquare = state.checkSquare,
               arrows = state.arrows,
+              pulseHighlightSquares = state.hintHighlightSquares,
               interactive = isBoardInteractive,
               isCheckmate = state.checkSquare != null && (
                 state.playOutStatusNote?.contains("Checkmate", ignoreCase = true) == true ||
@@ -1229,10 +1174,16 @@ private fun DrillActionFooter(
   onSkipCard: () -> Unit,
   onRetryCard: () -> Unit,
   onStartOpponentPlayOut: () -> Unit,
+  showPlayOutStrength: Boolean,
+  onTogglePlayOutStrength: () -> Unit,
+  onDismissPlayOutStrength: () -> Unit,
+  onSetPlayOutDifficulty: (Int) -> Unit,
+  onResetPlayOutDifficulty: () -> Unit,
   onNextCard: () -> Unit,
 ) {
   val style = KnightLabTheme.style
   val buttonShape = themedControlShape(style, isM3)
+  val density = LocalDensity.current
 
   if (state.isResolved) {
     val ctaColor = when (state.phase) {
@@ -1249,71 +1200,165 @@ private fun DrillActionFooter(
     } else {
       "Play out ($botRatingText)"
     }
+    val canResetToGame = state.currentCard?.opponentBotElo != null && !state.isOpponentEloFromGame
 
     Column(
       modifier = Modifier.fillMaxWidth(),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       if (canStartPlayOut) {
-        if (isM3) {
-          FilledTonalButton(
-            onClick = onStartOpponentPlayOut,
-            shape = buttonShape,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(48.dp)
-              .testTag("drill_play_out_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Outlined.SmartToy,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          if (isM3) {
+            FilledTonalButton(
+              onClick = onStartOpponentPlayOut,
+              shape = buttonShape,
+              contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+              modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .testTag("drill_play_out_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.SmartToy,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                text = playOutLabel,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          } else if (style.language == DesignLanguage.WATERMORPHISM) {
+            DrillWaterActionPill(
+              label = playOutLabel,
+              icon = Icons.Outlined.SmartToy,
+              contentColor = style.accentPrimary,
+              accentTint = style.accentPrimaryLight,
+              enabled = true,
+              onClick = onStartOpponentPlayOut,
+              modifier = Modifier
+                .weight(1f)
+                .testTag("drill_play_out_button"),
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-              text = playOutLabel,
-              style = MaterialTheme.typography.labelLarge,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
+          } else {
+            OutlinedButton(
+              onClick = onStartOpponentPlayOut,
+              shape = buttonShape,
+              colors = ButtonDefaults.outlinedButtonColors(contentColor = style.accentPrimary),
+              border = BorderStroke(1.dp, style.accentPrimary.copy(alpha = 0.72f)),
+              contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+              modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .testTag("drill_play_out_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.SmartToy,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                text = playOutLabel,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
           }
-        } else if (style.language == DesignLanguage.WATERMORPHISM) {
-          DrillWaterActionPill(
-            label = playOutLabel,
-            icon = Icons.Outlined.SmartToy,
-            contentColor = style.accentPrimary,
-            accentTint = style.accentPrimaryLight,
-            enabled = true,
-            onClick = onStartOpponentPlayOut,
-            modifier = Modifier
-              .fillMaxWidth()
-              .testTag("drill_play_out_button"),
-          )
-        } else {
-          OutlinedButton(
-            onClick = onStartOpponentPlayOut,
-            shape = buttonShape,
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = style.accentPrimary),
-            border = BorderStroke(1.dp, style.accentPrimary.copy(alpha = 0.72f)),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(48.dp)
-              .testTag("drill_play_out_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Outlined.SmartToy,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-              text = playOutLabel,
-              style = MaterialTheme.typography.labelLarge,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
+
+          Box {
+            if (isM3) {
+              FilledTonalIconButton(
+                onClick = onTogglePlayOutStrength,
+                shape = buttonShape,
+                modifier = Modifier
+                  .size(48.dp)
+                  .testTag("drill_play_out_strength_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Tune,
+                  contentDescription = "Adjust practice strength",
+                  modifier = Modifier.size(20.dp),
+                )
+              }
+            } else if (style.language == DesignLanguage.WATERMORPHISM) {
+              Surface(
+                onClick = onTogglePlayOutStrength,
+                shape = buttonShape,
+                color = if (showPlayOutStrength) style.accentPrimary.copy(alpha = 0.14f) else style.surfaceElevated,
+                border = BorderStroke(
+                  1.dp,
+                  style.accentPrimary.copy(alpha = if (showPlayOutStrength) 0.9f else 0.55f),
+                ),
+                modifier = Modifier
+                  .size(48.dp)
+                  .testTag("drill_play_out_strength_button"),
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Outlined.Tune,
+                    contentDescription = "Adjust practice strength",
+                    tint = style.accentPrimary,
+                    modifier = Modifier.size(20.dp),
+                  )
+                }
+              }
+            } else {
+              OutlinedButton(
+                onClick = onTogglePlayOutStrength,
+                shape = buttonShape,
+                colors = ButtonDefaults.outlinedButtonColors(
+                  containerColor = if (showPlayOutStrength) style.accentPrimary.copy(alpha = 0.12f) else Color.Transparent,
+                  contentColor = style.accentPrimary,
+                ),
+                border = BorderStroke(
+                  1.dp,
+                  style.accentPrimary.copy(alpha = if (showPlayOutStrength) 0.95f else 0.72f),
+                ),
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier
+                  .size(48.dp)
+                  .testTag("drill_play_out_strength_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Tune,
+                  contentDescription = "Adjust practice strength",
+                  modifier = Modifier.size(20.dp),
+                )
+              }
+            }
+
+            if (showPlayOutStrength) {
+              val popupOffsetY = with(density) { -56.dp.roundToPx() }
+              Popup(
+                alignment = Alignment.BottomEnd,
+                offset = IntOffset(0, popupOffsetY),
+                onDismissRequest = onDismissPlayOutStrength,
+                properties = PopupProperties(focusable = true),
+              ) {
+                StrengthQuickPopover(
+                  ratingText = botRatingText,
+                  valueIndex = state.opponentBotLevel.index,
+                  canResetToGame = canResetToGame,
+                  onValueIndexChange = { idx ->
+                    val levels = BotDifficultyCatalog.levels
+                    onSetPlayOutDifficulty(levels[idx.coerceIn(0, levels.lastIndex)].baseRating)
+                  },
+                  onResetToGame = onResetPlayOutDifficulty,
+                  modifier = Modifier
+                    .width(276.dp)
+                    .testTag("playout_strength_popover"),
+                )
+              }
+            }
           }
         }
       }
@@ -1523,7 +1568,7 @@ private fun DrillActionFooter(
 
         val hintLabel = when (state.hintTier) {
           0 -> "Hint"
-          1 -> "Show Piece"
+          1 -> "Show Move"
           else -> "Hint Used"
         }
         FilledTonalButton(
@@ -1555,7 +1600,7 @@ private fun DrillActionFooter(
 
         val hintLabel = when (state.hintTier) {
           0 -> "Hint"
-          1 -> "Show Piece"
+          1 -> "Show Move"
           else -> "Hint Used"
         }
         DrillWaterActionPill(
@@ -1589,7 +1634,7 @@ private fun DrillActionFooter(
 
         val hintLabel = when (state.hintTier) {
           0 -> "Hint"
-          1 -> "Show Piece"
+          1 -> "Show Move"
           else -> "Hint Used"
         }
         OutlinedButton(
@@ -1722,8 +1767,6 @@ private fun DrillSessionCompleteView(
           text = when {
             state.totalCardsInDeck == 0 ->
               "Analyze a game to add mistakes."
-            state.skippedCount > 0 ->
-              "${state.skippedCount} skipped for later."
             nextReviewWait != null ->
               "Next review in $nextReviewWait."
             else ->
@@ -1850,11 +1893,161 @@ private fun DrillStatChip(
   }
 }
 
-private fun hintPromptForCategory(category: BlunderCategory?): String = when (category) {
-  BlunderCategory.HUNG_PIECE -> "Check undefended pieces."
-  BlunderCategory.BAD_TRADE -> "Count attackers and defenders."
-  BlunderCategory.FORK_OR_PIN -> "Watch for forks or pins."
-  BlunderCategory.MATE_OR_KING_SAFETY -> "Guard your king."
-  BlunderCategory.MISSED_TACTIC -> "Look for a forcing move."
-  BlunderCategory.POSITIONAL, null -> "Find a safer continuation."
+@Composable
+private fun StrengthQuickPopover(
+  ratingText: String,
+  valueIndex: Int,
+  canResetToGame: Boolean,
+  onValueIndexChange: (Int) -> Unit,
+  onResetToGame: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val style = KnightLabTheme.style
+  val panelShape = themedPanelShape(style, radius = 14.dp)
+  val levels = BotDifficultyCatalog.levels
+
+  Surface(
+    shape = panelShape,
+    color = style.dialogSurface,
+    border = BorderStroke(1.dp, style.outline),
+    shadowElevation = 8.dp,
+    modifier = modifier,
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(start = 12.dp, end = if (canResetToGame) 4.dp else 12.dp, top = 8.dp, bottom = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      ThemedLcdWell(
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+      ) {
+        Text(
+          text = ratingText,
+          style = MaterialTheme.typography.labelMedium.copy(
+            fontWeight = FontWeight.Bold,
+            fontFeatureSettings = "tnum",
+          ),
+          color = style.lcdText,
+          modifier = Modifier.testTag("playout_strength_value_label"),
+        )
+      }
+      ThemedStrengthSlider(
+        valueIndex = valueIndex,
+        maxIndex = levels.lastIndex,
+        onValueIndexChange = onValueIndexChange,
+        modifier = Modifier
+          .weight(1f)
+          .testTag("playout_strength_slider"),
+      )
+      if (canResetToGame) {
+        IconButton(
+          onClick = onResetToGame,
+          modifier = Modifier.testTag("playout_strength_reset_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Replay,
+            contentDescription = "Reset to game rating",
+            tint = style.accentPrimary,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun MasteryMeter(
+  progress: DrillCardProgress,
+  modifier: Modifier = Modifier,
+) {
+  val style = KnightLabTheme.style
+  val target = DrillCardProgress.MASTERY_STREAK_TARGET
+  val streak = progress.cleanStreak.coerceIn(0, target)
+  val isMastered = progress.isMastered
+  val meterDescription = when {
+    isMastered -> "Mastered, $target of $target clean passes"
+    streak == 0 -> "0 of $target clean passes"
+    streak == 1 -> "1 of $target clean passes, next review in 1 day"
+    else -> "2 of $target clean passes, next review in 3 days"
+  }
+  val emptyBorder = style.textSecondary.copy(alpha = 0.85f)
+  val emptyFill = style.surfaceRecessed
+  val emptyTrack = style.textSecondary.copy(alpha = 0.55f)
+  val checkInk = contrastInkOn(style.evalBest)
+
+  Row(
+    modifier = modifier
+      .semantics { contentDescription = meterDescription }
+      .testTag("drill_mastery_meter"),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    repeat(target) { index ->
+      val stepFilled = index < streak
+      Box(
+        modifier = Modifier
+          .size(22.dp)
+          .clip(CircleShape)
+          .background(if (stepFilled) style.evalBest else emptyFill)
+          .then(
+            if (stepFilled) {
+              Modifier
+            } else {
+              Modifier.border(1.75.dp, emptyBorder, CircleShape)
+            },
+          ),
+        contentAlignment = Alignment.Center,
+      ) {
+        when {
+          stepFilled -> Icon(
+            imageVector = Icons.Filled.Check,
+            contentDescription = null,
+            tint = checkInk,
+            modifier = Modifier.size(13.dp),
+          )
+          index == 0 -> Text(
+            text = "1d",
+            style = MaterialTheme.typography.labelSmall.copy(
+              fontSize = 8.5.sp,
+              lineHeight = 9.sp,
+              fontWeight = FontWeight.Bold,
+              fontFeatureSettings = "tnum",
+            ),
+            color = style.textPrimary,
+            maxLines = 1,
+          )
+          index == 1 -> Text(
+            text = "3d",
+            style = MaterialTheme.typography.labelSmall.copy(
+              fontSize = 8.5.sp,
+              lineHeight = 9.sp,
+              fontWeight = FontWeight.Bold,
+              fontFeatureSettings = "tnum",
+            ),
+            color = style.textPrimary,
+            maxLines = 1,
+          )
+          else -> Icon(
+            imageVector = Icons.Filled.Star,
+            contentDescription = null,
+            tint = style.textSecondary,
+            modifier = Modifier.size(11.dp),
+          )
+        }
+      }
+      if (index < target - 1) {
+        val linkFilled = (index + 1) < streak
+        Box(
+          modifier = Modifier
+            .width(8.dp)
+            .height(2.5.dp)
+            .background(
+              if (linkFilled) style.evalBest else emptyTrack,
+            ),
+        )
+      }
+    }
+  }
 }

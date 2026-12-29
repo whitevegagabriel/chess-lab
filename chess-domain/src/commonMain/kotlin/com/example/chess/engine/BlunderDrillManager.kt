@@ -12,7 +12,6 @@ import com.example.chess.model.RatingScale
 import com.example.chess.model.SavedGame
 import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Side
-import com.example.chess.platform.formatTenths
 import com.github.bhlangonijr.chesslib.move.Move
 import kotlin.math.abs
 
@@ -445,27 +444,13 @@ object BlunderDrillManager {
     val refSan = analyzed.refutationPvSan.firstOrNull()
     val refUci = analyzed.refutationPvUci.firstOrNull()
 
-    val headline = when {
-      passed && usedHint -> "${quality.label}: $playedSan (hint)"
-      else -> "${quality.label}: $playedSan"
-    }
+    val headline = "${quality.label}: $playedSan"
 
     val detail = when {
-      passed && usedHint -> "Re-queued so you can solve without hints."
       passed -> ""
       analyzed.explanation.isNotBlank() -> analyzed.explanation
       moverHadForcedMate && !moverFoundForcedMate -> "Missed the forced checkmate."
-      isRepeatedMove -> "Same move played in the game."
-      else -> {
-        val pawnsLost = formatTenths(analyzed.cpLoss / 100.0)
-        buildString {
-          append("Loses ~$pawnsLost pawns")
-          if (refSan != null) {
-            append(" after $refSan")
-          }
-          append(".")
-        }
-      }
+      else -> ""
     }
 
     return DrillAttemptGrade(

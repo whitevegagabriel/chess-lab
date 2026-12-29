@@ -33,8 +33,8 @@ canvas {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 16px;
-  font-size: 15px;
+  gap: 14px;
+  font-size: 14px;
   font-weight: 500;
   letter-spacing: 0.01em;
   pointer-events: none;
@@ -45,6 +45,162 @@ canvas {
   border-radius: 18px;
 }
 
+#chesslab-loading-stage {
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+
+#chesslab-loading-stage.visible {
+  opacity: 0.72;
+}
+
 #chesslab-loading.hidden {
   opacity: 0;
+}
+
+#chesslab-diag {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 9999;
+  display: flex;
+  justify-content: center;
+  padding: 0 max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.cl-diag-card {
+  width: 100%;
+  max-width: 560px;
+  max-height: 55vh;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #FFFFFF;
+  color: #1A2233;
+  border: 1px solid rgba(26, 34, 51, 0.18);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  pointer-events: auto;
+  box-sizing: border-box;
+}
+
+.cl-diag-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cl-diag-heading {
+  min-width: 0;
+  flex: 1;
+}
+
+.cl-diag-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cl-diag-sub {
+  font-size: 11px;
+  line-height: 1.35;
+  opacity: 0.72;
+}
+
+.cl-diag-pre {
+  margin: 0;
+  padding: 10px;
+  border-radius: 10px;
+  background: #F1F4FD;
+  color: #1A2233;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: auto;
+  max-height: 28vh;
+  -webkit-overflow-scrolling: touch;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.cl-diag-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cl-diag-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(26, 34, 51, 0.22);
+  background: transparent;
+  color: #1A2233;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cl-diag-btn-compact {
+  flex-shrink: 0;
+  padding: 0 12px;
+}
+
+.cl-diag-btn-primary {
+  background: #1E5EFF;
+  border-color: #1E5EFF;
+  color: #FFFFFF;
+}
+
+#chesslab-diag.minimized .cl-diag-card {
+  width: auto;
+  padding: 6px;
+  border-radius: 999px;
+}
+
+#chesslab-diag.minimized .cl-diag-heading,
+#chesslab-diag.minimized .cl-diag-pre,
+#chesslab-diag.minimized .cl-diag-actions {
+  display: none;
+}
+
+#chesslab-diag.minimized .cl-diag-btn-compact {
+  border: none;
+  padding: 0 14px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .cl-diag-card {
+    background: #1B212E;
+    color: #E7ECF8;
+    border-color: rgba(231, 236, 248, 0.16);
+  }
+
+  .cl-diag-pre {
+    background: #0F131C;
+    color: #DCE3F2;
+  }
+
+  .cl-diag-btn {
+    border-color: rgba(231, 236, 248, 0.24);
+    color: #E7ECF8;
+  }
+
+  .cl-diag-btn-primary {
+    background: #4C82FF;
+    border-color: #4C82FF;
+    color: #091224;
+  }
 }

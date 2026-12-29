@@ -225,7 +225,13 @@ private external fun jsPickBackupFile(onResult: (String?) -> Unit)
 )
 internal external fun jsRegisterPageHideListener(onHide: () -> Unit)
 
-@JsFun("() => { const el = document.getElementById('chesslab-loading'); if (el) { el.classList.add('hidden'); setTimeout(() => el.remove(), 260); } }")
+@JsFun("(stage) => { if (window.__chesslabBoot) window.__chesslabBoot.setStage(stage); }")
+internal external fun jsBootSetStage(stage: String)
+
+@JsFun("(tag, msg) => { if (window.__chesslabBoot) window.__chesslabBoot.reportError(tag, msg); }")
+internal external fun jsBootReportError(tag: String, message: String)
+
+@JsFun("() => { if (window.__chesslabBoot) { window.__chesslabBoot.markReady(); return; } const el = document.getElementById('chesslab-loading'); if (el) { el.classList.add('hidden'); setTimeout(() => el.remove(), 260); } }")
 internal external fun jsHideLoadingSplash()
 
 internal object WebBackStack {
@@ -305,7 +311,9 @@ internal class WebPlatformUi(
   fun installLogger() {
     PlatformLogger.setErrorHandler { tag, message, throwable ->
       appendFailureLog(tag, message, throwable)
-      jsConsoleError("[$tag] $message" + (throwable?.let { "\n${it.stackTraceToString()}" } ?: ""))
+      val fullMsg = message + (throwable?.let { "\n${it.stackTraceToString()}" } ?: "")
+      jsConsoleError("[$tag] $fullMsg")
+      jsBootReportError(tag, fullMsg)
     }
   }
 

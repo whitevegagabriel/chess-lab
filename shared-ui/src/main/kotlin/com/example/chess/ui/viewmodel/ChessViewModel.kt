@@ -157,6 +157,7 @@ class ChessViewModel(
   val hapticEvents: SharedFlow<ChessHaptic> = _hapticEvents.asSharedFlow()
 
   private var drillProgressByCardId: Map<String, DrillCardProgress> = emptyMap()
+  private var drillProgressLoaded: Boolean = false
   private val liveEvalTracker = LivePositionEvalTracker()
   private val branchEvalCache = createConcurrentMutableMap<String, EngineSearchResult>()
   private var liveBoard = Board()
@@ -179,6 +180,7 @@ class ChessViewModel(
   private var branchEvalJob: Job? = null
   private var drillEvalJob: Job? = null
   private var drillBotJob: Job? = null
+  private var drillPlayOutOverrideBotElo: Int? = null
   private var drillDueRefreshJob: Job? = null
   private var gameSavedId: String? = null
   private var activeGameCreatedAtMillis: Long = 0L
@@ -206,6 +208,7 @@ class ChessViewModel(
   init {
     viewModelScope.launch {
       drillProgressByCardId = drillRepository.loadAllProgress()
+      drillProgressLoaded = true
       val games = repository.loadAllGames()
       applyLoadedGames(games)
       refreshSnapshots()
@@ -2411,44 +2414,63 @@ class ChessViewModel(
   fun openBlunderDrill(gameId: String? = null) {
     drillEvalJob?.cancel()
     drillBotJob?.cancel()
+
+    val cachedGames = _homeState.value.savedGames
+    if (cachedGames.isNotEmpty() && drillProgressLoaded) {
+      applyLockedBlunderDrillSnapshot(games = cachedGames, gameId = gameId)
+      return
+    }
+
+    _drillState.value = BlunderDrillUiState(
+      scopedGameId = gameId,
+      isLoading = true,
+    )
     viewModelScope.launch {
       val games = _homeState.value.savedGames.ifEmpty { repository.loadAllGames() }
-      if (drillProgressByCardId.isEmpty()) {
+      if (!drillProgressLoaded) {
         drillProgressByCardId = drillRepository.loadAllProgress()
+        drillProgressLoaded = true
       }
-      val now = currentTimeMillis()
-      val allCards = BlunderDrillManager.extractCards(games, _ratingScale.value, _mistakeReviewThreshold.value)
-      val scopedCards = if (gameId != null) {
-        allCards.filter { it.gameId == gameId }
-      } else {
-        allCards
-      }
-      val scopedTitle: String? = null
-      val sessionQueue = BlunderDrillManager.buildSessionQueue(
-        allCards = allCards,
-        progressByCardId = drillProgressByCardId,
-        nowMillis = now,
-        filterGameId = gameId,
-      )
-      val masteredTotal = scopedCards.count { drillProgressByCardId[it.cardId]?.isMastered == true }
-      val nextDue = BlunderDrillManager.nextDueAtMillis(
-        cards = scopedCards,
-        progressByCardId = drillProgressByCardId,
-        nowMillis = now,
-      )
-
-      val baseState = BlunderDrillUiState(
-        scopedGameId = gameId,
-        scopedTitle = scopedTitle,
-        queue = sessionQueue,
-        initialQueueCount = sessionQueue.size,
-        totalMasteredInDeck = masteredTotal,
-        totalCardsInDeck = scopedCards.size,
-        nextDueAtMillis = nextDue,
-      )
-      _drillState.value = prepareDrillCardState(baseState, sessionQueue.firstOrNull())
+      applyLockedBlunderDrillSnapshot(games = games, gameId = gameId)
       refreshDrillSummary(games)
     }
+  }
+
+  private fun applyLockedBlunderDrillSnapshot(
+    games: List<SavedGame>,
+    gameId: String?,
+  ) {
+    val now = currentTimeMillis()
+    val allCards = BlunderDrillManager.extractCards(games, _ratingScale.value, _mistakeReviewThreshold.value)
+    val scopedCards = if (gameId != null) {
+      allCards.filter { it.gameId == gameId }
+    } else {
+      allCards
+    }
+    val sessionQueue = BlunderDrillManager.buildSessionQueue(
+      allCards = allCards,
+      progressByCardId = drillProgressByCardId,
+      nowMillis = now,
+      filterGameId = gameId,
+    )
+    val masteredTotal = scopedCards.count { drillProgressByCardId[it.cardId]?.isMastered == true }
+    val nextDue = BlunderDrillManager.nextDueAtMillis(
+      cards = scopedCards,
+      progressByCardId = drillProgressByCardId,
+      nowMillis = now,
+    )
+
+    val baseState = BlunderDrillUiState(
+      scopedGameId = gameId,
+      scopedTitle = null,
+      isLoading = false,
+      queue = sessionQueue,
+      initialQueueCount = sessionQueue.size,
+      totalMasteredInDeck = masteredTotal,
+      totalCardsInDeck = scopedCards.size,
+      nextDueAtMillis = nextDue,
+    )
+    _drillState.value = prepareDrillCardState(baseState, sessionQueue.firstOrNull())
   }
 
   fun flipDrillBoard() {
@@ -2464,32 +2486,25 @@ class ChessViewModel(
     val nextTier = state.hintTier + 1
     emitHaptic(ChessHaptic.STEP)
 
-    if (nextTier == 1) {
-      _drillState.update {
-        it.copy(
-          hintTier = 1,
-          usedHintOnCurrentCard = true,
-        )
-      }
-    } else {
-      val board = buildDrillBoard(state)
-      val bestFromSq = ChessHelpers.uciSquareToIndex(card.bestMoveUci.take(2))
-      val legalFromPiece = if (bestFromSq != null) {
-        val fromSq = ChessHelpers.indexToSquare(bestFromSq)
-        board.legalMoves()
-          .filter { it.from == fromSq }
-          .map { ChessHelpers.squareToIndex(it.to) }
-          .toSet()
-      } else emptySet()
-
-      _drillState.update {
-        it.copy(
-          hintTier = 2,
-          usedHintOnCurrentCard = true,
-          selectedSquare = if (legalFromPiece.isNotEmpty()) bestFromSq else it.selectedSquare,
-          legalTargets = if (legalFromPiece.isNotEmpty()) legalFromPiece else it.legalTargets,
-        )
-      }
+    val bestFromSq = ChessHelpers.uciSquareToIndex(card.bestMoveUci.take(2))
+    _drillState.update { cur ->
+      recomputeDrillBoardVisuals(
+        if (nextTier == 1) {
+          cur.copy(
+            hintTier = 1,
+            usedHintOnCurrentCard = true,
+            selectedSquare = null,
+            legalTargets = emptySet(),
+            hintHighlightSquares = setOfNotNull(bestFromSq),
+          )
+        } else {
+          cur.copy(
+            hintTier = 2,
+            usedHintOnCurrentCard = true,
+            hintHighlightSquares = emptySet(),
+          )
+        },
+      )
     }
   }
 
@@ -2506,6 +2521,7 @@ class ChessViewModel(
     val nextQueue = BlunderDrillManager.nextSessionQueue(state.queue, DrillQueueAction.SKIP)
     val nextState = state.copy(
       queue = nextQueue,
+      cardDealSequence = state.cardDealSequence + 1,
       skippedCount = state.skippedCount + 1,
     )
     _drillState.value = prepareDrillCardState(nextState, nextQueue.firstOrNull())
@@ -2579,6 +2595,36 @@ class ChessViewModel(
     _drillState.value = recomputeDrillBoardVisuals(updated)
   }
 
+  fun setDrillPlayOutDifficulty(baseRating: Int) {
+    val level = BotDifficultyCatalog.byBaseRating(baseRating)
+    drillPlayOutOverrideBotElo = level.baseRating
+    _drillState.update { state ->
+      state.copy(
+        opponentBotLevel = level,
+        isOpponentEloFromGame = false,
+      )
+    }
+  }
+
+  fun resetDrillPlayOutDifficultyToGame() {
+    drillPlayOutOverrideBotElo = null
+    _drillState.update { state ->
+      val card = state.currentCard
+      val resolved = if (card != null) {
+        BlunderDrillManager.resolveOpponentDifficulty(
+          card = card,
+          fallbackBotLevel = _homeState.value.selectedBotLevel,
+        )
+      } else {
+        _homeState.value.selectedBotLevel
+      }
+      state.copy(
+        opponentBotLevel = resolved,
+        isOpponentEloFromGame = card?.opponentBotElo != null,
+      )
+    }
+  }
+
   fun undoDrillSandbox() {
     val state = _drillState.value
     val card = state.currentCard ?: return
@@ -2613,7 +2659,10 @@ class ChessViewModel(
     }
     emitHaptic(ChessHaptic.STEP)
     val nextQueue = BlunderDrillManager.nextSessionQueue(state.queue, action)
-    val nextState = state.copy(queue = nextQueue)
+    val nextState = state.copy(
+      queue = nextQueue,
+      cardDealSequence = state.cardDealSequence + 1,
+    )
     _drillState.value = prepareDrillCardState(nextState, nextQueue.firstOrNull())
   }
 
@@ -2676,6 +2725,11 @@ class ChessViewModel(
         it.copy(
           selectedSquare = if (targets.isNotEmpty()) squareIndex else null,
           legalTargets = targets,
+          hintHighlightSquares = if (squareIndex in it.hintHighlightSquares) {
+            emptySet()
+          } else {
+            it.hintHighlightSquares
+          },
         )
       }
     } else {
@@ -2806,6 +2860,7 @@ class ChessViewModel(
           pendingAttemptTo = toIdx,
           selectedSquare = null,
           legalTargets = emptySet(),
+          hintHighlightSquares = emptySet(),
           pendingPromotion = null,
           boardTransitionMode = BoardTransitionMode.FORWARD_MOVE,
         ),
@@ -3079,6 +3134,7 @@ class ChessViewModel(
         displayPieces = emptyMap(),
         selectedSquare = null,
         legalTargets = emptySet(),
+        hintHighlightSquares = emptySet(),
         lastMoveFrom = null,
         lastMoveTo = null,
         pendingAttemptFen = null,
@@ -3091,10 +3147,15 @@ class ChessViewModel(
       )
     }
 
-    val resolvedOpponent = BlunderDrillManager.resolveOpponentDifficulty(
-      card = card,
-      fallbackBotLevel = _homeState.value.selectedBotLevel,
-    )
+    val overrideElo = drillPlayOutOverrideBotElo
+    val resolvedOpponent = if (overrideElo != null) {
+      BotDifficultyCatalog.byBaseRating(overrideElo)
+    } else {
+      BlunderDrillManager.resolveOpponentDifficulty(
+        card = card,
+        fallbackBotLevel = _homeState.value.selectedBotLevel,
+      )
+    }
     val resetState = baseState.copy(
       currentProgress = drillProgressByCardId[card.cardId],
       phase = DrillCardPhase.ATTEMPTING,
@@ -3107,7 +3168,7 @@ class ChessViewModel(
       pendingAttemptFrom = null,
       pendingAttemptTo = null,
       opponentBotLevel = resolvedOpponent,
-      isOpponentEloFromGame = card.opponentBotElo != null,
+      isOpponentEloFromGame = overrideElo == null && card.opponentBotElo != null,
       isAttemptPositionTerminal = false,
       isPlayingOutWithBot = false,
       isBotThinking = false,
@@ -3117,6 +3178,7 @@ class ChessViewModel(
       flipped = !card.isWhiteToMove,
       selectedSquare = null,
       legalTargets = emptySet(),
+      hintHighlightSquares = emptySet(),
       pendingPromotion = null,
       boardTransitionMode = BoardTransitionMode.NONE,
     )
@@ -3189,6 +3251,13 @@ class ChessViewModel(
           val pt = ChessHelpers.uciSquareToIndex(g.playedUci.substring(2, 4))
           if (pf != null && pt != null) add(BoardArrow(pf, pt, ArrowBlunderRed))
         }
+      }
+      DrillCardPhase.ATTEMPTING -> {
+        if (state.hintTier >= 2 && card.bestMoveUci.length >= 4) {
+          val bf = ChessHelpers.uciSquareToIndex(card.bestMoveUci.take(2))
+          val bt = ChessHelpers.uciSquareToIndex(card.bestMoveUci.substring(2, 4))
+          if (bf != null && bt != null) listOf(BoardArrow(bf, bt, ArrowBestGreen)) else emptyList()
+        } else emptyList()
       }
       else -> emptyList()
     }

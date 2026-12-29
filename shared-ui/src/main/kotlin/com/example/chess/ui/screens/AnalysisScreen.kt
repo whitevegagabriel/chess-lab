@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -89,12 +90,14 @@ import com.example.chess.ui.components.BoardTransitionMode
 import com.example.chess.ui.components.ChessBoardView
 import com.example.chess.ui.components.ChessPieceIcon
 import com.example.chess.ui.components.EvaluationGraph
+import com.example.chess.ui.components.ExportPgnDialog
 import com.example.chess.ui.components.KnightLabBackdrop
 import com.example.chess.ui.components.MoveHistoryStrip
 import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
 import com.example.chess.ui.components.SettingsDialog
 import com.example.chess.ui.components.SquareQualityBadge
+import com.example.chess.ui.components.buildCanonicalExportPgn
 import com.example.chess.ui.components.ThemedChoiceTile
 import com.example.chess.ui.components.ThemedDialog
 import com.example.chess.ui.components.ThemedDialogActionPill
@@ -505,6 +508,7 @@ fun AnalysisScreen(
   PlatformBackHandler(onBack = onNavigateBack)
   val style = KnightLabTheme.style
   var showSettingsDialog by rememberSaveable { mutableStateOf(false) }
+  var showExportPgnDialog by rememberSaveable { mutableStateOf(false) }
 
   val activeMainPly = if (state.isExploring) state.branchBasePly else state.selectedPly
   val selectedAnalyzed = state.analyzedMoves.firstOrNull { it.ply == activeMainPly }
@@ -599,6 +603,17 @@ fun AnalysisScreen(
           modifier = Modifier.weight(1f),
         )
         IconButton(
+          onClick = { showExportPgnDialog = true },
+          enabled = state.moves.isNotEmpty(),
+          modifier = Modifier.testTag("analysis_export_pgn_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Share,
+            contentDescription = "Export PGN",
+            tint = if (state.moves.isNotEmpty()) style.textSecondary else style.textMuted.copy(alpha = 0.5f),
+          )
+        }
+        IconButton(
           onClick = { showSettingsDialog = true },
           modifier = Modifier.testTag("analysis_settings_button"),
         ) {
@@ -671,6 +686,22 @@ fun AnalysisScreen(
           .weight(1f),
       )
     }
+  }
+
+  if (showExportPgnDialog && state.moves.isNotEmpty()) {
+    ExportPgnDialog(
+      shareSubject = state.title.ifBlank { "Chess Lab Game" },
+      pgn = buildCanonicalExportPgn(
+        moves = state.moves,
+        result = state.result,
+        mode = state.mode,
+        playerSide = state.playerSide,
+        whiteName = state.whiteName,
+        blackName = state.blackName,
+        isInProgress = state.result == "*",
+      ),
+      onDismiss = { showExportPgnDialog = false },
+    )
   }
 
   val promo = state.pendingPromotion

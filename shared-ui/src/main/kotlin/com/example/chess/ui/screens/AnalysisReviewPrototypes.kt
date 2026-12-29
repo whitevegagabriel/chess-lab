@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,8 +40,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.FastRewind
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -68,6 +71,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +80,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -122,6 +127,12 @@ private enum class ReviewSheetDetent {
   FULL,
 }
 
+private enum class SheetOverlayFocus {
+  ALL,
+  REPORT,
+  GRAPH,
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PeekAndPullAnalysisLayout(
@@ -164,9 +175,9 @@ internal fun PeekAndPullAnalysisLayout(
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val density = LocalDensity.current
 
+  var ribbonExpanded by remember { mutableStateOf(false) }
   var detent by remember { mutableStateOf(ReviewSheetDetent.PEEK) }
   var dragOffsetPx by remember { mutableFloatStateOf(0f) }
-  var measuredPeekHeightPx by remember { mutableIntStateOf(0) }
 
   val rootVelocityTracker = remember { VelocityTracker() }
   var activePointerRootY by remember { mutableFloatStateOf(0f) }
@@ -177,6 +188,9 @@ internal fun PeekAndPullAnalysisLayout(
   }
   PlatformBackHandler(enabled = detent != ReviewSheetDetent.PEEK) {
     detent = ReviewSheetDetent.PEEK
+  }
+  PlatformBackHandler(enabled = ribbonExpanded) {
+    ribbonExpanded = false
   }
 
   BoxWithConstraints(
@@ -213,31 +227,20 @@ internal fun PeekAndPullAnalysisLayout(
     val totalHeight = maxHeight
     val dockedBarHeight = 50.dp
     val sheetRegionHeight = (totalHeight - dockedBarHeight).coerceAtLeast(240.dp)
-    val minPeekHeight = 108.dp
-    val maxPeekCap = (sheetRegionHeight * 0.42f).coerceAtLeast(180.dp)
-    val measuredPeekDp = if (measuredPeekHeightPx > 0) {
-      with(density) { measuredPeekHeightPx.toDp() }.coerceIn(minPeekHeight, maxPeekCap)
-    } else {
-      168.dp.coerceIn(minPeekHeight, maxPeekCap)
-    }
+    val fixedPeekDp = 88.dp
     val sheetSpring = spring<androidx.compose.ui.unit.Dp>(
       stiffness = Spring.StiffnessMedium,
       dampingRatio = Spring.DampingRatioNoBouncy,
     )
-    val animatedPeekDp by animateDpAsState(
-      targetValue = measuredPeekDp,
-      animationSpec = sheetSpring,
-      label = "animatedPeekHeight",
-    )
-    val fullHeight = (sheetRegionHeight * 0.90f).coerceAtLeast(measuredPeekDp + 160.dp)
+    val fullHeight = (sheetRegionHeight - 16.dp).coerceAtLeast(300.dp)
 
     val targetSheetHeight = when (detent) {
-      ReviewSheetDetent.PEEK -> measuredPeekDp
+      ReviewSheetDetent.PEEK -> fixedPeekDp
       ReviewSheetDetent.FULL -> fullHeight
     }
     val dragAdjustmentDp = with(density) { (-dragOffsetPx).toDp() }
     val liveSheetHeight by animateDpAsState(
-      targetValue = (targetSheetHeight + dragAdjustmentDp).coerceIn(measuredPeekDp, fullHeight),
+      targetValue = (targetSheetHeight + dragAdjustmentDp).coerceIn(fixedPeekDp, fullHeight),
       animationSpec = if (dragOffsetPx == 0f) {
         sheetSpring
       } else {
@@ -246,350 +249,48 @@ internal fun PeekAndPullAnalysisLayout(
       label = "peekSheetHeight",
     )
 
-    val heightSpanDp = (fullHeight - measuredPeekDp).coerceAtLeast(1.dp)
-    val expansionFraction = ((liveSheetHeight - measuredPeekDp) / heightSpanDp).coerceIn(0f, 1f)
+    val heightSpanDp = (fullHeight - fixedPeekDp).coerceAtLeast(1.dp)
+    val expansionFraction = ((liveSheetHeight - fixedPeekDp) / heightSpanDp).coerceIn(0f, 1f)
     val scrimAlpha = expansionFraction * 0.52f
 
-    Column(modifier = Modifier.fillMaxSize()) {
-      Box(
-        modifier = Modifier
-          .weight(1f)
-          .fillMaxWidth()
-          .clipToBounds(),
-      ) {
-        // Canvas bottom reserve tracks the measured peek sheet height (single source of truth)
-        // so the bottom player chip and board are never covered in resting peek state, while
-        // staying pinned during drag/expansion to avoid resizing under the scrim.
-        Column(
-          modifier = Modifier
-            .fillMaxSize()
-            .padding(bottom = animatedPeekDp + 4.dp),
-        ) {
-          MoveHistoryStrip(
-            moves = state.moves,
-            selectedPly = activeMainPly,
-            qualitiesByPly = if (state.showMoveRatings) {
-              state.analyzedMoves
-                .filter { state.isBlunderHighlighted(it) }
-                .associate { it.ply to it.quality }
-            } else {
-              emptyMap()
-            },
-            onSelectPly = onSelectPly,
-          )
+    val winnerSide = winnerSideFromResult(state.result)
+    val activeTurnPly = if (state.isExploring) state.branchBasePly + state.explorationPly else state.selectedPly
+    val isWhiteToMove = activeTurnPly % 2 == 0
+    val topSide = if (state.flipped) PieceColor.WHITE else PieceColor.BLACK
+    val bottomSide = if (state.flipped) PieceColor.BLACK else PieceColor.WHITE
 
-          val winnerSide = winnerSideFromResult(state.result)
-          val activeTurnPly = if (state.isExploring) state.branchBasePly + state.explorationPly else state.selectedPly
-          val isWhiteToMove = activeTurnPly % 2 == 0
-          val topSide = if (state.flipped) PieceColor.WHITE else PieceColor.BLACK
-          val bottomSide = if (state.flipped) PieceColor.BLACK else PieceColor.WHITE
-
-          PlayerBar(
-            label = analysisPlayerLabel(topSide, state, ratingScale),
-            side = topSide,
-            isActiveTurn = isWhiteToMove == (topSide == PieceColor.WHITE),
-            isWinner = winnerSide == topSide,
-            compact = true,
-            modifier = Modifier.testTag("analysis_player_chip_top"),
-          )
-
-          BoxWithConstraints(
-            modifier = Modifier
-              .fillMaxWidth()
-              .weight(1f)
-              .padding(horizontal = 6.dp, vertical = 2.dp),
-            contentAlignment = Alignment.Center,
-          ) {
-            val evalBarWidth = 22.dp
-            val spacing = 6.dp
-            val boardSize = if (state.showMoveRatings) {
-              minOf(maxWidth - evalBarWidth - spacing, maxHeight)
-            } else {
-              minOf(maxWidth, maxHeight)
-            }
-            if (state.showMoveRatings) {
-              Row(
-                modifier = Modifier.height(boardSize),
-                horizontalArrangement = Arrangement.spacedBy(spacing),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                VerticalThemedEvalBar(
-                  evalWhiteCp = currentEvalCp,
-                  evalText = evalText,
-                  flipped = state.flipped,
-                  modifier = Modifier
-                    .width(evalBarWidth)
-                    .fillMaxHeight(),
-                )
-                PrototypeBoard(
-                  state = state,
-                  boardBadge = boardBadge,
-                  onSquareTap = onSquareTap,
-                  onDragMove = onDragMove,
-                  modifier = Modifier.size(boardSize),
-                )
-              }
-            } else {
-              PrototypeBoard(
-                state = state,
-                boardBadge = boardBadge,
-                onSquareTap = onSquareTap,
-                onDragMove = onDragMove,
-                modifier = Modifier.size(boardSize),
-              )
-            }
-          }
-
-          PlayerBar(
-            label = analysisPlayerLabel(bottomSide, state, ratingScale),
-            side = bottomSide,
-            isActiveTurn = isWhiteToMove == (bottomSide == PieceColor.WHITE),
-            isWinner = winnerSide == bottomSide,
-            compact = true,
-            modifier = Modifier.testTag("analysis_player_chip_bottom"),
-          )
-        }
-
-        // Continuous scrim proportional to how far above baseline the sheet currently is
-        if (scrimAlpha > 0.002f) {
-          Box(
-            modifier = Modifier
-              .fillMaxSize()
-              .background(Color.Black.copy(alpha = scrimAlpha))
-              .then(
-                if (detent != ReviewSheetDetent.PEEK) {
-                  Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                  ) {
-                    detent = ReviewSheetDetent.PEEK
-                  }
-                } else {
-                  Modifier
-                },
-              ),
-          )
-        }
-
-    // Swipe-only 2-stage (Peek / Full) bottom sheet. Coach Squircle lives directly inside
-    val sheetShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-
-    val currentDetent by rememberUpdatedState(detent)
-    val currentPeekDp by rememberUpdatedState(measuredPeekDp)
-    val currentFullDp by rememberUpdatedState(fullHeight)
-    val currentTargetHeightDp by rememberUpdatedState(targetSheetHeight)
-    val currentLiveHeightDp by rememberUpdatedState(liveSheetHeight)
-
-    fun resolveDetentAfterDrag(velocityY: Float, currentHeightPx: Float) {
-      val peekPx = with(density) { currentPeekDp.toPx() }
-      val fullPx = with(density) { currentFullDp.toPx() }
-      val travelPx = (fullPx - peekPx).coerceAtLeast(1f)
-      val progress = ((currentHeightPx - peekPx) / travelPx).coerceIn(0f, 1f)
-      val flickThresholdPxPerSec = with(density) { 150.dp.toPx() }
-
-      detent = if (currentDetent == ReviewSheetDetent.PEEK) {
-        when {
-          velocityY <= -flickThresholdPxPerSec -> ReviewSheetDetent.FULL
-          velocityY >= flickThresholdPxPerSec -> ReviewSheetDetent.PEEK
-          progress >= 0.18f -> ReviewSheetDetent.FULL
-          else -> ReviewSheetDetent.PEEK
-        }
-      } else {
-        when {
-          velocityY >= flickThresholdPxPerSec -> ReviewSheetDetent.PEEK
-          velocityY <= -flickThresholdPxPerSec -> ReviewSheetDetent.FULL
-          progress <= 0.82f -> ReviewSheetDetent.PEEK
-          else -> ReviewSheetDetent.FULL
-        }
-      }
-      dragOffsetPx = 0f
-    }
-
-    var dragStartRootY by remember { mutableFloatStateOf(0f) }
-    var dragStartSheetPx by remember { mutableFloatStateOf(0f) }
-
-    val swipeGestureModifier = Modifier.pointerInput(Unit) {
-      detectVerticalDragGestures(
-        onDragStart = {
-          dragStartRootY = activePointerRootY
-          dragStartSheetPx = with(density) { currentLiveHeightDp.toPx() }
-        },
-        onDragCancel = {
-          dragOffsetPx = 0f
-        },
-        onVerticalDrag = { change, _ ->
-          change.consume()
-          val minPx = with(density) { currentPeekDp.toPx() }
-          val maxPx = with(density) { currentFullDp.toPx() }
-          val basePx = with(density) { currentTargetHeightDp.toPx() }
-          val totalDeltaY = activePointerRootY - dragStartRootY
-          val clampedSheetPx = (dragStartSheetPx - totalDeltaY).coerceIn(minPx, maxPx)
-          dragOffsetPx = basePx - clampedSheetPx
-        },
-        onDragEnd = {
-          val velocityY = rootVelocityTracker.calculateVelocity().y
-          val currentPx = with(density) { (currentTargetHeightDp + (-dragOffsetPx).toDp()).toPx() }
-          resolveDetentAfterDrag(velocityY = velocityY, currentHeightPx = currentPx)
-        },
-      )
-    }
-
-    val bodyScrollState = rememberScrollState()
-    var bodyPullingSheet by remember { mutableStateOf(false) }
-    var bodyPullStartRootY by remember { mutableFloatStateOf(0f) }
-    var bodyPullStartOffset by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(detent) {
-      if (detent == ReviewSheetDetent.PEEK && bodyScrollState.value > 0) {
-        bodyScrollState.scrollTo(0)
-      }
-    }
-    val bodyNestedScroll = remember(bodyScrollState) {
-      object : NestedScrollConnection {
-        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-          if (source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
-          val peekPx = with(density) { currentPeekDp.toPx() }
-          val fullPx = with(density) { currentFullDp.toPx() }
-          val maxPullDownPx = (fullPx - peekPx).coerceAtLeast(0f)
-
-          if (!bodyPullingSheet && available.y > 0f && bodyScrollState.value == 0) {
-            bodyPullingSheet = true
-            bodyPullStartRootY = activePointerRootY - available.y
-            bodyPullStartOffset = dragOffsetPx
-          }
-          if (bodyPullingSheet) {
-            val next = (bodyPullStartOffset + (activePointerRootY - bodyPullStartRootY)).coerceIn(0f, maxPullDownPx)
-            dragOffsetPx = next
-            if (next <= 0f && available.y < 0f) {
-              bodyPullingSheet = false
-              return Offset.Zero
-            }
-            return Offset(0f, available.y)
-          }
-          return Offset.Zero
-        }
-
-        override suspend fun onPreFling(available: Velocity): Velocity {
-          if (!bodyPullingSheet && dragOffsetPx <= 0f) return Velocity.Zero
-          bodyPullingSheet = false
-          val velocityY = rootVelocityTracker.calculateVelocity().y
-          val currentPx = with(density) { (currentTargetHeightDp + (-dragOffsetPx).toDp()).toPx() }
-          resolveDetentAfterDrag(velocityY = velocityY, currentHeightPx = currentPx)
-          return available
-        }
-      }
-    }
-
-    val isExpandedOrDragging = detent != ReviewSheetDetent.PEEK || dragOffsetPx < -1f
-    val squircleRadius = if (style.language == DesignLanguage.WIZARD_CHESS) {
-      style.panelRadius.coerceAtLeast(12.dp)
-    } else {
-      22.dp
-    }
     val activeBranchAnalyzed = if (state.isExploring && state.explorationPly > 0) {
       state.explorationAnalyzedMoves.firstOrNull { it.ply == state.explorationPly }
     } else {
       null
     }
+    val squircleRadius = if (style.language == DesignLanguage.WIZARD_CHESS) {
+      style.panelRadius.coerceAtLeast(12.dp)
+    } else {
+      22.dp
+    }
     val squircleBorderColor = when {
-      state.analysisError != null -> style.evalBlunder.copy(alpha = 0.55f)
+      state.analysisError != null -> style.evalBlunder.copy(alpha = 0.78f)
       state.showMoveRatings && state.isExploring && activeBranchAnalyzed != null && activeBranchAnalyzed.quality != MoveQuality.GOOD -> {
-        qualityBadgeColor(activeBranchAnalyzed.quality, style).copy(alpha = if (style.isDark) 0.55f else 0.42f)
+        qualityBadgeColor(activeBranchAnalyzed.quality, style).copy(alpha = if (style.isDark) 0.76f else 0.66f)
       }
       state.showMoveRatings && !state.isExploring && selectedAnalyzed != null && selectedAnalyzed.quality != MoveQuality.GOOD -> {
-        qualityBadgeColor(selectedAnalyzed.quality, style).copy(alpha = if (style.isDark) 0.55f else 0.42f)
+        qualityBadgeColor(selectedAnalyzed.quality, style).copy(alpha = if (style.isDark) 0.76f else 0.66f)
       }
       else -> style.outline
     }
 
-    // Only hide the sheet when stepping through more than one move in a run (fast-forward)
-    val hideSheetForTransition = detent == ReviewSheetDetent.PEEK &&
-      dragOffsetPx == 0f &&
-      state.isFastForwarding
-    val sheetHideProgress by animateFloatAsState(
-      targetValue = if (hideSheetForTransition) 1f else 0f,
-      animationSpec = if (hideSheetForTransition) {
-        tween(durationMillis = 105, easing = FastOutLinearInEasing)
-      } else {
-        spring(stiffness = Spring.StiffnessMedium, dampingRatio = Spring.DampingRatioNoBouncy)
-      },
-      label = "peekSheetHideSlide",
-    )
+    val qualitiesByPly = if (state.showMoveRatings) {
+      state.analyzedMoves
+        .filter { state.isBlunderHighlighted(it) }
+        .associate { it.ply to it.quality }
+    } else {
+      emptyMap()
+    }
 
-    Surface(
-      color = style.surfaceElevated,
-      shape = sheetShape,
-      tonalElevation = 6.dp,
-      shadowElevation = 10.dp,
-      border = BorderStroke(1.dp, style.outline),
-      modifier = Modifier
-        .align(Alignment.BottomCenter)
-        .fillMaxWidth()
-        .height(liveSheetHeight)
-        .graphicsLayer {
-          translationY = (liveSheetHeight + 24.dp).toPx() * sheetHideProgress
-          alpha = if (sheetHideProgress >= 0.99f) 0f else 1f
-        }
-        .then(swipeGestureModifier)
-        .testTag("peek_pull_sheet"),
-    ) {
-      Column(modifier = Modifier.fillMaxWidth()) {
-        // Drag handle + Coach Squircle (no separate sheet header; squircle always sets minimum height)
-        Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .then(
-              if (!isExpandedOrDragging) {
-                Modifier.wrapContentHeight(align = Alignment.Top, unbounded = true)
-              } else {
-                Modifier
-              },
-            )
-            .onSizeChanged { size ->
-              if (detent == ReviewSheetDetent.PEEK && dragOffsetPx == 0f && size.height > 0) {
-                if (abs(size.height - measuredPeekHeightPx) > 2) {
-                  measuredPeekHeightPx = size.height
-                }
-              }
-            }
-            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = if (isExpandedOrDragging) 6.dp else 10.dp),
-        ) {
-          Box(
-            modifier = Modifier
-              .align(Alignment.CenterHorizontally)
-              .clip(CircleShape)
-              .clickable {
-                detent = if (detent == ReviewSheetDetent.PEEK) ReviewSheetDetent.FULL else ReviewSheetDetent.PEEK
-              }
-              .padding(horizontal = 24.dp, vertical = 5.dp),
-            contentAlignment = Alignment.Center,
-          ) {
-            Box(
-              modifier = Modifier
-                .width(36.dp)
-                .height(4.dp)
-                .clip(CircleShape)
-                .background(style.outline),
-            )
-          }
-          Spacer(modifier = Modifier.height(4.dp))
-
-          ThemedPanel(
-            recessed = true,
-            radius = squircleRadius,
-            borderColor = squircleBorderColor,
-            modifier = Modifier
-              .fillMaxWidth()
-              .heightIn(min = 84.dp)
-              .testTag("analysis_explainer_card"),
-          ) {
-            Box(
-              modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 84.dp)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-              contentAlignment = Alignment.CenterStart,
-            ) {
-              when {
+    // Shared explainer card content reused across all 3 zero-jump prototypes
+    val explainerContent: @Composable (Boolean, () -> Unit) -> Unit = { isExpandedOrDragging, onCollapseSheet ->
+      when {
                 state.analysisError != null -> {
                   Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -732,7 +433,7 @@ internal fun PeekAndPullAnalysisLayout(
                             accent = style.accentPrimary,
                             shape = actionChipShape,
                             onClick = {
-                              detent = ReviewSheetDetent.PEEK
+                              onCollapseSheet()
                               onRetryBranchMove()
                             },
                             modifier = Modifier.testTag("retry_branch_move_button"),
@@ -1054,7 +755,7 @@ internal fun PeekAndPullAnalysisLayout(
                             accent = style.accentPrimary,
                             shape = chipShape,
                             onClick = {
-                              detent = ReviewSheetDetent.PEEK
+                              onCollapseSheet()
                               onRetrySelectedMove()
                             },
                             modifier = Modifier.testTag("retry_move_button"),
@@ -1067,7 +768,7 @@ internal fun PeekAndPullAnalysisLayout(
                             accent = style.evalBest,
                             shape = chipShape,
                             onClick = {
-                              detent = ReviewSheetDetent.PEEK
+                              onCollapseSheet()
                               onShowLine()
                             },
                             modifier = Modifier.testTag("show_line_button"),
@@ -1228,60 +929,243 @@ internal fun PeekAndPullAnalysisLayout(
                   }
                 }
               }
-            }
-          }
-        }
+    }
 
-        if (isExpandedOrDragging) {
-          Column(
+    Column(modifier = Modifier.fillMaxSize()) {
+      // All 4 variants share the smooth in-place MorphingCommentaryCard (2A evolved)
+      // and top-aligned board-attached player chip chrome with zero vertical jumping.
+      val topLabel = analysisPlayerLabel(topSide, state, ratingScale)
+      val bottomLabel = analysisPlayerLabel(bottomSide, state, ratingScale)
+      val topIsWhite = topSide == PieceColor.WHITE
+      val bottomIsWhite = bottomSide == PieceColor.WHITE
+      val leadingSide = if (currentEvalCp >= 0) PieceColor.WHITE else PieceColor.BLACK
+      val captured = remember(state.displayPieces) { computeCapturedMaterial(state.displayPieces) }
+      val ribbonMove = if (state.isExploring) activeBranchAnalyzed else selectedAnalyzed
+      val ribbonBadgeColor = if (state.showMoveRatings && ribbonMove != null && ribbonMove.quality.badgeSymbol.isNotEmpty()) {
+        qualityBadgeColor(ribbonMove.quality, style)
+      } else {
+        style.accentPrimary
+      }
+      val ribbonTitle = when {
+        state.analysisError != null -> state.analysisError
+        state.isAnalyzing -> "Analyzing game..."
+        ribbonMove != null -> {
+          val moveNum = ((if (state.isExploring) state.branchBasePly + ribbonMove.ply else ribbonMove.ply) + 1) / 2
+          val prefix = if (ribbonMove.isWhiteMove) "$moveNum. " else "$moveNum... "
+          if (state.showMoveRatings) "$prefix${ribbonMove.san} — ${ribbonMove.quality.label}" else "$prefix${ribbonMove.san}"
+        }
+        state.isExploring -> "Exploring variation"
+        else -> "Game Overview"
+      }
+      val ribbonSubtitle = when {
+        state.analysisError != null -> "Tap to retry analysis."
+        state.isAnalyzing -> "${state.progressCompleted}/${state.progressTotal.coerceAtLeast(1)} positions checked."
+        ribbonMove != null && state.showMoveRatings && ribbonMove.explanation.isNotBlank() -> ribbonMove.explanation
+        ribbonMove != null && state.showMoveRatings && ribbonMove.bestMoveSan != null && state.isSuboptimalForCoaching(ribbonMove) ->
+          "Best: ${ribbonMove.bestMoveSan}"
+        state.isExploring -> state.explorationStatusNote ?: "Tap to see scenario lines and options."
+        state.whiteAccuracy != null && state.blackAccuracy != null && state.showMoveRatings ->
+          "White ${state.whiteAccuracy}%  Black ${state.blackAccuracy}% — tap for report & graph."
+        else -> "Tap for full report, lines, and advantage graph."
+      }
+
+      Box(
+        modifier = Modifier
+          .weight(1f)
+          .fillMaxWidth()
+          .clipToBounds(),
+      ) {
+        // Stationary top-aligned unified board+eval+player container (reserves fixed 88.dp at bottom for ribbon)
+        Column(
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(bottom = fixedPeekDp),
+        ) {
+          MoveHistoryStrip(
+            moves = state.moves,
+            selectedPly = activeMainPly,
+            qualitiesByPly = qualitiesByPly,
+            onSelectPly = onSelectPly,
+          )
+          Spacer(modifier = Modifier.height(6.dp))
+
+          BoxWithConstraints(
             modifier = Modifier
               .fillMaxWidth()
               .weight(1f)
-              .nestedScroll(bodyNestedScroll)
-              .verticalScroll(bodyScrollState)
-              .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+              .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.TopCenter,
           ) {
-            if (state.isExploring) {
-              ExplorationScenarioCard(
-                state = state,
-                onSelectExplorationPly = onSelectExplorationPly,
-                onExitExploration = onExitExploration,
-              )
-            }
+            val evalBarWidth = 22.dp
+            val evalSpacing = 6.dp
+            val sidePad = 8.dp
+            val rowHeight = 36.dp
+            val boardVertPad = 2.dp
+            val frameBorderReserve = 2.dp
+            val totalHeightReserve = rowHeight * 2 + boardVertPad * 2 + frameBorderReserve
+            val totalWidthReserve = sidePad * 2 + frameBorderReserve
 
-            if (!state.isAnalyzing && !state.isExploring && state.analyzedMoves.isNotEmpty()) {
-              GameReportSummaryCard(
-                state = state,
-                mistakeCount = mistakeCount,
-                onSelectPly = { ply ->
-                  detent = ReviewSheetDetent.PEEK
-                  onSelectPly(ply)
-                },
-                onRetryAnalysis = {
-                  detent = ReviewSheetDetent.PEEK
-                  onRetryAnalysis()
-                },
-                onDrillGameMistakes = onDrillGameMistakes,
-                onToggleMistakeReview = onToggleMistakeReview,
-                onSelectReviewSides = onSelectReviewSides,
-              )
-            }
+            val availBoardW = (maxWidth - totalWidthReserve - if (state.showMoveRatings) evalBarWidth + evalSpacing else 0.dp)
+              .coerceAtLeast(160.dp)
+            val availBoardH = (maxHeight - totalHeightReserve).coerceAtLeast(160.dp)
+            val boardSize = minOf(availBoardW, availBoardH)
+            val contentWidth = if (state.showMoveRatings) boardSize + evalBarWidth + evalSpacing else boardSize
+            val containerWidth = contentWidth + totalWidthReserve
 
-            EvaluationGraph(
-              analyzedMoves = state.analyzedMoves,
-              selectedPly = activeMainPly,
-              showMoveRatings = state.showMoveRatings,
-              onSelectPly = { ply ->
-                detent = ReviewSheetDetent.PEEK
-                onSelectPly(ply)
-              },
-              highlightMove = { state.isBlunderHighlighted(it) },
+            val wrapperShape = RoundedCornerShape(
+              if (style.language == DesignLanguage.MID_2000S_UTILITARIAN) 6.dp else style.panelRadius.coerceAtLeast(12.dp),
             )
+            val wrapperBg = style.surface.compositeOver(style.background.copy(alpha = 1f))
+            val topIsActive = isWhiteToMove == topIsWhite
+            val bottomIsActive = isWhiteToMove == bottomIsWhite
+
+            @Composable
+            fun UnifiedBoardWithVerticalEval() {
+              if (state.showMoveRatings) {
+                Row(
+                  modifier = Modifier.height(boardSize),
+                  horizontalArrangement = Arrangement.spacedBy(evalSpacing),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  VerticalThemedEvalBar(
+                    evalWhiteCp = currentEvalCp,
+                    evalText = evalText,
+                    flipped = state.flipped,
+                    modifier = Modifier
+                      .width(evalBarWidth)
+                      .fillMaxHeight(),
+                  )
+                  PrototypeBoard(
+                    state = state,
+                    boardBadge = boardBadge,
+                    onSquareTap = onSquareTap,
+                    onDragMove = onDragMove,
+                    modifier = Modifier.size(boardSize),
+                  )
+                }
+              } else {
+                PrototypeBoard(
+                  state = state,
+                  boardBadge = boardBadge,
+                  onSquareTap = onSquareTap,
+                  onDragMove = onDragMove,
+                  modifier = Modifier.size(boardSize),
+                )
+              }
+            }
+
+            Surface(
+              color = wrapperBg,
+              shape = wrapperShape,
+              border = BorderStroke(1.dp, style.outline),
+              shadowElevation = 0.dp,
+              modifier = Modifier
+                .width(containerWidth)
+                .testTag("analysis_unified_board_container"),
+            ) {
+              Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+              ) {
+                UnifiedBoardPlayerRow(
+                  label = topLabel,
+                  side = topSide,
+                  isActiveTurn = topIsActive,
+                  isWinner = winnerSide == topSide,
+                  capturedPieces = if (topIsWhite) captured.whiteCapturedPieces else captured.blackCapturedPieces,
+                  materialAdvantage = if (topIsWhite) captured.whiteAdvantage else captured.blackAdvantage,
+                  containerColor = wrapperBg,
+                  rowHeight = rowHeight,
+                  horizontalPadding = sidePad,
+                  modifier = Modifier.testTag("analysis_player_chip_top"),
+                )
+
+                Box(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = sidePad, vertical = boardVertPad),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  UnifiedBoardWithVerticalEval()
+                }
+
+                UnifiedBoardPlayerRow(
+                  label = bottomLabel,
+                  side = bottomSide,
+                  isActiveTurn = bottomIsActive,
+                  isWinner = winnerSide == bottomSide,
+                  capturedPieces = if (bottomIsWhite) captured.whiteCapturedPieces else captured.blackCapturedPieces,
+                  materialAdvantage = if (bottomIsWhite) captured.whiteAdvantage else captured.blackAdvantage,
+                  containerColor = wrapperBg,
+                  rowHeight = rowHeight,
+                  horizontalPadding = sidePad,
+                  modifier = Modifier.testTag("analysis_player_chip_bottom"),
+                )
+              }
+            }
           }
         }
-      }
-    }
+
+        // Smooth in-place morphing floating opaque commentary card (4 rounded corners, no drag bar)
+        MorphingCommentaryCard(
+          expanded = ribbonExpanded,
+          onExpandedChange = { ribbonExpanded = it },
+          collapsedHeight = 76.dp,
+          expandedHeight = fullHeight,
+          borderColor = squircleBorderColor,
+          badgeSymbol = if (state.showMoveRatings && ribbonMove != null && ribbonMove.quality.badgeSymbol.isNotEmpty()) {
+            ribbonMove.quality.badgeSymbol
+          } else {
+            null
+          },
+          badgeColor = ribbonBadgeColor,
+          title = ribbonTitle,
+          titleColor = if (state.analysisError != null) style.evalBlunder else style.textPrimary,
+          subtitle = ribbonSubtitle,
+        ) {
+          ThemedPanel(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+              explainerContent(true) { ribbonExpanded = false }
+            }
+          }
+          if (state.isExploring) {
+            ExplorationScenarioCard(
+              state = state,
+              onSelectExplorationPly = onSelectExplorationPly,
+              onExitExploration = {
+                ribbonExpanded = false
+                onExitExploration()
+              },
+            )
+          }
+          if (!state.isAnalyzing && !state.isExploring && state.analyzedMoves.isNotEmpty()) {
+            GameReportSummaryCard(
+              state = state,
+              mistakeCount = mistakeCount,
+              onSelectPly = { ply ->
+                ribbonExpanded = false
+                onSelectPly(ply)
+              },
+              onRetryAnalysis = {
+                ribbonExpanded = false
+                onRetryAnalysis()
+              },
+              onDrillGameMistakes = onDrillGameMistakes,
+              onToggleMistakeReview = onToggleMistakeReview,
+              onSelectReviewSides = onSelectReviewSides,
+            )
+          }
+          EvaluationGraph(
+            analyzedMoves = state.analyzedMoves,
+            selectedPly = activeMainPly,
+            showMoveRatings = state.showMoveRatings,
+            onSelectPly = { ply ->
+              ribbonExpanded = false
+              onSelectPly(ply)
+            },
+            highlightMove = { state.isBlunderHighlighted(it) },
+          )
+        }
       }
 
       CompactSingleRowTransportBar(
@@ -1304,7 +1188,7 @@ internal fun PeekAndPullAnalysisLayout(
 }
 
 @Composable
-private fun PrototypeBoard(
+internal fun PrototypeBoard(
   state: AnalysisUiState,
   boardBadge: SquareQualityBadge?,
   onSquareTap: (Int) -> Unit,
@@ -1676,7 +1560,7 @@ private fun AnalysisCardTogglePill(
   }
 }
 
-private fun analysisPlayerLabel(
+internal fun analysisPlayerLabel(
   side: PieceColor,
   state: AnalysisUiState,
   ratingScale: RatingScale,

@@ -62,6 +62,7 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -263,6 +264,7 @@ fun HomeScreen(
   var importReviewSide by rememberSaveable(stateSaver = reviewSideSaver) { mutableStateOf(ReviewSide.BOTH) }
   var importMistakeReviewEnabled by rememberSaveable { mutableStateOf(true) }
   var importError by rememberSaveable { mutableStateOf<String?>(null) }
+  var exportGameId by rememberSaveable { mutableStateOf<String?>(null) }
 
   val clipboardManager = LocalClipboardManager.current
   val launchPgnPicker = PlatformUi.current.rememberPgnFilePicker { fileText ->
@@ -449,11 +451,25 @@ fun HomeScreen(
       onReanalyzeSavedGame = onReanalyzeSavedGame,
       onToggleMistakeReview = onToggleSavedGameMistakeReview,
       onSetReviewSides = onSetSavedGameReviewSides,
+      onExportPgn = { game -> exportGameId = game.id },
       onDeleteSavedGame = onDeleteSavedGame,
       onDismiss = {
         activePopover = null
         onSaveRecentGamesScroll(0, 0)
       },
+    )
+  }
+
+  val exportTargetGame = exportGameId?.let { id -> savedGames.firstOrNull { it.id == id } }
+  if (exportTargetGame != null) {
+    com.example.chess.ui.components.ExportPgnDialog(
+      shareSubject = when (exportTargetGame.mode) {
+        GameMode.LOCAL_PASS_AND_PLAY -> "Pass & Play"
+        GameMode.IMPORTED_PGN -> "${exportTargetGame.whiteName ?: "White"} vs ${exportTargetGame.blackName ?: "Black"}"
+        GameMode.VS_BOT -> "Chess Lab Game"
+      },
+      pgn = com.example.chess.ui.components.buildCanonicalExportPgn(exportTargetGame),
+      onDismiss = { exportGameId = null },
     )
   }
 
@@ -1519,6 +1535,7 @@ private fun RecentGamesDialog(
   onReanalyzeSavedGame: (SavedGame) -> Unit,
   onToggleMistakeReview: (String) -> Unit,
   onSetReviewSides: (String, ReviewSide) -> Unit,
+  onExportPgn: (SavedGame) -> Unit,
   onDeleteSavedGame: (String) -> Unit,
   onDismiss: () -> Unit,
 ) {
@@ -1583,6 +1600,7 @@ private fun RecentGamesDialog(
             },
             onToggleMistakeReview = { onToggleMistakeReview(game.id) },
             onSetReviewSides = { side -> onSetReviewSides(game.id, side) },
+            onExportPgn = { onExportPgn(game) },
             onDelete = { onDeleteSavedGame(game.id) },
           )
         }
@@ -1616,6 +1634,7 @@ private fun RecentGamesDialog(
             },
             onToggleMistakeReview = { onToggleMistakeReview(game.id) },
             onSetReviewSides = { side -> onSetReviewSides(game.id, side) },
+            onExportPgn = { onExportPgn(game) },
             onDelete = { onDeleteSavedGame(game.id) },
           )
         }
@@ -1668,6 +1687,7 @@ private fun SavedGameRow(
   onReanalyze: () -> Unit,
   onToggleMistakeReview: () -> Unit,
   onSetReviewSides: (ReviewSide) -> Unit,
+  onExportPgn: () -> Unit,
   onDelete: () -> Unit,
 ) {
   val style = KnightLabTheme.style
@@ -1913,6 +1933,30 @@ private fun SavedGameRow(
 
           HorizontalDivider(thickness = 1.dp, color = style.hairline)
         }
+        val canExport = game.moves.isNotEmpty()
+        DropdownMenuItem(
+          enabled = canExport,
+          text = {
+            Text(
+              text = "Export PGN",
+              color = if (canExport) style.textPrimary else style.textMuted,
+            )
+          },
+          leadingIcon = {
+            Icon(
+              imageVector = Icons.Outlined.Share,
+              contentDescription = null,
+              tint = if (canExport) style.textSecondary else style.textMuted,
+            )
+          },
+          onClick = {
+            menuExpanded = false
+            onExportPgn()
+          },
+          modifier = Modifier.testTag("export_pgn_game_${game.id}"),
+        )
+        HorizontalDivider(thickness = 1.dp, color = style.hairline)
+
         DropdownMenuItem(
           text = {
             Text(
