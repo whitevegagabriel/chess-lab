@@ -74,6 +74,59 @@ private external fun jsCopyToClipboard(text: String)
 
 @JsFun(
   """(onResult) => {
+    const finishEmptyOrText = (text) => onResult(text == null ? '' : String(text));
+    const retryAfterFocus = () => {
+      let done = false;
+      const run = () => {
+        if (done) return;
+        done = true;
+        window.removeEventListener('focus', run);
+        navigator.clipboard.readText()
+          .then(finishEmptyOrText)
+          .catch((err) => {
+            console.warn('Clipboard read retry failed', err);
+            onResult(null);
+          });
+      };
+      if (typeof document.hasFocus === 'function' && document.hasFocus()) {
+        setTimeout(run, 0);
+      } else {
+        window.addEventListener('focus', run, { once: true });
+        setTimeout(run, 300);
+      }
+    };
+    try {
+      if (navigator && navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+        navigator.clipboard.readText()
+          .then(finishEmptyOrText)
+          .catch((e) => {
+            console.warn('Clipboard read failed', e);
+            if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+              navigator.permissions.query({ name: 'clipboard-read' })
+                .then((status) => {
+                  if (status && status.state === 'granted') {
+                    retryAfterFocus();
+                  } else {
+                    onResult(null);
+                  }
+                })
+                .catch(() => onResult(null));
+            } else {
+              onResult(null);
+            }
+          });
+        return;
+      }
+    } catch (e) {
+      console.warn('Clipboard read failed', e);
+    }
+    onResult(null);
+  }""",
+)
+private external fun jsReadFromClipboard(onResult: (String?) -> Unit)
+
+@JsFun(
+  """(onResult) => {
     try {
       const input = document.createElement('input');
       input.type = 'file';
@@ -415,6 +468,15 @@ internal class WebPlatformUi(
 
   override fun shareText(subject: String, text: String) {
     jsCopyToClipboard(text)
+  }
+
+  override fun readClipboardText(fallback: () -> String?, onResult: (String?) -> Unit) {
+    jsReadFromClipboard { text ->
+      when {
+        text != null -> onResult(text)
+        else -> onResult(fallback())
+      }
+    }
   }
 
   override fun readFailureLogs(): String =

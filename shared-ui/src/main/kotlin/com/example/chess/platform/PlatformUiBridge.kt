@@ -95,6 +95,16 @@ interface PlatformUiProvider {
 
   fun shareText(subject: String, text: String)
 
+  /**
+   * Reads plain text from the platform clipboard.
+   * Native platforms invoke [onResult] synchronously via [fallback].
+   * Web (`wasmJs`) overrides this to call async `navigator.clipboard.readText()`.
+   * Passes `""` when empty, or `null` when read permission is denied/unavailable.
+   */
+  fun readClipboardText(fallback: () -> String?, onResult: (String?) -> Unit) {
+    onResult(fallback())
+  }
+
   fun readFailureLogs(): String
 
   fun syncFailureLogs()

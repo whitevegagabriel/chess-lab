@@ -543,12 +543,19 @@ fun HomeScreen(
         ) {
           ThemedDialogActionPill(
             onClick = {
-              val clip = clipboardManager.getText()?.text
-              if (!clip.isNullOrBlank()) {
-                pgnDraft = clip
-                importError = null
-              } else {
-                importError = "Clipboard is empty."
+              PlatformUi.current.readClipboardText(fallback = { clipboardManager.getText()?.text }) { clip ->
+                when {
+                  !clip.isNullOrBlank() -> {
+                    pgnDraft = clip
+                    importError = null
+                  }
+                  clip == null -> {
+                    importError = "Couldn't read clipboard. Paste directly into the text box."
+                  }
+                  else -> {
+                    importError = "Clipboard is empty."
+                  }
+                }
               }
             },
             height = 40.dp,

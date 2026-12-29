@@ -221,13 +221,20 @@ fun BackupSettingsPage(
       ) {
         ThemedDialogActionPill(
           onClick = {
-            val clip = clipboardManager.getText()?.text
-            if (!clip.isNullOrBlank()) {
-              importDraft = clip
-              errorMessage = null
-              confirmationBanner = null
-            } else {
-              errorMessage = "Clipboard is empty."
+            platformUi.readClipboardText(fallback = { clipboardManager.getText()?.text }) { clip ->
+              when {
+                !clip.isNullOrBlank() -> {
+                  importDraft = clip
+                  errorMessage = null
+                  confirmationBanner = null
+                }
+                clip == null -> {
+                  errorMessage = "Couldn't read clipboard. Paste directly into the text box."
+                }
+                else -> {
+                  errorMessage = "Clipboard is empty."
+                }
+              }
             }
           },
           prominent = false,
