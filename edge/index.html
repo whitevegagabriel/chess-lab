@@ -50,6 +50,7 @@
       var startTime = Date.now();
       var state = {
         stage: 'booting',
+        stageLog: ['booting@0ms'],
         composeMounted: false,
         rafTicks: 0,
         splashRemoved: false,
@@ -59,21 +60,38 @@
         minimized: false,
       };
       var MAX_ERRORS = 16;
+      var MAX_ERROR_CHARS = 4000;
 
       function elapsedMs() {
         return Date.now() - startTime;
       }
 
+      function recordStage(stage) {
+        state.stage = String(stage || 'unknown');
+        state.stageLog.push(state.stage + '@' + elapsedMs() + 'ms');
+        if (state.stageLog.length > 24) state.stageLog.shift();
+      }
+
       function safeText(v) {
         if (v === null || v === undefined) return '';
         if (typeof v === 'string') return v;
-        if (v.stack) return String(v.stack);
-        if (v.message) return String(v.message);
-        try { return String(v); } catch (e) { return '[unprintable]'; }
+        try {
+          var parts = [];
+          var header = '';
+          if (v.name) header += String(v.name);
+          if (v.message) header += (header ? ': ' : '') + String(v.message);
+          if (header) parts.push(header);
+          if (v.stack) parts.push(String(v.stack));
+          if (v.cause) parts.push('cause: ' + safeText(v.cause));
+          if (parts.length) return parts.join('\n');
+          return String(v);
+        } catch (e) {
+          return '[unprintable]';
+        }
       }
 
       function pushError(kind, detail) {
-        var line = '[' + elapsedMs() + 'ms] ' + kind + ': ' + safeText(detail).slice(0, 500);
+        var line = '[' + elapsedMs() + 'ms] ' + kind + ': ' + safeText(detail).slice(0, MAX_ERROR_CHARS);
         state.errors.push(line);
         if (state.errors.length > MAX_ERRORS) state.errors.shift();
         state.minimized = false;
@@ -154,19 +172,45 @@
         };
       }
 
+      function collectCanvasesDeep(root, inShadow, out) {
+        if (!root) return;
+        try {
+          var children = root.querySelectorAll ? root.querySelectorAll('*') : [];
+          if (root.tagName === 'CANVAS') {
+            out.push({ el: root, inShadow: inShadow });
+          }
+          if (root.shadowRoot) {
+            collectCanvasesDeep(root.shadowRoot, true, out);
+          }
+          for (var i = 0; i < children.length; i++) {
+            var node = children[i];
+            if (node.tagName === 'CANVAS') {
+              out.push({ el: node, inShadow: inShadow });
+            }
+            if (node.shadowRoot) {
+              collectCanvasesDeep(node.shadowRoot, true, out);
+            }
+          }
+        } catch (e) {}
+      }
+
       function updateCanvasInfo() {
-        var canvases = document.querySelectorAll('canvas');
-        if (!canvases.length) {
+        var found = [];
+        collectCanvasesDeep(document.documentElement, false, found);
+        if (!found.length) {
           state.canvasLines = ['canvas_count: 0'];
           return;
         }
-        var lines = ['canvas_count: ' + canvases.length];
-        for (var i = 0; i < canvases.length; i++) {
-          var cv = canvases[i];
+        var lines = ['canvas_count: ' + found.length];
+        for (var i = 0; i < found.length; i++) {
+          var entry = found[i];
+          var cv = entry.el;
           var r = cv.getBoundingClientRect();
+          attachCanvasListeners(cv);
           lines.push(
             'canvas[' + i + ']: backing=' + cv.width + 'x' + cv.height +
-            ' css=' + Math.round(r.width) + 'x' + Math.round(r.height)
+            ' css=' + Math.round(r.width) + 'x' + Math.round(r.height) +
+            ' shadow=' + entry.inShadow
           );
         }
         state.canvasLines = lines;
@@ -192,6 +236,7 @@
         updateCanvasInfo();
         var lines = [
           'stage: ' + state.stage,
+          'stage_log: ' + state.stageLog.join(', '),
           'elapsed_ms: ' + elapsedMs(),
           'compose_mounted: ' + state.composeMounted,
           'raf_ticks: ' + state.rafTicks,
@@ -309,7 +354,7 @@
         if (!canvas || canvas.__clWatched) return;
         canvas.__clWatched = true;
         canvas.addEventListener('webglcontextlost', function (ev) {
-          state.stage = 'webgl_context_lost';
+          recordStage('webgl_context_lost');
           pushError('webgl', 'webglcontextlost statusMessage=' + safeText(ev && ev.statusMessage));
         }, false);
         canvas.addEventListener('webglcontextrestored', function () {
@@ -318,19 +363,19 @@
       }
 
       function observeCanvases() {
-        var existing = document.querySelectorAll('canvas');
-        for (var i = 0; i < existing.length; i++) attachCanvasListeners(existing[i]);
+        var found = [];
+        collectCanvasesDeep(document.documentElement, false, found);
+        for (var i = 0; i < found.length; i++) attachCanvasListeners(found[i].el);
         if (typeof MutationObserver !== 'undefined') {
           var obs = new MutationObserver(function (mutations) {
             for (var m = 0; m < mutations.length; m++) {
               var nodes = mutations[m].addedNodes;
               for (var n = 0; n < nodes.length; n++) {
                 var node = nodes[n];
-                if (node && node.tagName === 'CANVAS') attachCanvasListeners(node);
-                else if (node && node.querySelectorAll) {
-                  var inner = node.querySelectorAll('canvas');
-                  for (var k = 0; k < inner.length; k++) attachCanvasListeners(inner[k]);
-                }
+                if (!node) continue;
+                var inner = [];
+                collectCanvasesDeep(node, false, inner);
+                for (var k = 0; k < inner.length; k++) attachCanvasListeners(inner[k].el);
               }
             }
           });
@@ -343,8 +388,15 @@
           pushError('resource_error', String(ev.target.src || ev.target.href));
           return;
         }
-        var loc = (ev && ev.filename) ? ' at ' + ev.filename + ':' + ev.lineno + ':' + ev.colno : '';
-        pushError('error', safeText((ev && ev.error) || (ev && ev.message)) + loc);
+        var parts = [];
+        if (ev && ev.message) parts.push('message=' + String(ev.message));
+        if (ev && ev.error) {
+          var errText = safeText(ev.error);
+          if (errText && errText !== String(ev.message)) parts.push(errText);
+        }
+        var loc = (ev && ev.filename) ? 'location=' + ev.filename + ':' + ev.lineno + ':' + ev.colno : '';
+        if (loc) parts.push(loc);
+        pushError('error', parts.join('\n') || 'unknown');
       }, true);
 
       window.addEventListener('unhandledrejection', function (ev) {
@@ -362,7 +414,7 @@
 
       window.__chesslabBoot = {
         setStage: function (stage) {
-          state.stage = String(stage || 'unknown');
+          recordStage(stage);
           renderDiagnostics();
         },
         reportError: function (tag, message) {
@@ -370,7 +422,7 @@
         },
         markReady: function () {
           state.composeMounted = true;
-          state.stage = 'raf_pending';
+          recordStage('raf_pending');
           renderDiagnostics();
           var doRemove = function () {
             var splash = document.getElementById('chesslab-loading');
@@ -380,7 +432,7 @@
               setTimeout(function () { splash.remove(); }, 260);
             }
             state.splashRemoved = true;
-            state.stage = 'splash_removed';
+            recordStage('splash_removed');
             renderDiagnostics();
           };
           if (typeof requestAnimationFrame === 'function') {
