@@ -87,7 +87,7 @@ class BlunderAnalyzer(
 ) {
 
   companion object {
-    const val CURRENT_ANALYSIS_VERSION = 14
+    const val CURRENT_ANALYSIS_VERSION = 15
     const val ANALYSIS_DEPTH = 12
     const val ANALYSIS_TIME_LIMIT_MS = 0L
     const val MAX_STEP_RETRIES = 2
@@ -1026,17 +1026,22 @@ class BlunderAnalyzer(
           val capVal = ChessHelpers.pieceValueCp(capturedPiece.pieceType)
           val attVal = ChessHelpers.pieceValueCp(boardAfter.getPiece(oppFirstMove.from).pieceType)
           val targetIdx = ChessHelpers.squareToIndex(oppFirstMove.to)
+          val playedDestination = ChessHelpers.uciToMove(move.uci, moverSide)?.to
+          val takenOnPlayedMove = playedDestination?.let { boardBefore.getPiece(it) } ?: Piece.NONE
+          val exchangeAlreadyMade = takenOnPlayedMove != Piece.NONE &&
+            takenOnPlayedMove.pieceSide == oppSide &&
+            ChessHelpers.pieceValueCp(takenOnPlayedMove.pieceType) >= capVal
 
           val immediateRecapture = refutationPvUci.getOrNull(1)?.let { ChessHelpers.uciToMove(it, moverSide) }
             ?.takeIf { it.to == oppFirstMove.to }?.let { afterCaptureBoard.clone().doMove(it, true) } == true
-          if (!immediateRecapture && defendersAfterCapture == 0L && capVal >= 100) {
+          if (!exchangeAlreadyMade && !immediateRecapture && defendersAfterCapture == 0L && capVal >= 100) {
             return MoveExplanation(
               category = BlunderCategory.HUNG_PIECE,
               explanation = "Leaves your $capturedName undefended on $sqName; $oppName takes with $oppFirstSan.",
               targetSquares = listOf(targetIdx),
             )
           }
-          if (!immediateRecapture && capVal > attVal + 100) {
+          if (!exchangeAlreadyMade && !immediateRecapture && capVal > attVal + 100) {
             return MoveExplanation(
               category = BlunderCategory.HUNG_PIECE,
               explanation = "Drops your $capturedName on $sqName; $oppName wins material with $oppFirstSan.",
@@ -1122,7 +1127,7 @@ class BlunderAnalyzer(
     }
 
     // 4. Check Bad Trade / Material Loss across the 4-ply refutation PV
-    val materialStart = materialBalanceFor(boardAfter, moverSide)
+    val materialStart = materialBalanceFor(boardBefore, moverSide)
     val pvTraceBoard = boardAfter.clone()
     var captureCount = 0
     for (uci in refutationPvUci) {
@@ -1158,7 +1163,16 @@ class BlunderAnalyzer(
         val wasPromo = bestMove.promotion != Piece.NONE
         val givesCheck = afterBestBoard.isKingAttacked
         if (bestCaptureAlreadyPlayed && !givesCheck && !wasPromo) {
-          return MoveExplanation(BlunderCategory.POSITIONAL, "", listOfNotNull(bestDestIdx))
+          val captured = boardBefore.getPiece(bestMove.to)
+          val name = ChessHelpers.pieceDisplayName(captured.pieceType).lowercase()
+          val square = bestMove.to.value().lowercase()
+          val line = uciLineToSan(move.fenBefore, beforeSearch.bestPvUciSafe()).joinToString(" ")
+          val continuation = if (line.isNotBlank()) " Preferred line: $line." else ""
+          return MoveExplanation(
+            BlunderCategory.POSITIONAL,
+            "Both ${move.san} and $bestMoveSan capture the $name on $square.$continuation",
+            listOfNotNull(bestDestIdx),
+          )
         }
         val intent = describeMoveIntent(boardBefore, afterBestBoard, bestMove, bestMoveSan, moverSide, oppSide, isMissed = true, skipCaptureDescription = bestCaptureAlreadyPlayed)
         if (wasCapture || givesCheck || wasPromo) {

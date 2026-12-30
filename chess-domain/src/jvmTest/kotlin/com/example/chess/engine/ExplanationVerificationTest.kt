@@ -2,8 +2,10 @@ package com.example.chess.engine
 
 import com.example.chess.model.BotDifficulty
 import com.example.chess.model.MoveRecord
+import com.example.chess.model.BlunderCategory
 import com.github.bhlangonijr.chesslib.Board
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExplanationVerificationTest {
@@ -36,6 +38,36 @@ class ExplanationVerificationTest {
     val text = classify("3r2k1/8/8/8/3Q4/4K3/P7/8 w - - 0 1", "a2a3", "d4c5", listOf("d8d4", "e3d4"))
     println("Queen recapture: $text")
     assertFalse(text.contains("undefended", ignoreCase = true) || text.contains("drops your", ignoreCase = true))
+  }
+
+  @Test fun queenExchangeAcrossSquaresIsNotAHungQueen() {
+    val move = MoveRecord(
+      ply = 48, san = "Rxd5", uci = "d8d5", isWhiteMove = false,
+      fenBefore = "3rr1k1/pp2pp2/8/3Qnp1p/8/4qP2/PP1N2PP/4RR1K b - - 3 24",
+      fenAfter = "4r1k1/pp2pp2/8/3rnp1p/8/4qP2/PP1N2PP/4RR1K w - - 0 25",
+    )
+    val before = EngineSearchResult("e3e1", -550, 550, listOf("e3e1", "d5b5", "e1e3", "d2c4"))
+    val after = EngineSearchResult("e1e3", -306, -306, listOf("e1e3", "e8d8", "d2b1", "e5g6"))
+    val result = BlunderAnalyzer(engine).classifySingleMove(move, before, after)
+    println("Queen exchange: ${result.category} ${result.explanation}")
+    assertFalse(result.category == BlunderCategory.HUNG_PIECE)
+    assertFalse(result.explanation.contains("undefended", ignoreCase = true))
+    assertFalse(result.explanation.contains("Loses your Queen", ignoreCase = true))
+  }
+
+  @Test fun pawnAndBishopBothCaptureTheKnightInReportedGame() {
+    val move = MoveRecord(
+      ply = 31, san = "dxe5", uci = "d4e5", isWhiteMove = true,
+      fenBefore = "2r1r1k1/pp2ppb1/1qp2np1/3pn2p/3P1Bb1/1QPBP3/PP1N1PPP/R4RK1 w - - 0 16",
+      fenAfter = "2r1r1k1/pp2ppb1/1qp2np1/3pP2p/5Bb1/1QPBP3/PP1N1PPP/R4RK1 b - - 0 16",
+    )
+    val before = EngineSearchResult("f4e5", 22, 22, listOf("f4e5", "f6d7", "e5g7", "g8g7"))
+    val after = EngineSearchResult("f6d7", -52, 52, listOf("f6d7", "h2h3", "d7c5", "b3b6"))
+    val result = BlunderAnalyzer(engine).classifySingleMove(move, before, after)
+    assertTrue(result.explanation.contains("dxe5") && result.explanation.contains("Bxe5"))
+    assertTrue(result.explanation.contains("Bxg7"))
+    assertFalse(result.explanation.contains("missed", ignoreCase = true))
+    assertFalse(result.explanation.contains("undefended Knight", ignoreCase = true))
   }
 }
 
