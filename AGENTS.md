@@ -45,3 +45,7 @@ Before removing a compatibility path, check callers, persisted data, supported p
 Edit `chessVersion` in `gradle.properties` before creating a matching `vX.Y.Z` tag. The fourth display component is the first-parent commit count. Build information also records the commit SHA. Keep the count stable by preserving main history and using full Git checkouts in CI.
 
 Run `gradle generateChessBuildInfo` before generating the Xcode project. It writes the shared Kotlin build information and the Xcode version configuration. Android uses 39 plus the commit count as its increasing version code. Check the published platform build numbers before changing this mapping.
+
+## Release notes
+
+Before drafting or editing a versioned GitHub release, read [the release-note guide](docs/RELEASE_NOTES.md). Compare the actual changes since the previous published version, group related outcomes, and verify download and signing details. Use the example as a style reference and adapt it to the release. Preserve curated notes and draft status unless the maintainer asks to publish.
