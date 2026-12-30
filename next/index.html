@@ -305,7 +305,7 @@
           '</div>';
         document.body.appendChild(el);
         document.getElementById('cl-diag-copy').addEventListener('click', function () {
-          var text = buildReport();
+          var text = document.getElementById('cl-diag-pre').textContent;
           var btn = document.getElementById('cl-diag-copy');
           function markCopied() {
             btn.textContent = 'Copied';
