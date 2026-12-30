@@ -324,12 +324,7 @@ internal fun PeekAndPullAnalysisLayout(
                     val moveNum = (absPly + 1) / 2
                     val prefix = if (activeBranchAnalyzed.isWhiteMove) "$moveNum. " else "$moveNum... "
                     val isBranchSuboptimal = state.isSuboptimalForCoaching(activeBranchAnalyzed)
-                    val hasBranchBest = state.showMoveRatings &&
-                      state.showBestLines &&
-                      isBranchSuboptimal &&
-                      activeBranchAnalyzed.bestMoveSan != null
-                    val oppBestReplySan = activeBranchAnalyzed.refutationPvSan.firstOrNull()
-                      ?: state.explorationBestMoveSan
+
 
                     Column(
                       modifier = Modifier.fillMaxWidth(),
@@ -373,69 +368,23 @@ internal fun PeekAndPullAnalysisLayout(
                         Spacer(modifier = Modifier.weight(1f))
                       }
 
-                      val showExpandedBranchRatingDetails = state.showMoveRatings &&
-                        (activeBranchAnalyzed.category != null || hasBranchBest || (isBranchSuboptimal && state.showBestLines && oppBestReplySan != null))
-                      if (isExpandedOrDragging && showExpandedBranchRatingDetails) {
+                      if (isExpandedOrDragging && state.showMoveRatings && activeBranchAnalyzed.category != null) {
                         HorizontalDivider(
                           thickness = 1.dp,
                           color = style.hairline,
                           modifier = Modifier.padding(top = 2.dp),
                         )
-                        val chipShape = themedChipShape(style, isM3)
-                        FlowRow(
-                          horizontalArrangement = Arrangement.spacedBy(6.dp),
-                          verticalArrangement = Arrangement.spacedBy(4.dp),
+                        val cat = requireNotNull(activeBranchAnalyzed.category)
+                        Surface(
+                          color = qColor.copy(alpha = if (style.isDark) 0.20f else 0.14f),
+                          shape = actionChipShape,
                         ) {
-                          activeBranchAnalyzed.category?.let { cat ->
-                            Surface(
-                              color = qColor.copy(alpha = if (style.isDark) 0.20f else 0.14f),
-                              shape = chipShape,
-                              modifier = Modifier.align(Alignment.CenterVertically),
-                            ) {
-                              Text(
-                                text = cat.label,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = qColor,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                              )
-                            }
-                          }
-                          if (hasBranchBest) {
-                            Surface(
-                              color = style.evalBest.copy(alpha = 0.16f),
-                              shape = chipShape,
-                              modifier = Modifier.align(Alignment.CenterVertically),
-                            ) {
-                              Text(
-                                text = "Best: ${activeBranchAnalyzed.bestMoveSan}",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = style.evalBest,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                              )
-                            }
-                            if (activeBranchAnalyzed.bestPvSan.size > 1) {
-                              Text(
-                                text = activeBranchAnalyzed.bestPvSan.joinToString(" "),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = style.textMuted,
-                                modifier = Modifier.align(Alignment.CenterVertically),
-                              )
-                            }
-                          }
-                          if (isBranchSuboptimal && state.showBestLines && oppBestReplySan != null) {
-                            Surface(
-                              color = style.evalBlunder.copy(alpha = 0.14f),
-                              shape = chipShape,
-                              modifier = Modifier.align(Alignment.CenterVertically),
-                            ) {
-                              Text(
-                                text = "Opp best: $oppBestReplySan",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = style.evalBlunder,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                              )
-                            }
-                          }
+                          Text(
+                            text = cat.label,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = qColor,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                          )
                         }
                       }
                     }
@@ -486,7 +435,6 @@ internal fun PeekAndPullAnalysisLayout(
                           state.isEvaluatingBranch -> "Evaluating conditional move..."
                           showRetryPrompt -> state.explorationStatusNote
                           state.explorationStatusNote != null -> state.explorationStatusNote
-                          state.showMoveRatings -> "Swipe up to inspect scenario line"
                           else -> null
                         }
                         if (hintLine != null) {
@@ -514,15 +462,6 @@ internal fun PeekAndPullAnalysisLayout(
                   val moveNum = (selectedAnalyzed.ply + 1) / 2
                   val prefix = if (selectedAnalyzed.isWhiteMove) "$moveNum. " else "$moveNum... "
                   val isSuboptimal = state.isSuboptimalForCoaching(selectedAnalyzed)
-                  val oppBestSan = selectedAnalyzed.refutationPvSan.firstOrNull()
-                  val hasBestSuggestion = state.showMoveRatings &&
-                    state.showBestLines &&
-                    isSuboptimal &&
-                    selectedAnalyzed.bestMoveSan != null
-                  val hasOppBest = state.showMoveRatings &&
-                    state.showBestLines &&
-                    isSuboptimal &&
-                    oppBestSan != null
                   val chipShape = themedChipShape(style, isM3)
 
                   Column(
@@ -578,143 +517,31 @@ internal fun PeekAndPullAnalysisLayout(
                       }
                     }
 
-                    val showExpandedRatingChips = state.showMoveRatings &&
-                      (selectedAnalyzed.category != null || hasBestSuggestion || hasOppBest)
-                    if (isExpandedOrDragging && showExpandedRatingChips) {
+                    if (isExpandedOrDragging && state.showMoveRatings && selectedAnalyzed.category != null) {
                       HorizontalDivider(
                         thickness = 1.dp,
                         color = style.hairline,
                         modifier = Modifier.padding(top = 2.dp),
                       )
-                      FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                      val cat = requireNotNull(selectedAnalyzed.category)
+                      Surface(
+                        color = qColor.copy(alpha = if (style.isDark) 0.20f else 0.14f),
+                        shape = chipShape,
                       ) {
-                        selectedAnalyzed.category?.let { cat ->
-                          Surface(
-                            color = qColor.copy(alpha = if (style.isDark) 0.20f else 0.14f),
-                            shape = chipShape,
-                            modifier = Modifier.align(Alignment.CenterVertically),
-                          ) {
-                            Text(
-                              text = cat.label,
-                              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                              color = qColor,
-                              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                          }
-                        }
-                        if (hasBestSuggestion) {
-                          Surface(
-                            color = style.evalBest.copy(alpha = 0.16f),
-                            shape = chipShape,
-                            modifier = Modifier.align(Alignment.CenterVertically),
-                          ) {
-                            Text(
-                              text = "Best: ${selectedAnalyzed.bestMoveSan}",
-                              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                              color = style.evalBest,
-                              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                          }
-                          if (selectedAnalyzed.bestPvSan.size > 1) {
-                            Text(
-                              text = selectedAnalyzed.bestPvSan.joinToString(" "),
-                              style = MaterialTheme.typography.labelSmall,
-                              color = style.textMuted,
-                              modifier = Modifier.align(Alignment.CenterVertically),
-                            )
-                          }
-                        }
-                        if (hasOppBest) {
-                          Surface(
-                            color = style.evalBlunder.copy(alpha = 0.15f),
-                            shape = chipShape,
-                            modifier = Modifier.align(Alignment.CenterVertically),
-                          ) {
-                            Text(
-                              text = "Opp best: $oppBestSan",
-                              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                              color = style.evalBlunder,
-                              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                          }
-                        }
+                        Text(
+                          text = cat.label,
+                          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                          color = qColor,
+                          modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
                       }
                     }
                   }
                 }
 
-                state.isAnalyzing -> {
-                  Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                  ) {
-                    Row(
-                      modifier = Modifier.fillMaxWidth(),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                      CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = style.accentPrimary,
-                      )
-                      Text(
-                        text = "Coach is reviewing...",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = style.textPrimary,
-                      )
-                    }
-                    Text(
-                      text = "Evaluating positions with Stockfish",
-                      style = MaterialTheme.typography.bodyMedium,
-                      color = style.textSecondary,
-                    )
-                  }
-                }
+                state.isAnalyzing -> Unit
 
-                else -> {
-                  Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                  ) {
-                    Row(
-                      modifier = Modifier.fillMaxWidth(),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                      Text(
-                        text = "Game Overview",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = style.textPrimary,
-                      )
-                      if (state.showMoveRatings && state.whiteAccuracy != null && state.blackAccuracy != null) {
-                        ThemedLcdWell(contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp)) {
-                          Text(
-                            text = "W ${state.whiteAccuracy}% • B ${state.blackAccuracy}%",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                              fontWeight = FontWeight.Bold,
-                              fontFeatureSettings = "tnum",
-                            ),
-                            color = style.lcdText,
-                          )
-                        }
-                      }
-                    }
-                    Text(
-                      text = "Step through moves or swipe up for advantage graph and full report",
-                      style = MaterialTheme.typography.bodyMedium,
-                      color = style.textSecondary,
-                    )
-                    Row(
-                      modifier = Modifier.fillMaxWidth(),
-                      verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                      Spacer(modifier = Modifier.weight(1f))
-                    }
-                  }
-                }
+                else -> Unit
               }
     }
 
@@ -735,7 +562,7 @@ internal fun PeekAndPullAnalysisLayout(
       }
       val ribbonTitle = when {
         state.analysisError != null -> state.analysisError
-        state.isAnalyzing -> "Analyzing game..."
+        state.isAnalyzing -> "Game Overview"
         state.isExploring && state.isEvaluatingBranch -> "Analyzing..."
         ribbonMove != null -> {
           val moveNum = ((if (state.isExploring) state.branchBasePly + ribbonMove.ply else ribbonMove.ply) + 1) / 2
@@ -747,15 +574,13 @@ internal fun PeekAndPullAnalysisLayout(
       }
       val ribbonSubtitle = when {
         state.analysisError != null -> "Tap to retry analysis."
-        state.isAnalyzing -> "${state.progressCompleted}/${state.progressTotal.coerceAtLeast(1)} positions checked."
+        state.isAnalyzing -> ""
         state.isExploring && state.isEvaluatingBranch -> ""
         ribbonMove != null && state.showMoveRatings && ribbonMove.explanation.isNotBlank() -> ribbonMove.explanation
         ribbonMove != null && state.showMoveRatings && ribbonMove.bestMoveSan != null && state.isSuboptimalForCoaching(ribbonMove) ->
           "Best: ${ribbonMove.bestMoveSan}"
-        state.isExploring -> state.explorationStatusNote ?: "Tap to see scenario lines and options."
-        state.whiteAccuracy != null && state.blackAccuracy != null && state.showMoveRatings ->
-          "White ${state.whiteAccuracy}%  Black ${state.blackAccuracy}% — tap for report & graph."
-        else -> "Tap for full report, lines, and advantage graph."
+        state.isExploring -> state.explorationStatusNote.orEmpty()
+        else -> ""
       }
 
       Box(
@@ -853,9 +678,11 @@ internal fun PeekAndPullAnalysisLayout(
             "${formatEvalCp(ribbonMove.evalBeforeWhiteCp)} → ${formatEvalCp(ribbonMove.evalAfterWhiteCp)}"
           } else if (state.showMoveRatings && state.isExploring) evalText else null,
         ) {
-          ThemedPanel(modifier = Modifier.fillMaxWidth()) {
-            Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-              explainerContent(true) { ribbonExpanded = false }
+          if (state.isExploring || selectedAnalyzed != null || state.analysisError != null) {
+            ThemedPanel(modifier = Modifier.fillMaxWidth()) {
+              Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                explainerContent(true) { ribbonExpanded = false }
+              }
             }
           }
           if (state.isExploring) {

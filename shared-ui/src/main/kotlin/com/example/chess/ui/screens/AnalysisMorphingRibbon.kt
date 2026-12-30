@@ -406,7 +406,7 @@ internal fun MorphingCommentaryCard(
               overflow = TextOverflow.Clip,
             )
             val subtitleAlpha = (1f - progress * 2.2f).coerceIn(0f, 1f)
-            if (subtitleAlpha > 0.02f) {
+            if (subtitle.isNotBlank() && subtitleAlpha > 0.02f) {
               Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
