@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -249,6 +250,7 @@ internal fun MorphingCommentaryCard(
   expanded: Boolean,
   onExpandedChange: (Boolean) -> Unit,
   collapsedHeight: Dp,
+  subtitleMaxHeight: Dp,
   expandedHeight: Dp,
   borderColor: Color,
   badgeSymbol: String?,
@@ -261,6 +263,7 @@ internal fun MorphingCommentaryCard(
   navigationBusy: Boolean = false,
   isAnalyzingMove: Boolean = false,
   isGoodMove: Boolean = false,
+  headerActions: @Composable () -> Unit = {},
   controls: @Composable () -> Unit = {},
   expandedContent: @Composable () -> Unit,
 ) {
@@ -405,21 +408,12 @@ internal fun MorphingCommentaryCard(
               maxLines = 2,
               overflow = TextOverflow.Clip,
             )
-            val subtitleAlpha = (1f - progress * 2.2f).coerceIn(0f, 1f)
-            if (subtitle.isNotBlank() && subtitleAlpha > 0.02f) {
-              Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = style.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.graphicsLayer { alpha = subtitleAlpha },
-              )
-            }
+
           }
           if (evaluationChange != null) {
             AnalysisEvaluationChange(evaluationChange)
           }
+          headerActions()
           Box(
             modifier = Modifier
               .size(32.dp)
@@ -437,9 +431,24 @@ internal fun MorphingCommentaryCard(
           }
         }
 
+        val subtitleAlpha = (1f - progress * 2.2f).coerceIn(0f, 1f)
+        if (subtitle.isNotBlank() && subtitleAlpha > 0.02f) {
+          Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = style.textSecondary,
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+              .heightIn(max = subtitleMaxHeight)
+              .verticalScroll(rememberScrollState())
+              .graphicsLayer { alpha = subtitleAlpha },
+          )
+        }
+
         Row(
-          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
           verticalAlignment = Alignment.CenterVertically,
         ) { controls() }
 
