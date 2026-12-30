@@ -9,11 +9,463 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" href="icon.png" />
   <link rel="stylesheet" href="styles.css" />
+  <script>
+    (function () {
+      var debugEnabled = false;
+      try {
+        debugEnabled = new URLSearchParams(location.search).get('debug') === 'true';
+      } catch (e) {
+        debugEnabled = /[?&]debug=true(?:&|$)/.test(location.search);
+      }
+
+      var hidden = false;
+      function hideSplashAfterTwoFrames(onDone) {
+        var finish = function () {
+          var splash = document.getElementById('chesslab-loading');
+          if (splash && !hidden) {
+            hidden = true;
+            splash.classList.add('hidden');
+            setTimeout(function () { splash.remove(); }, 260);
+          }
+          if (onDone) onDone();
+        };
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(function () { requestAnimationFrame(finish); });
+        } else {
+          finish();
+        }
+      }
+
+      // Normal mode: never open diagnostics, probe capabilities, or show stage text.
+      if (!debugEnabled) {
+        window.__chesslabBoot = {
+          setStage: function () {},
+          reportError: function () {},
+          markReady: function () { hideSplashAfterTwoFrames(); },
+          openDiagnostics: function () {},
+        };
+        return;
+      }
+
+      var startTime = Date.now();
+      var state = {
+        stage: 'booting',
+        stageLog: ['booting@0ms'],
+        composeMounted: false,
+        rafTicks: 0,
+        splashRemoved: false,
+        errors: [],
+        caps: {},
+        canvasLines: ['canvas_count: 0'],
+        minimized: false,
+      };
+      var MAX_ERRORS = 16;
+      var MAX_ERROR_CHARS = 4000;
+
+      function elapsedMs() {
+        return Date.now() - startTime;
+      }
+
+      function recordStage(stage) {
+        state.stage = String(stage || 'unknown');
+        state.stageLog.push(state.stage + '@' + elapsedMs() + 'ms');
+        if (state.stageLog.length > 24) state.stageLog.shift();
+      }
+
+      function safeText(v) {
+        if (v === null || v === undefined) return '';
+        if (typeof v === 'string') return v;
+        try {
+          var parts = [];
+          var header = '';
+          if (v.name) header += String(v.name);
+          if (v.message) header += (header ? ': ' : '') + String(v.message);
+          if (header) parts.push(header);
+          if (v.stack) parts.push(String(v.stack));
+          if (v.cause) parts.push('cause: ' + safeText(v.cause));
+          if (parts.length) return parts.join('\n');
+          return String(v);
+        } catch (e) {
+          return '[unprintable]';
+        }
+      }
+
+      function pushError(kind, detail) {
+        var line = '[' + elapsedMs() + 'ms] ' + kind + ': ' + safeText(detail).slice(0, MAX_ERROR_CHARS);
+        state.errors.push(line);
+        if (state.errors.length > MAX_ERRORS) state.errors.shift();
+        state.minimized = false;
+        renderDiagnostics();
+      }
+
+      function probeWasmGc() {
+        try {
+          if (typeof WebAssembly === 'undefined' || typeof WebAssembly.validate !== 'function') {
+            return 'webassembly_missing';
+          }
+          var gcStructModule = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x03, 0x01, 0x5f, 0x00]);
+          return WebAssembly.validate(gcStructModule) ? 'supported' : 'unsupported';
+        } catch (e) {
+          return 'error(' + safeText(e) + ')';
+        }
+      }
+
+      function probeWebGl() {
+        var info = { api: 'unavailable', vendor: 'unknown', renderer: 'unknown', version: 'unknown' };
+        try {
+          var c = document.createElement('canvas');
+          var gl2 = c.getContext('webgl2');
+          var gl = gl2 || c.getContext('webgl');
+          if (!gl) return info;
+          info.api = gl2 ? 'webgl2' : 'webgl1';
+          try { info.version = String(gl.getParameter(gl.VERSION) || 'unknown'); } catch (e) {}
+          try {
+            var ext = gl.getExtension('WEBGL_debug_renderer_info');
+            if (ext) {
+              info.vendor = String(gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) || 'unknown');
+              info.renderer = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || 'unknown');
+            }
+          } catch (e) {}
+          try {
+            var lose = gl.getExtension('WEBGL_lose_context');
+            if (lose) lose.loseContext();
+          } catch (e) {}
+          return info;
+        } catch (e) {
+          info.api = 'error(' + safeText(e) + ')';
+          return info;
+        }
+      }
+
+      function probeIndexedDb() {
+        try { return (typeof indexedDB !== 'undefined' && indexedDB) ? 'available' : 'unavailable'; }
+        catch (e) { return 'blocked(' + safeText(e) + ')'; }
+      }
+
+      function probeLocalStorage() {
+        try {
+          window.localStorage.setItem('__chesslab_probe', '1');
+          window.localStorage.removeItem('__chesslab_probe');
+          return 'available';
+        } catch (e) {
+          return 'blocked(' + safeText(e) + ')';
+        }
+      }
+
+      function collectCaps() {
+        var gl = probeWebGl();
+        state.caps = {
+          userAgent: navigator.userAgent || 'unknown',
+          platform: navigator.platform || 'unknown',
+          viewport: window.innerWidth + 'x' + window.innerHeight,
+          dpr: String(window.devicePixelRatio || 1),
+          colorScheme: (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light',
+          online: String(navigator.onLine),
+          wasmGc: probeWasmGc(),
+          webglApi: gl.api,
+          webglVersion: gl.version,
+          webglVendor: gl.vendor,
+          webglRenderer: gl.renderer,
+          indexedDb: probeIndexedDb(),
+          localStorage: probeLocalStorage(),
+          url: location.origin + location.pathname + location.search,
+        };
+      }
+
+      function collectCanvasesDeep(root, inShadow, out) {
+        if (!root) return;
+        try {
+          var children = root.querySelectorAll ? root.querySelectorAll('*') : [];
+          if (root.tagName === 'CANVAS') {
+            out.push({ el: root, inShadow: inShadow });
+          }
+          if (root.shadowRoot) {
+            collectCanvasesDeep(root.shadowRoot, true, out);
+          }
+          for (var i = 0; i < children.length; i++) {
+            var node = children[i];
+            if (node.tagName === 'CANVAS') {
+              out.push({ el: node, inShadow: inShadow });
+            }
+            if (node.shadowRoot) {
+              collectCanvasesDeep(node.shadowRoot, true, out);
+            }
+          }
+        } catch (e) {}
+      }
+
+      function updateCanvasInfo() {
+        var found = [];
+        collectCanvasesDeep(document.documentElement, false, found);
+        if (!found.length) {
+          state.canvasLines = ['canvas_count: 0'];
+          return;
+        }
+        var lines = ['canvas_count: ' + found.length];
+        for (var i = 0; i < found.length; i++) {
+          var entry = found[i];
+          var cv = entry.el;
+          var r = cv.getBoundingClientRect();
+          attachCanvasListeners(cv);
+          lines.push(
+            'canvas[' + i + ']: backing=' + cv.width + 'x' + cv.height +
+            ' css=' + Math.round(r.width) + 'x' + Math.round(r.height) +
+            ' shadow=' + entry.inShadow
+          );
+        }
+        state.canvasLines = lines;
+      }
+
+      function getSummary() {
+        if (state.caps.wasmGc === 'unsupported' || state.caps.wasmGc === 'webassembly_missing') {
+          return 'wasm_gc=' + state.caps.wasmGc;
+        }
+        if (state.caps.webglApi === 'unavailable') {
+          return 'webgl=unavailable';
+        }
+        if (state.stage === 'webgl_context_lost') {
+          return 'webgl_context_lost';
+        }
+        if (state.errors.length) {
+          return 'errors=' + state.errors.length + ' stage=' + state.stage;
+        }
+        return 'stage=' + state.stage + ' (' + elapsedMs() + 'ms)';
+      }
+
+      function buildReport() {
+        updateCanvasInfo();
+        var lines = [
+          'stage: ' + state.stage,
+          'stage_log: ' + state.stageLog.join(', '),
+          'elapsed_ms: ' + elapsedMs(),
+          'compose_mounted: ' + state.composeMounted,
+          'raf_ticks: ' + state.rafTicks,
+          'splash_removed: ' + state.splashRemoved,
+        ];
+        for (var c = 0; c < state.canvasLines.length; c++) {
+          lines.push(state.canvasLines[c]);
+        }
+        lines.push(
+          'wasm_gc: ' + state.caps.wasmGc,
+          'webgl_api: ' + state.caps.webglApi,
+          'webgl_version: ' + state.caps.webglVersion,
+          'webgl_vendor: ' + state.caps.webglVendor,
+          'webgl_renderer: ' + state.caps.webglRenderer,
+          'indexeddb: ' + state.caps.indexedDb,
+          'local_storage: ' + state.caps.localStorage,
+          'viewport: ' + state.caps.viewport,
+          'device_pixel_ratio: ' + state.caps.dpr,
+          'color_scheme: ' + state.caps.colorScheme,
+          'online: ' + state.caps.online,
+          'platform: ' + state.caps.platform,
+          'url: ' + state.caps.url,
+          'user_agent: ' + state.caps.userAgent
+        );
+        if (state.errors.length) {
+          lines.push('errors (' + state.errors.length + '):');
+          for (var i = 0; i < state.errors.length; i++) {
+            lines.push(state.errors[i]);
+          }
+        } else {
+          lines.push('errors: 0');
+        }
+        return lines.join('\n');
+      }
+
+      function fallbackCopy(text) {
+        try {
+          var ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+        } catch (e) {}
+      }
+
+      function ensureOverlay() {
+        var existing = document.getElementById('chesslab-diag');
+        if (existing) return existing;
+        var el = document.createElement('div');
+        el.id = 'chesslab-diag';
+        el.innerHTML =
+          '<div class="cl-diag-card" role="region" aria-label="Debug diagnostics">' +
+            '<div class="cl-diag-header">' +
+              '<div class="cl-diag-title" id="cl-diag-title"></div>' +
+              '<button type="button" id="cl-diag-toggle" class="cl-diag-btn cl-diag-btn-compact">Hide</button>' +
+            '</div>' +
+            '<pre class="cl-diag-pre" id="cl-diag-pre"></pre>' +
+            '<div class="cl-diag-actions">' +
+              '<button type="button" id="cl-diag-copy" class="cl-diag-btn cl-diag-btn-primary">Copy</button>' +
+              '<button type="button" id="cl-diag-reload" class="cl-diag-btn">Reload</button>' +
+            '</div>' +
+          '</div>';
+        document.body.appendChild(el);
+        document.getElementById('cl-diag-copy').addEventListener('click', function () {
+          var text = document.getElementById('cl-diag-pre').textContent;
+          var btn = document.getElementById('cl-diag-copy');
+          function markCopied() {
+            btn.textContent = 'Copied';
+            setTimeout(function () { btn.textContent = 'Copy'; }, 1800);
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(markCopied).catch(function () {
+              fallbackCopy(text);
+              markCopied();
+            });
+          } else {
+            fallbackCopy(text);
+            markCopied();
+          }
+        });
+        document.getElementById('cl-diag-reload').addEventListener('click', function () {
+          location.reload();
+        });
+        document.getElementById('cl-diag-toggle').addEventListener('click', function () {
+          state.minimized = !state.minimized;
+          renderDiagnostics();
+        });
+        return el;
+      }
+
+      function renderDiagnostics() {
+        if (!document.body) {
+          document.addEventListener('DOMContentLoaded', renderDiagnostics, { once: true });
+          return;
+        }
+        var stageEl = document.getElementById('chesslab-loading-stage');
+        if (stageEl) {
+          stageEl.classList.add('visible');
+          stageEl.textContent = state.stage + ' (' + elapsedMs() + 'ms)';
+        }
+        var el = ensureOverlay();
+        el.classList.toggle('minimized', state.minimized);
+        document.getElementById('cl-diag-title').textContent = getSummary();
+        document.getElementById('cl-diag-toggle').textContent = state.minimized ? 'Debug' : 'Hide';
+        if (!state.minimized) {
+          document.getElementById('cl-diag-pre').textContent = buildReport();
+        }
+      }
+
+      function attachCanvasListeners(canvas) {
+        if (!canvas || canvas.__clWatched) return;
+        canvas.__clWatched = true;
+        canvas.addEventListener('webglcontextlost', function (ev) {
+          recordStage('webgl_context_lost');
+          pushError('webgl', 'webglcontextlost statusMessage=' + safeText(ev && ev.statusMessage));
+        }, false);
+        canvas.addEventListener('webglcontextrestored', function () {
+          pushError('webgl', 'webglcontextrestored');
+        }, false);
+      }
+
+      function observeCanvases() {
+        var found = [];
+        collectCanvasesDeep(document.documentElement, false, found);
+        for (var i = 0; i < found.length; i++) attachCanvasListeners(found[i].el);
+        if (typeof MutationObserver !== 'undefined') {
+          var obs = new MutationObserver(function (mutations) {
+            for (var m = 0; m < mutations.length; m++) {
+              var nodes = mutations[m].addedNodes;
+              for (var n = 0; n < nodes.length; n++) {
+                var node = nodes[n];
+                if (!node) continue;
+                var inner = [];
+                collectCanvasesDeep(node, false, inner);
+                for (var k = 0; k < inner.length; k++) attachCanvasListeners(inner[k].el);
+              }
+            }
+          });
+          obs.observe(document.documentElement, { childList: true, subtree: true });
+        }
+      }
+
+      window.addEventListener('error', function (ev) {
+        if (ev && ev.target && ev.target !== window && (ev.target.src || ev.target.href)) {
+          pushError('resource_error', String(ev.target.src || ev.target.href));
+          return;
+        }
+        var parts = [];
+        if (ev && ev.message) parts.push('message=' + String(ev.message));
+        if (ev && ev.error) {
+          var errText = safeText(ev.error);
+          if (errText && errText !== String(ev.message)) parts.push(errText);
+        }
+        var loc = (ev && ev.filename) ? 'location=' + ev.filename + ':' + ev.lineno + ':' + ev.colno : '';
+        if (loc) parts.push(loc);
+        pushError('error', parts.join('\n') || 'unknown');
+      }, true);
+
+      window.addEventListener('unhandledrejection', function (ev) {
+        pushError('unhandledrejection', safeText(ev && ev.reason));
+      });
+
+      window.addEventListener('resize', function () {
+        state.caps.viewport = window.innerWidth + 'x' + window.innerHeight;
+        state.caps.dpr = String(window.devicePixelRatio || 1);
+        renderDiagnostics();
+      });
+
+      collectCaps();
+      observeCanvases();
+
+      window.__chesslabBoot = {
+        setStage: function (stage) {
+          recordStage(stage);
+          renderDiagnostics();
+        },
+        reportError: function (tag, message) {
+          pushError(tag || 'app', message);
+        },
+        markReady: function () {
+          state.composeMounted = true;
+          recordStage('raf_pending');
+          renderDiagnostics();
+          var doRemove = function () {
+            var splash = document.getElementById('chesslab-loading');
+            if (splash && !hidden) {
+              hidden = true;
+              splash.classList.add('hidden');
+              setTimeout(function () { splash.remove(); }, 260);
+            }
+            state.splashRemoved = true;
+            recordStage('splash_removed');
+            renderDiagnostics();
+          };
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(function () {
+              state.rafTicks = 1;
+              renderDiagnostics();
+              requestAnimationFrame(function () {
+                state.rafTicks = 2;
+                doRemove();
+              });
+            });
+          } else {
+            doRemove();
+          }
+        },
+        openDiagnostics: function () {
+          state.minimized = false;
+          renderDiagnostics();
+        },
+      };
+
+      renderDiagnostics();
+    })();
+  </script>
 </head>
 <body>
   <div id="chesslab-loading" role="status" aria-live="polite" aria-label="Chess Lab">
     <img src="icon.png" alt="Chess Lab" width="72" height="72" />
+    <div id="chesslab-loading-stage"></div>
   </div>
+  <script>
+    if (window.__chesslabBoot) window.__chesslabBoot.setStage('loading_module');
+  </script>
   <script type="module" src="chessLab.js"></script>
 </body>
 </html>
