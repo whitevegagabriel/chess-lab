@@ -4,6 +4,9 @@ import com.example.chess.model.BotDifficulty
 import com.example.chess.model.MoveRecord
 import com.example.chess.model.BlunderCategory
 import com.github.bhlangonijr.chesslib.Board
+import com.github.bhlangonijr.chesslib.PieceType
+import com.github.bhlangonijr.chesslib.Side
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,10 +52,8 @@ class ExplanationVerificationTest {
     val before = EngineSearchResult("e3e1", -550, 550, listOf("e3e1", "d5b5", "e1e3", "d2c4"))
     val after = EngineSearchResult("e1e3", -306, -306, listOf("e1e3", "e8d8", "d2b1", "e5g6"))
     val result = BlunderAnalyzer(engine).classifySingleMove(move, before, after)
-    println("Queen exchange: ${result.category} ${result.explanation}")
     assertFalse(result.category == BlunderCategory.HUNG_PIECE)
-    assertFalse(result.explanation.contains("undefended", ignoreCase = true))
-    assertFalse(result.explanation.contains("Loses your Queen", ignoreCase = true))
+    assertFalse(result.category == BlunderCategory.BAD_TRADE)
   }
 
   @Test fun pawnAndBishopBothCaptureTheKnightInReportedGame() {
@@ -63,11 +64,28 @@ class ExplanationVerificationTest {
     )
     val before = EngineSearchResult("f4e5", 22, 22, listOf("f4e5", "f6d7", "e5g7", "g8g7"))
     val after = EngineSearchResult("f6d7", -52, 52, listOf("f6d7", "h2h3", "d7c5", "b3b6"))
+    val board = Board().apply { loadFromFen(move.fenBefore) }
+    val played = ChessHelpers.uciToMove(move.uci, Side.WHITE)!!
+    val preferred = ChessHelpers.uciToMove(before.bestMoveUci!!, Side.WHITE)!!
+    assertEquals(played.to, preferred.to)
+    assertEquals(PieceType.KNIGHT, board.getPiece(played.to).pieceType)
+    assertFalse(board.getPiece(played.from).pieceType == board.getPiece(preferred.from).pieceType)
     val result = BlunderAnalyzer(engine).classifySingleMove(move, before, after)
+    assertEquals(BlunderCategory.POSITIONAL, result.category)
     assertTrue(result.explanation.contains("dxe5") && result.explanation.contains("Bxe5"))
-    assertTrue(result.explanation.contains("Bxg7"))
     assertFalse(result.explanation.contains("missed", ignoreCase = true))
-    assertFalse(result.explanation.contains("undefended Knight", ignoreCase = true))
+  }
+
+  @Test fun genuinelyUndefendedQueenStillGetsHungPieceCategory() {
+    val fen = "3r2k1/8/8/8/3Q4/8/P7/6K1 w - - 0 1"
+    val board = Board().apply { loadFromFen(fen) }
+    val played = ChessHelpers.uciToMove("a2a3", Side.WHITE)!!
+    check(board.doMove(played, true))
+    val move = MoveRecord(1, "a3", "a2a3", fen, board.fen, true)
+    val before = EngineSearchResult("d4c5", 0, 0, listOf("d4c5"))
+    val after = EngineSearchResult("d8d4", -500, 500, listOf("d8d4"))
+    val result = BlunderAnalyzer(engine).classifySingleMove(move, before, after)
+    assertEquals(BlunderCategory.HUNG_PIECE, result.category)
   }
 }
 
