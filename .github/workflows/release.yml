@@ -10,13 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag or "nightly" to rebuild and republish (e.g. v1.2.0 or nightly)'
+        description: 'Existing tag or "next" to rebuild and republish (e.g. v1.2.0 or next)'
         required: true
         type: string
 
-# Cancel superseded runs on the same channel/tag without letting nightly cancel a versioned release.
+# Cancel superseded runs on the same channel/tag without letting next cancel a versioned release.
 concurrency:
-  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || (github.ref_type == 'branch' && 'nightly' || github.ref_name) }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || (github.ref_type == 'branch' && 'next' || github.ref_name) }}
   cancel-in-progress: true
 
 permissions:
@@ -39,13 +39,13 @@ jobs:
       tag: ${{ steps.meta.outputs.tag }}
       semver: ${{ steps.meta.outputs.semver }}
       commit_sha: ${{ steps.meta.outputs.commit_sha }}
-      is_nightly: ${{ steps.meta.outputs.is_nightly }}
+      is_next: ${{ steps.meta.outputs.is_next }}
     steps:
       - name: Checkout target ref
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag != 'nightly' && inputs.tag || github.sha }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag != 'next' && inputs.tag || github.sha }}
 
       - name: Compute release metadata
         id: meta
@@ -53,15 +53,15 @@ jobs:
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             TAG="${{ inputs.tag }}"
           elif [[ "${{ github.ref_type }}" == "branch" ]]; then
-            TAG="nightly"
+            TAG="next"
           else
             TAG="${{ github.ref_name }}"
           fi
-          if [[ "$TAG" == "nightly" ]]; then
-            IS_NIGHTLY="true"
+          if [[ "$TAG" == "next" ]]; then
+            IS_NEXT="true"
             SEMVER="$(sed -n 's/^chessVersion=//p' gradle.properties)"
           else
-            IS_NIGHTLY="false"
+            IS_NEXT="false"
             SEMVER="${TAG#v}"
             if ! [[ "$SEMVER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               SEMVER="1.0.0"
@@ -76,8 +76,8 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "semver=$SEMVER" >> "$GITHUB_OUTPUT"
           echo "commit_sha=$SHA" >> "$GITHUB_OUTPUT"
-          echo "is_nightly=$IS_NIGHTLY" >> "$GITHUB_OUTPUT"
-          echo "Releasing tag=$TAG is_nightly=$IS_NIGHTLY semver=$SEMVER sha=$SHA"
+          echo "is_next=$IS_NEXT" >> "$GITHUB_OUTPUT"
+          echo "Releasing tag=$TAG is_next=$IS_NEXT semver=$SEMVER sha=$SHA"
 
   android:
     name: Build Android (APK + AAB)
@@ -607,7 +607,7 @@ jobs:
       - name: Publish Web bundle to gh-pages (/ for releases, /next/ for main)
         env:
           GH_TOKEN: ${{ github.token }}
-          IS_NIGHTLY: ${{ needs.prepare.outputs.is_nightly }}
+          IS_NEXT: ${{ needs.prepare.outputs.is_next }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           COMMIT_SHA: ${{ needs.prepare.outputs.commit_sha }}
         run: |
@@ -627,8 +627,7 @@ jobs:
             git -C gh-pages-repo remote add origin "$REPO_URL"
           fi
 
-          if [[ "$IS_NIGHTLY" == "true" ]]; then
-            rm -rf gh-pages-repo/edge
+          if [[ "$IS_NEXT" == "true" ]]; then
             rm -rf gh-pages-repo/next
             mkdir -p gh-pages-repo/next
             unzip -q "$WEB_ZIP" -d gh-pages-repo/next
@@ -731,7 +730,7 @@ jobs:
 
       - name: Create or update GitHub Release and clobber updated artifacts
         env:
-          IS_NIGHTLY: ${{ needs.prepare.outputs.is_nightly }}
+          IS_NEXT: ${{ needs.prepare.outputs.is_next }}
         run: |
           TAG="${{ needs.prepare.outputs.tag }}"
           SHA="${{ needs.prepare.outputs.commit_sha }}"
@@ -765,11 +764,11 @@ jobs:
             fi
           done
 
-          if [[ "$IS_NIGHTLY" == "true" ]]; then
-            TITLE="Chess Lab Nightly (latest main)"
-            NOTES="Rolling **unsigned** build from \`main\` commit \`${SHORT_SHA}\` (${STOCKFISH_VERSION} dual-net NNUE, profile \`canonical_full_d12\`). Updated automatically on every push to \`main\` so succeeded platform builds are always published to \`nightly\`. Versioned releases remain separate snapshots."
+          if [[ "$IS_NEXT" == "true" ]]; then
+            TITLE="Chess Lab Next (latest main)"
+            NOTES="Rolling **unsigned** build from \`main\` commit \`${SHORT_SHA}\` (${STOCKFISH_VERSION} dual-net NNUE, profile \`canonical_full_d12\`). Updated automatically on every push to \`main\` so succeeded platform builds are always published to \`next\`. Versioned releases remain separate snapshots."
             FLAGS=(--prerelease --latest=false)
-            # Keep the rolling nightly tag pointing at main HEAD so release links match the latest run.
+            # Keep the rolling next tag pointing at main HEAD so release links match the latest run.
             if ! (git tag -f "$TAG" "$SHA" && git push --force origin "refs/tags/${TAG}"); then
               echo "::warning::Could not move '${TAG}' tag to ${SHORT_SHA}; continuing with release upload."
             fi
@@ -786,7 +785,7 @@ jobs:
 
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --title "$TITLE" --notes "$NOTES" --target "$SHA" "${FLAGS[@]}"
-          elif [[ "$IS_NIGHTLY" == "true" ]]; then
+          elif [[ "$IS_NEXT" == "true" ]]; then
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --target "$SHA" "${FLAGS[@]}"
           fi
           # Preserve manually written notes and draft status on versioned releases.

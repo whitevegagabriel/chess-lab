@@ -6,7 +6,7 @@ Write for someone deciding whether to update Chess Lab. Describe what changed in
 
 ## Scope
 
-- Compare the intended tag with the previous published versioned release. Exclude the rolling nightly tag.
+- Compare the intended tag with the previous published versioned release. Exclude the rolling next tag.
 - Read the relevant changes and group related commits into one outcome. Verify claims against the implementation or tests when commit titles are ambiguous.
 - Lead with changes players notice. Include developer work when it materially affects reliability, compatibility, or contributors.
 - Mention breaking changes, migrations, security fixes, and installation requirements prominently when relevant.
@@ -55,4 +55,4 @@ Android packages are unsigned. Sign the APK for direct installation or the AAB w
 1. Check the previous and current tags and review the actual changes.
 2. Draft the notes and verify each claim, including the signing status of the assets.
 3. Review the draft with the maintainer before publishing.
-4. Preserve manually curated notes on existing versioned releases. The nightly workflow may refresh its generated status notes.
+4. Preserve manually curated notes on existing versioned releases. The next workflow may refresh its generated status notes.
