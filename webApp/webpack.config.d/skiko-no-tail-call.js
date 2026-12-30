@@ -19,7 +19,7 @@
  *   1. Supported Safari / iOS WebKit releases ship the fix for WebKit bug 329421
  *      (check Safari 27.x release notes for https://bugs.webkit.org/show_bug.cgi?id=329421), OR
  *   2. Skiko stops emitting lazy `loadedWasm._` tail-call export wrappers (CMP-10986).
- *   Then verify `/edge/` renders cleanly on iOS/macOS Safari (and Chrome on iOS).
+ *   Then verify `/next/` renders cleanly on iOS/macOS Safari (and Chrome on iOS).
  *
  * Build guardrails:
  *   - Fails the build if a JS asset references `loadedWasm._` but 0 wrappers match

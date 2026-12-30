@@ -41,12 +41,13 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.School
-import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -572,12 +573,12 @@ fun AnalysisScreen(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         IconButton(
-          onClick = onNavigateBack,
+          onClick = if (state.isExploring) onExitExploration else onNavigateBack,
           modifier = Modifier.testTag("analysis_back_button"),
         ) {
           Icon(
             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-            contentDescription = "Back",
+            contentDescription = if (state.isExploring) "Back to game" else "Back",
             tint = style.textPrimary,
           )
         }
@@ -588,7 +589,7 @@ fun AnalysisScreen(
               .coerceIn(0, 100)
             "Analyzing... $pct%"
           }
-          state.isExploring -> "Scenario • ${state.explorationMoves.size} moves"
+          state.isExploring -> "Scenario · ${state.explorationMoves.size} moves"
           else -> state.resultSummary
         }
         Text(
@@ -649,6 +650,7 @@ fun AnalysisScreen(
 
       PeekAndPullAnalysisLayout(
         state = state,
+        interstitial = NavigationInterstitial.DOTS,
         ratingScale = ratingScale,
         selectedAnalyzed = selectedAnalyzed,
         activeMainPly = activeMainPly,
@@ -1238,7 +1240,6 @@ private fun ReportStatPill(
 internal fun ExplorationScenarioCard(
   state: AnalysisUiState,
   onSelectExplorationPly: (Int) -> Unit,
-  onExitExploration: () -> Unit,
 ) {
   val style = KnightLabTheme.style
   val listState = rememberLazyListState()
@@ -1276,12 +1277,6 @@ internal fun ExplorationScenarioCard(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          Icon(
-            imageVector = Icons.Outlined.Science,
-            contentDescription = null,
-            tint = style.accentPrimary,
-            modifier = Modifier.size(18.dp),
-          )
           Text(
             text = branchLabel,
             style = MaterialTheme.typography.titleMedium,
@@ -1289,49 +1284,7 @@ internal fun ExplorationScenarioCard(
           )
         }
 
-        val exitShape = themedControlShape(style)
-        val isWaterExit = style.language == DesignLanguage.WATERMORPHISM
-        val exitDroplet = if (isWaterExit) rememberWaterDropletState(gridCols = 24, gridRows = 12) else null
-        Row(
-          modifier = Modifier
-            .then(
-              if (exitDroplet != null) {
-                Modifier.waterDropletContainer(
-                  state = exitDroplet,
-                  cornerRadius = 20.dp,
-                  baseFill = style.surfaceElevated,
-                  accentTint = style.accentPrimaryLight,
-                  refractStrengthDp = 4.0f,
-                  fresnelStrength = 0.65f,
-                  restInsetDp = 1.1f,
-                  deformAmplitude = 0.78f,
-                  castShadowAlpha = 0.45f,
-                )
-              } else {
-                Modifier
-                  .clip(exitShape)
-                  .background(style.surfaceElevated)
-                  .border(1.dp, style.outline, exitShape)
-              },
-            )
-            .clickable(onClick = onExitExploration)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-            .testTag("exit_exploration_button"),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-          Icon(
-            imageVector = Icons.Outlined.Close,
-            contentDescription = null,
-            tint = style.textSecondary,
-            modifier = Modifier.size(14.dp),
-          )
-          Text(
-            text = "Back to game",
-            style = MaterialTheme.typography.labelMedium,
-            color = style.textPrimary,
-          )
-        }
+
       }
 
       if (state.explorationMoves.isNotEmpty()) {

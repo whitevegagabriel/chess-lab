@@ -453,12 +453,14 @@ internal class WebPlatformUi(
       if (name.contains("mono")) FontFamily.Monospace else FontFamily.SansSerif
     } else {
       val fonts = buildList {
-        add(SkikoFont(identity = "${name}_normal", data = bytes, weight = FontWeight.Normal))
-        add(SkikoFont(identity = "${name}_medium", data = bytes, weight = FontWeight.Medium))
+        fun weightBytes(suffix: String): ByteArray =
+          fontBytesByName["${name}_$suffix"]?.takeIf { it.isNotEmpty() } ?: bytes
+        add(SkikoFont(identity = "${name}_normal", data = weightBytes("regular"), weight = FontWeight.Normal))
+        add(SkikoFont(identity = "${name}_medium", data = weightBytes("medium"), weight = FontWeight.Medium))
         if (includeSemiBold) {
-          add(SkikoFont(identity = "${name}_semibold", data = bytes, weight = FontWeight.SemiBold))
+          add(SkikoFont(identity = "${name}_semibold", data = weightBytes("semibold"), weight = FontWeight.SemiBold))
         }
-        add(SkikoFont(identity = "${name}_bold", data = bytes, weight = FontWeight.Bold))
+        add(SkikoFont(identity = "${name}_bold", data = weightBytes("bold"), weight = FontWeight.Bold))
       }
       FontFamily(fonts)
     }
@@ -510,6 +512,10 @@ internal class WebPlatformUi(
   companion object {
     val SHARED_FONT_NAMES: List<String> = listOf(
       "roboto_flex",
+      "roboto_flex_regular",
+      "roboto_flex_medium",
+      "roboto_flex_semibold",
+      "roboto_flex_bold",
       "dm_sans",
       "space_grotesk",
       "inter",

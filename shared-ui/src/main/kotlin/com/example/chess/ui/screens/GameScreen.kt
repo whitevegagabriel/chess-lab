@@ -333,67 +333,63 @@ fun GameScreen(
       }
 
       // Horizontal SAN Move Strip (hidden until the first move is played)
-      AnimatedVisibility(visible = state.moves.isNotEmpty()) {
-        MoveHistoryStrip(
-          moves = state.moves,
-          selectedPly = activePly,
-          onSelectPly = onSelectInspectPly,
-        )
-      }
+      MoveHistoryStrip(
+        moves = state.moves,
+        selectedPly = activePly,
+        onSelectPly = onSelectInspectPly,
+      )
 
       Spacer(modifier = Modifier.weight(0.15f))
 
       val winnerSide = if (state.isGameOver) winnerSideFromResult(state.result) else null
 
-      // Top Player Bar
-      PlayerBar(
-        label = playerLabel(topSide, state, ratingScale),
-        side = topSide,
-        isActiveTurn = !state.isGameOver && (state.isWhiteTurn == (topSide == PieceColor.WHITE)),
-        isWinner = winnerSide == topSide,
-        capturedPieces = if (topSide == PieceColor.WHITE) state.whiteCaptured else state.blackCaptured,
-        materialAdvantage = if (topSide == PieceColor.WHITE) state.whiteMaterialDiff else -state.whiteMaterialDiff,
-        timeControl = state.timeControl,
-        timeRemainingMs = if (topSide == PieceColor.WHITE) state.whiteTimeRemainingMs else state.blackTimeRemainingMs,
+      ChessBoardPanel(
+        modifier = Modifier.fillMaxWidth().weight(1f),
+        topPlayer = {
+          PlayerBar(
+            label = playerLabel(topSide, state, ratingScale),
+            side = topSide,
+            isActiveTurn = !state.isGameOver && (state.isWhiteTurn == (topSide == PieceColor.WHITE)),
+            isWinner = winnerSide == topSide,
+            capturedPieces = if (topSide == PieceColor.WHITE) state.whiteCaptured else state.blackCaptured,
+            materialAdvantage = if (topSide == PieceColor.WHITE) state.whiteMaterialDiff else -state.whiteMaterialDiff,
+            timeControl = state.timeControl,
+            timeRemainingMs = if (topSide == PieceColor.WHITE) state.whiteTimeRemainingMs else state.blackTimeRemainingMs,
+            compact = true,
+          )
+        },
+        bottomPlayer = {
+          PlayerBar(
+            label = playerLabel(bottomSide, state, ratingScale),
+            side = bottomSide,
+            isActiveTurn = !state.isGameOver && (state.isWhiteTurn == (bottomSide == PieceColor.WHITE)),
+            isWinner = winnerSide == bottomSide,
+            capturedPieces = if (bottomSide == PieceColor.WHITE) state.whiteCaptured else state.blackCaptured,
+            materialAdvantage = if (bottomSide == PieceColor.WHITE) state.whiteMaterialDiff else -state.whiteMaterialDiff,
+            timeControl = state.timeControl,
+            timeRemainingMs = if (bottomSide == PieceColor.WHITE) state.whiteTimeRemainingMs else state.blackTimeRemainingMs,
+            compact = true,
+          )
+        },
+        board = { boardModifier ->
+          ChessBoardView(
+            pieces = state.pieces,
+            flipped = state.flipped,
+            selectedSquare = state.selectedSquare,
+            legalTargets = if (canInteractWithBoard) state.legalTargets else emptySet(),
+            lastMoveFrom = state.lastMoveFrom,
+            lastMoveTo = state.lastMoveTo,
+            checkSquare = state.checkSquare,
+            interactive = canInteractWithBoard,
+            isCheckmate = state.isGameOver && state.checkSquare != null,
+            transitionMode = state.boardTransitionMode,
+            onAnimatingChanged = onBoardAnimatingChanged,
+            onSquareTap = onSquareTap,
+            onDragMove = onDragMove,
+            modifier = boardModifier,
+          )
+        },
       )
-
-      // Chessboard
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .weight(1f),
-        contentAlignment = Alignment.Center,
-      ) {
-        ChessBoardView(
-          pieces = state.pieces,
-          flipped = state.flipped,
-          selectedSquare = state.selectedSquare,
-          legalTargets = if (canInteractWithBoard) state.legalTargets else emptySet(),
-          lastMoveFrom = state.lastMoveFrom,
-          lastMoveTo = state.lastMoveTo,
-          checkSquare = state.checkSquare,
-          interactive = canInteractWithBoard,
-          isCheckmate = state.isGameOver && state.checkSquare != null,
-          transitionMode = state.boardTransitionMode,
-          onAnimatingChanged = onBoardAnimatingChanged,
-          onSquareTap = onSquareTap,
-          onDragMove = onDragMove,
-          modifier = Modifier.fillMaxSize(),
-        )
-      }
-
-      // Bottom Player Bar
-      PlayerBar(
-        label = playerLabel(bottomSide, state, ratingScale),
-        side = bottomSide,
-        isActiveTurn = !state.isGameOver && (state.isWhiteTurn == (bottomSide == PieceColor.WHITE)),
-        isWinner = winnerSide == bottomSide,
-        capturedPieces = if (bottomSide == PieceColor.WHITE) state.whiteCaptured else state.blackCaptured,
-        materialAdvantage = if (bottomSide == PieceColor.WHITE) state.whiteMaterialDiff else -state.whiteMaterialDiff,
-        timeControl = state.timeControl,
-        timeRemainingMs = if (bottomSide == PieceColor.WHITE) state.whiteTimeRemainingMs else state.blackTimeRemainingMs,
-      )
-
       Spacer(modifier = Modifier.weight(0.15f))
 
       // Bottom Action Bar (swaps in place between active play and post-game actions)
@@ -694,7 +690,6 @@ internal fun PlayerBar(
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
   val barShape = if (isM3) RoundedCornerShape(if (compact) 14.dp else 16.dp) else RoundedCornerShape(0.dp)
   val barBg = when {
-    isWinner -> style.accentGold.copy(alpha = if (style.isDark) 0.14f else 0.12f)
     isActiveTurn -> style.surface
     else -> Color.Transparent
   }
@@ -729,9 +724,9 @@ internal fun PlayerBar(
       Text(
         text = label,
         style = (if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium).copy(
-          fontWeight = if (isActiveTurn || isWinner) FontWeight.Bold else FontWeight.Medium,
+          fontWeight = if (isActiveTurn) FontWeight.Bold else FontWeight.Medium,
         ),
-        color = if (isActiveTurn || isWinner) style.textPrimary else style.textSecondary,
+        color = if (isActiveTurn) style.textPrimary else style.textSecondary,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
@@ -742,6 +737,8 @@ internal fun PlayerBar(
           modifier = Modifier.size(if (compact) 16.dp else 18.dp),
         )
       }
+
+      Spacer(modifier = Modifier.weight(1f))
 
       if (capturedPieces.isNotEmpty() || materialAdvantage > 0) {
         Row(

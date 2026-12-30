@@ -3,6 +3,7 @@ package com.example.chess.storage
 import com.example.chess.engine.BlunderAnalyzer
 import com.example.chess.engine.EngineSearchResult
 import com.example.chess.model.AnalyzedMove
+import com.example.chess.model.MoveQuality
 import com.example.chess.model.ReviewSide
 import com.example.chess.model.SavedGame
 import com.example.chess.platform.PlatformTextStore
@@ -10,6 +11,25 @@ import com.example.chess.platform.ioDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+
+/** Resolve old Great ratings from the stored engine choice when available. */
+internal fun SavedGame.migrateLegacyMoveQualities(): SavedGame {
+  val moves = analysis ?: return this
+  if (moves.none { it.quality == MoveQuality.GREAT }) return this
+  return copy(analysis = moves.map { move ->
+    if (move.quality != MoveQuality.GREAT) move else {
+      val explanation = move.explanation
+        .removePrefix("Only winning move. ")
+        .removePrefix("Only strong move. ")
+        .removePrefix("Only strong move: ")
+        .let { if (it == "Only strong move that holds.") "" else it }
+      move.copy(
+        quality = if (move.bestMoveUci != null && move.bestMoveUci == move.uci) MoveQuality.BEST else MoveQuality.EXCELLENT,
+        explanation = explanation,
+      )
+    }
+  })
+}
 
 interface GameStore {
   suspend fun loadAllGames(): List<SavedGame>
@@ -55,14 +75,14 @@ open class TextStoreGameStore(
     textStore.listRelativePaths(GAMES_DIR, "json")
       .mapNotNull { path ->
         val raw = textStore.readText(path) ?: return@mapNotNull null
-        runCatching { json.decodeFromString<SavedGame>(raw) }.getOrNull()
+        runCatching { json.decodeFromString<SavedGame>(raw).migrateLegacyMoveQualities() }.getOrNull()
       }
       .sortedByDescending { if (it.isInProgress) it.updatedAtMillis else it.createdAtMillis }
   }
 
   override suspend fun loadGame(id: String): SavedGame? = withContext(ioDispatcher) {
     val raw = textStore.readText("$GAMES_DIR/$id.json") ?: return@withContext null
-    runCatching { json.decodeFromString<SavedGame>(raw) }.getOrNull()
+    runCatching { json.decodeFromString<SavedGame>(raw).migrateLegacyMoveQualities() }.getOrNull()
   }
 
   override suspend fun saveGame(game: SavedGame): Unit = withContext(ioDispatcher) {

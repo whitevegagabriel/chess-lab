@@ -158,7 +158,7 @@ object MoveQualitySerializer : KSerializer<MoveQuality> {
 
   override fun deserialize(decoder: Decoder): MoveQuality {
     val raw = decoder.decodeString().trim().uppercase()
-    if (raw == "BRILLIANT") return MoveQuality.GREAT
+    if (raw == "BRILLIANT" || raw == "GREAT") return MoveQuality.GREAT
     return MoveQuality.entries.firstOrNull { it.name == raw } ?: MoveQuality.GOOD
   }
 }
@@ -195,15 +195,15 @@ enum class MoveQuality(val symbol: String, val label: String) {
     get() = this == GREAT || this == INACCURACY || isMistakeOrWorse
 
   fun verdictText(moveText: String): String = when (this) {
-    BOOK -> "$moveText is a book move"
-    GREAT -> "$moveText is great"
-    BEST -> "$moveText is the best move"
-    EXCELLENT -> "$moveText is excellent"
-    GOOD -> "$moveText is good"
-    INACCURACY -> "$moveText is an inaccuracy"
-    MISTAKE -> "$moveText is a mistake"
-    MISS -> "$moveText is a miss"
-    BLUNDER -> "$moveText is a blunder"
+    BOOK -> "$moveText is a book move."
+    GREAT -> "$moveText is great."
+    BEST -> "$moveText is the best move."
+    EXCELLENT -> "$moveText is excellent."
+    GOOD -> "$moveText is good."
+    INACCURACY -> "$moveText is an inaccuracy."
+    MISTAKE -> "$moveText is a mistake."
+    MISS -> "$moveText is a miss."
+    BLUNDER -> "$moveText is a blunder."
   }
 }
 

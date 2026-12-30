@@ -8,6 +8,13 @@ plugins {
   alias(libs.plugins.kotlin.serialization)
 }
 
+val chessBuildInfoDir = rootProject.layout.buildDirectory.dir("generated/chessBuildInfo")
+tasks.configureEach {
+  if (name.startsWith("compile") && name.contains("Kotlin", ignoreCase = true)) {
+    dependsOn(rootProject.tasks.named("generateChessBuildInfo"))
+  }
+}
+
 kotlin {
   jvmToolchain(21)
 
@@ -29,6 +36,7 @@ kotlin {
   sourceSets {
     commonMain {
       kotlin.srcDir("src/main/kotlin")
+      kotlin.srcDir(chessBuildInfoDir)
 
       dependencies {
         api(project(":chess-domain"))

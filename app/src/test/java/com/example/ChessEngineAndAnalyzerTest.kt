@@ -653,7 +653,7 @@ class ChessEngineAndAnalyzerTest {
     assertEquals(MoveQuality.EXCELLENT, analyzed[6].quality)
     assertEquals(MoveQuality.GOOD, analyzed[8].quality)
     assertEquals(MoveQuality.INACCURACY, analyzed[9].quality)
-    assertEquals(MoveQuality.GREAT, analyzed[22].quality)
+    assertEquals(MoveQuality.BEST, analyzed[22].quality)
     assertTrue(analyzed[22].explanation.contains("sacrifice", ignoreCase = true))
   }
 
@@ -1258,7 +1258,7 @@ class ChessEngineAndAnalyzerTest {
   }
 
   @Test
-  fun moveQualitySerializerDecodesLegacyBrilliantAsGreat() {
+  fun moveQualitySerializerPreservesLegacyMarkerForGameMigration() {
     val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
     val decoded = json.decodeFromString<com.example.chess.model.AnalyzedMove>(
       """

@@ -48,7 +48,6 @@ import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Replay
-import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Timeline
@@ -137,6 +136,7 @@ private enum class SheetOverlayFocus {
 @Composable
 internal fun PeekAndPullAnalysisLayout(
   state: AnalysisUiState,
+  interstitial: NavigationInterstitial,
   ratingScale: RatingScale = RatingScale.CHESS_COM,
   selectedAnalyzed: AnalyzedMove?,
   activeMainPly: Int,
@@ -227,7 +227,7 @@ internal fun PeekAndPullAnalysisLayout(
     val totalHeight = maxHeight
     val dockedBarHeight = 50.dp
     val sheetRegionHeight = (totalHeight - dockedBarHeight).coerceAtLeast(240.dp)
-    val fixedPeekDp = 88.dp
+    val fixedPeekDp = 140.dp
     val sheetSpring = spring<androidx.compose.ui.unit.Dp>(
       stiffness = Spring.StiffnessMedium,
       dampingRatio = Spring.DampingRatioNoBouncy,
@@ -335,75 +335,6 @@ internal fun PeekAndPullAnalysisLayout(
                       modifier = Modifier.fillMaxWidth(),
                       verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                      Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                      ) {
-                        if (state.showMoveRatings && activeBranchAnalyzed.quality.badgeSymbol.isNotEmpty()) {
-                          Box(
-                            modifier = Modifier
-                              .size(26.dp)
-                              .clip(CircleShape)
-                              .background(qColor),
-                            contentAlignment = Alignment.Center,
-                          ) {
-                            Text(
-                              text = activeBranchAnalyzed.quality.badgeSymbol,
-                              style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = style.monoFontFamily,
-                                fontWeight = FontWeight.ExtraBold,
-                              ),
-                              color = contrastInkOn(qColor),
-                            )
-                          }
-                        }
-                        Text(
-                          text = if (state.showMoveRatings) {
-                            activeBranchAnalyzed.quality.verdictText("$prefix${activeBranchAnalyzed.san}")
-                          } else {
-                            "$prefix${activeBranchAnalyzed.san}"
-                          },
-                          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                          color = style.textPrimary,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                          modifier = Modifier.weight(1f),
-                        )
-                        if (state.showMoveRatings) {
-                          ThemedLcdWell(contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp)) {
-                            Text(
-                              text = "${formatEvalCp(activeBranchAnalyzed.evalBeforeWhiteCp)} → ${formatEvalCp(activeBranchAnalyzed.evalAfterWhiteCp)}",
-                              style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum",
-                              ),
-                              color = style.lcdText,
-                            )
-                          }
-                        }
-                        if (!isExpandedOrDragging) {
-                          val exitShape = themedControlShape(style, isM3)
-                          Box(
-                            modifier = Modifier
-                              .minimumInteractiveComponentSize()
-                              .clip(exitShape)
-                              .background(style.surfaceElevated)
-                              .border(1.dp, style.outline, exitShape)
-                              .clickable(onClick = onExitExploration)
-                              .testTag("peek_exit_exploration_button"),
-                            contentAlignment = Alignment.Center,
-                          ) {
-                            Text(
-                              text = "Exit",
-                              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                              color = style.textPrimary,
-                              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                          }
-                        }
-                      }
-
                       if (state.showMoveRatings) {
                         if (activeBranchAnalyzed.explanation.isNotBlank()) {
                           Text(
@@ -440,13 +371,6 @@ internal fun PeekAndPullAnalysisLayout(
                           )
                         }
                         Spacer(modifier = Modifier.weight(1f))
-                        AnalysisLinesAndRatingsTogglePair(
-                          showBestLines = state.showBestLines,
-                          showMoveRatings = state.showMoveRatings,
-                          onToggleBestLines = { onToggleShowBestLines(!state.showBestLines) },
-                          onToggleMoveRatings = { onToggleShowMoveRatings(!state.showMoveRatings) },
-                          shape = actionChipShape,
-                        )
                       }
 
                       val showExpandedBranchRatingDetails = state.showMoveRatings &&
@@ -521,69 +445,6 @@ internal fun PeekAndPullAnalysisLayout(
                       modifier = Modifier.fillMaxWidth(),
                       verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                      Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                      ) {
-                        Icon(
-                          imageVector = if (showRetryPrompt) Icons.Outlined.Replay else Icons.Outlined.Science,
-                          contentDescription = null,
-                          tint = style.accentPrimary,
-                          modifier = Modifier.size(18.dp),
-                        )
-                        val scenarioTitle = when {
-                          showRetryPrompt -> {
-                            val nextMoveNum = (state.branchBasePly / 2) + 1
-                            val sideDots = if (state.branchBasePly % 2 == 0) "." else "..."
-                            val targetSan = state.retryTargetMoveSan?.let { " $it" } ?: ""
-                            "Retry $nextMoveNum$sideDots$targetSan"
-                          }
-                          state.isPreviewLine -> state.explorationStatusNote?.let { "Line • $it" }
-                            ?: "Line • ${state.explorationMoves.size} ${if (state.explorationMoves.size == 1) "move" else "moves"}"
-                          else -> "Scenario • ${state.explorationMoves.size} moves"
-                        }
-                        Text(
-                          text = scenarioTitle,
-                          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                          color = style.textPrimary,
-                          modifier = Modifier.weight(1f),
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                        )
-                        if (state.showMoveRatings) {
-                          ThemedLcdWell(contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp)) {
-                            Text(
-                              text = evalText,
-                              style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum",
-                              ),
-                              color = style.lcdText,
-                            )
-                          }
-                        }
-                        if (!isExpandedOrDragging) {
-                          val exitShape = themedControlShape(style, isM3)
-                          Box(
-                            modifier = Modifier
-                              .minimumInteractiveComponentSize()
-                              .clip(exitShape)
-                              .background(style.surfaceElevated)
-                              .border(1.dp, style.outline, exitShape)
-                              .clickable(onClick = onExitExploration)
-                              .testTag("peek_exit_exploration_button"),
-                            contentAlignment = Alignment.Center,
-                          ) {
-                            Text(
-                              text = "Exit",
-                              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                              color = style.textPrimary,
-                              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                          }
-                        }
-                      }
                       if (state.isPreviewLine && state.explorationMoves.isNotEmpty()) {
                         FlowRow(
                           modifier = Modifier
@@ -643,16 +504,6 @@ internal fun PeekAndPullAnalysisLayout(
                         verticalAlignment = Alignment.CenterVertically,
                       ) {
                         Spacer(modifier = Modifier.weight(1f))
-                        AnalysisLinesAndRatingsTogglePair(
-                          showBestLines = state.showBestLines,
-                          showMoveRatings = state.showMoveRatings,
-                          isRetrying = state.isRetryingAtCurrentPly,
-                          showRetryHint = state.showRetryHint,
-                          onToggleBestLines = { onToggleShowBestLines(!state.showBestLines) },
-                          onToggleMoveRatings = { onToggleShowMoveRatings(!state.showMoveRatings) },
-                          onToggleRetryHint = { onToggleRetryHint(!state.showRetryHint) },
-                          shape = actionChipShape,
-                        )
                       }
                     }
                   }
@@ -678,56 +529,6 @@ internal fun PeekAndPullAnalysisLayout(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                   ) {
-                    // Line 1 inside squircle: "x is y" (or neutral move) + eval delta
-                    Row(
-                      modifier = Modifier.fillMaxWidth(),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                      if (state.showMoveRatings && selectedAnalyzed.quality.badgeSymbol.isNotEmpty()) {
-                        Box(
-                          modifier = Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .background(qColor),
-                          contentAlignment = Alignment.Center,
-                        ) {
-                          Text(
-                            text = selectedAnalyzed.quality.badgeSymbol,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                              fontFamily = style.monoFontFamily,
-                              fontWeight = FontWeight.ExtraBold,
-                            ),
-                            color = contrastInkOn(qColor),
-                          )
-                        }
-                      }
-                      Text(
-                        text = if (state.showMoveRatings) {
-                          selectedAnalyzed.quality.verdictText("$prefix${selectedAnalyzed.san}")
-                        } else {
-                          "$prefix${selectedAnalyzed.san}"
-                        },
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = style.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                      )
-                      if (state.showMoveRatings) {
-                        ThemedLcdWell(contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp)) {
-                          Text(
-                            text = "${formatEvalCp(selectedAnalyzed.evalBeforeWhiteCp)} → ${formatEvalCp(selectedAnalyzed.evalAfterWhiteCp)}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                              fontWeight = FontWeight.Bold,
-                              fontFeatureSettings = "tnum",
-                            ),
-                            color = style.lcdText,
-                          )
-                        }
-                      }
-                    }
-
                     // Line 2 inside squircle: coach quote
                     if (state.showMoveRatings && selectedAnalyzed.explanation.isNotBlank()) {
                       Text(
@@ -775,13 +576,6 @@ internal fun PeekAndPullAnalysisLayout(
                           )
                         }
                       }
-                      AnalysisLinesAndRatingsTogglePair(
-                        showBestLines = state.showBestLines,
-                        showMoveRatings = state.showMoveRatings,
-                        onToggleBestLines = { onToggleShowBestLines(!state.showBestLines) },
-                        onToggleMoveRatings = { onToggleShowMoveRatings(!state.showMoveRatings) },
-                        shape = chipShape,
-                      )
                     }
 
                     val showExpandedRatingChips = state.showMoveRatings &&
@@ -918,13 +712,6 @@ internal fun PeekAndPullAnalysisLayout(
                       verticalAlignment = Alignment.CenterVertically,
                     ) {
                       Spacer(modifier = Modifier.weight(1f))
-                      AnalysisLinesAndRatingsTogglePair(
-                        showBestLines = state.showBestLines,
-                        showMoveRatings = state.showMoveRatings,
-                        onToggleBestLines = { onToggleShowBestLines(!state.showBestLines) },
-                        onToggleMoveRatings = { onToggleShowMoveRatings(!state.showMoveRatings) },
-                        shape = themedChipShape(style, isM3),
-                      )
                     }
                   }
                 }
@@ -949,10 +736,11 @@ internal fun PeekAndPullAnalysisLayout(
       val ribbonTitle = when {
         state.analysisError != null -> state.analysisError
         state.isAnalyzing -> "Analyzing game..."
+        state.isExploring && state.isEvaluatingBranch -> "Analyzing..."
         ribbonMove != null -> {
           val moveNum = ((if (state.isExploring) state.branchBasePly + ribbonMove.ply else ribbonMove.ply) + 1) / 2
           val prefix = if (ribbonMove.isWhiteMove) "$moveNum. " else "$moveNum... "
-          if (state.showMoveRatings) "$prefix${ribbonMove.san} — ${ribbonMove.quality.label}" else "$prefix${ribbonMove.san}"
+          if (state.showMoveRatings) ribbonMove.quality.verdictText("$prefix${ribbonMove.san}") else "$prefix${ribbonMove.san}"
         }
         state.isExploring -> "Exploring variation"
         else -> "Game Overview"
@@ -960,6 +748,7 @@ internal fun PeekAndPullAnalysisLayout(
       val ribbonSubtitle = when {
         state.analysisError != null -> "Tap to retry analysis."
         state.isAnalyzing -> "${state.progressCompleted}/${state.progressTotal.coerceAtLeast(1)} positions checked."
+        state.isExploring && state.isEvaluatingBranch -> ""
         ribbonMove != null && state.showMoveRatings && ribbonMove.explanation.isNotBlank() -> ribbonMove.explanation
         ribbonMove != null && state.showMoveRatings && ribbonMove.bestMoveSan != null && state.isSuboptimalForCoaching(ribbonMove) ->
           "Best: ${ribbonMove.bestMoveSan}"
@@ -989,128 +778,45 @@ internal fun PeekAndPullAnalysisLayout(
           )
           Spacer(modifier = Modifier.height(6.dp))
 
-          BoxWithConstraints(
-            modifier = Modifier
-              .fillMaxWidth()
-              .weight(1f)
-              .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.TopCenter,
-          ) {
-            val evalBarWidth = 22.dp
-            val evalSpacing = 6.dp
-            val sidePad = 8.dp
-            val rowHeight = 36.dp
-            val boardVertPad = 2.dp
-            val frameBorderReserve = 2.dp
-            val totalHeightReserve = rowHeight * 2 + boardVertPad * 2 + frameBorderReserve
-            val totalWidthReserve = sidePad * 2 + frameBorderReserve
-
-            val availBoardW = (maxWidth - totalWidthReserve - if (state.showMoveRatings) evalBarWidth + evalSpacing else 0.dp)
-              .coerceAtLeast(160.dp)
-            val availBoardH = (maxHeight - totalHeightReserve).coerceAtLeast(160.dp)
-            val boardSize = minOf(availBoardW, availBoardH)
-            val contentWidth = if (state.showMoveRatings) boardSize + evalBarWidth + evalSpacing else boardSize
-            val containerWidth = contentWidth + totalWidthReserve
-
-            val wrapperShape = RoundedCornerShape(
-              if (style.language == DesignLanguage.MID_2000S_UTILITARIAN) 6.dp else style.panelRadius.coerceAtLeast(12.dp),
-            )
-            val wrapperBg = style.surface.compositeOver(style.background.copy(alpha = 1f))
-            val topIsActive = isWhiteToMove == topIsWhite
-            val bottomIsActive = isWhiteToMove == bottomIsWhite
-
-            @Composable
-            fun UnifiedBoardWithVerticalEval() {
-              if (state.showMoveRatings) {
-                Row(
-                  modifier = Modifier.height(boardSize),
-                  horizontalArrangement = Arrangement.spacedBy(evalSpacing),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  VerticalThemedEvalBar(
-                    evalWhiteCp = currentEvalCp,
-                    evalText = evalText,
-                    flipped = state.flipped,
-                    modifier = Modifier
-                      .width(evalBarWidth)
-                      .fillMaxHeight(),
-                  )
-                  PrototypeBoard(
-                    state = state,
-                    boardBadge = boardBadge,
-                    onSquareTap = onSquareTap,
-                    onDragMove = onDragMove,
-                    modifier = Modifier.size(boardSize),
-                  )
-                }
-              } else {
-                PrototypeBoard(
-                  state = state,
-                  boardBadge = boardBadge,
-                  onSquareTap = onSquareTap,
-                  onDragMove = onDragMove,
-                  modifier = Modifier.size(boardSize),
-                )
-              }
-            }
-
-            Surface(
-              color = wrapperBg,
-              shape = wrapperShape,
-              border = BorderStroke(1.dp, style.outline),
-              shadowElevation = 0.dp,
-              modifier = Modifier
-                .width(containerWidth)
-                .testTag("analysis_unified_board_container"),
-            ) {
-              Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-              ) {
-                UnifiedBoardPlayerRow(
-                  label = topLabel,
-                  side = topSide,
-                  isActiveTurn = topIsActive,
-                  isWinner = winnerSide == topSide,
-                  capturedPieces = if (topIsWhite) captured.whiteCapturedPieces else captured.blackCapturedPieces,
-                  materialAdvantage = if (topIsWhite) captured.whiteAdvantage else captured.blackAdvantage,
-                  containerColor = wrapperBg,
-                  rowHeight = rowHeight,
-                  horizontalPadding = sidePad,
-                  modifier = Modifier.testTag("analysis_player_chip_top"),
-                )
-
-                Box(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = sidePad, vertical = boardVertPad),
-                  contentAlignment = Alignment.Center,
-                ) {
-                  UnifiedBoardWithVerticalEval()
-                }
-
-                UnifiedBoardPlayerRow(
-                  label = bottomLabel,
-                  side = bottomSide,
-                  isActiveTurn = bottomIsActive,
-                  isWinner = winnerSide == bottomSide,
-                  capturedPieces = if (bottomIsWhite) captured.whiteCapturedPieces else captured.blackCapturedPieces,
-                  materialAdvantage = if (bottomIsWhite) captured.whiteAdvantage else captured.blackAdvantage,
-                  containerColor = wrapperBg,
-                  rowHeight = rowHeight,
-                  horizontalPadding = sidePad,
-                  modifier = Modifier.testTag("analysis_player_chip_bottom"),
-                )
-              }
-            }
-          }
+          ChessBoardPanel(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            topPlayer = {
+              PlayerBar(
+                label = topLabel, side = topSide, isActiveTurn = (state.isExploring || activeTurnPly < state.moves.size || winnerSide == null) && (isWhiteToMove == (topSide == PieceColor.WHITE)), isWinner = winnerSide == topSide,
+                capturedPieces = if (topIsWhite) captured.whiteCapturedPieces else captured.blackCapturedPieces,
+                materialAdvantage = if (topIsWhite) captured.whiteAdvantage else captured.blackAdvantage,
+                compact = true,
+              )
+            },
+            bottomPlayer = {
+              PlayerBar(
+                label = bottomLabel, side = bottomSide, isActiveTurn = (state.isExploring || activeTurnPly < state.moves.size || winnerSide == null) && (isWhiteToMove == (bottomSide == PieceColor.WHITE)), isWinner = winnerSide == bottomSide,
+                capturedPieces = if (bottomIsWhite) captured.whiteCapturedPieces else captured.blackCapturedPieces,
+                materialAdvantage = if (bottomIsWhite) captured.whiteAdvantage else captured.blackAdvantage,
+                compact = true,
+              )
+            },
+            board = { boardModifier ->
+              PrototypeBoard(
+                state = state, boardBadge = boardBadge, onSquareTap = onSquareTap,
+                onDragMove = onDragMove, modifier = boardModifier,
+              )
+            },
+            evaluation = if (state.showMoveRatings) { evalModifier ->
+              VerticalThemedEvalBar(
+                evalWhiteCp = currentEvalCp, evalText = evalText, flipped = state.flipped, modifier = evalModifier,
+              )
+            } else null,
+          )
         }
 
         // Smooth in-place morphing floating opaque commentary card (4 rounded corners, no drag bar)
         MorphingCommentaryCard(
+          navigationBusy = state.isFastForwarding,
+          modifier = Modifier,
           expanded = ribbonExpanded,
           onExpandedChange = { ribbonExpanded = it },
-          collapsedHeight = 76.dp,
+          collapsedHeight = 128.dp,
           expandedHeight = fullHeight,
           borderColor = squircleBorderColor,
           badgeSymbol = if (state.showMoveRatings && ribbonMove != null && ribbonMove.quality.badgeSymbol.isNotEmpty()) {
@@ -1122,6 +828,30 @@ internal fun PeekAndPullAnalysisLayout(
           title = ribbonTitle,
           titleColor = if (state.analysisError != null) style.evalBlunder else style.textPrimary,
           subtitle = ribbonSubtitle,
+          controls = {
+            if (state.isExploring) {
+              ResumeGameAction(onClick = {
+                ribbonExpanded = false
+                onExitExploration()
+              })
+            }
+            AnalysisLinesAndRatingsTogglePair(
+              showBestLines = state.showBestLines,
+              showMoveRatings = state.showMoveRatings,
+              isRetrying = state.isRetryingAtCurrentPly,
+              showRetryHint = state.showRetryHint,
+              onToggleBestLines = { onToggleShowBestLines(!state.showBestLines) },
+              onToggleMoveRatings = { onToggleShowMoveRatings(!state.showMoveRatings) },
+              onToggleRetryHint = { onToggleRetryHint(!state.showRetryHint) },
+              shape = themedChipShape(style, isM3),
+            )
+          },
+          isAnalyzingMove = state.isExploring && state.isEvaluatingBranch,
+          isGoodMove = state.showMoveRatings && ribbonMove?.quality == MoveQuality.GOOD &&
+            !(state.isExploring && state.isEvaluatingBranch),
+          evaluationChange = if (state.isExploring && state.isEvaluatingBranch) null else if (state.showMoveRatings && ribbonMove != null) {
+            "${formatEvalCp(ribbonMove.evalBeforeWhiteCp)} → ${formatEvalCp(ribbonMove.evalAfterWhiteCp)}"
+          } else if (state.showMoveRatings && state.isExploring) evalText else null,
         ) {
           ThemedPanel(modifier = Modifier.fillMaxWidth()) {
             Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -1132,10 +862,6 @@ internal fun PeekAndPullAnalysisLayout(
             ExplorationScenarioCard(
               state = state,
               onSelectExplorationPly = onSelectExplorationPly,
-              onExitExploration = {
-                ribbonExpanded = false
-                onExitExploration()
-              },
             )
           }
           if (!state.isAnalyzing && !state.isExploring && state.analyzedMoves.isNotEmpty()) {
@@ -1421,7 +1147,7 @@ internal fun VerticalThemedEvalBar(
 }
 
 @Composable
-private fun AnalysisCompactActionPill(
+internal fun AnalysisCompactActionPill(
   label: String,
   icon: ImageVector,
   accent: Color,

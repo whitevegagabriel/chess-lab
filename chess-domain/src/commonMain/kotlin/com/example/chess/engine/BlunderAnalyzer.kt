@@ -87,7 +87,7 @@ class BlunderAnalyzer(
 ) {
 
   companion object {
-    const val CURRENT_ANALYSIS_VERSION = 13
+    const val CURRENT_ANALYSIS_VERSION = 14
     const val ANALYSIS_DEPTH = 12
     const val ANALYSIS_TIME_LIMIT_MS = 0L
     const val MAX_STEP_RETRIES = 2
@@ -702,10 +702,6 @@ class BlunderAnalyzer(
     val moveAcc = computeMoveAccuracy(epLoss)
 
     val moverEvalAfterCp = if (move.isWhiteMove) afterSearch.scoreWhiteCp else -afterSearch.scoreWhiteCp
-    val secondBestEpLoss = beforeSearch.secondBestScoreWhiteCp?.let { secondCp ->
-      val wpSecondMover = winProbForMover(secondCp, move.isWhiteMove)
-      (wpBeforeMover - wpSecondMover).coerceAtLeast(0.0)
-    }
 
     val boardBefore = Board().apply { loadFromFen(move.fenBefore) }
     val boardAfter = Board().apply { loadFromFen(move.fenAfter) }
@@ -729,34 +725,10 @@ class BlunderAnalyzer(
       null
     }
 
-    val isCriticalSacrifice = sacrificePiece != null &&
-      wpAfterMover >= 0.48 &&
-      (secondBestEpLoss == null || secondBestEpLoss >= 0.08)
-
     val moverMateBefore = beforeSearch.isMateScore &&
       ((move.isWhiteMove && beforeSearch.scoreWhiteCp > 5000) ||
         (!move.isWhiteMove && beforeSearch.scoreWhiteCp < -5000))
     val moverMateAfter = afterSearch.isMateScore && moverEvalAfterCp > 5000
-    val secondBestIsMateOrCrushing = beforeSearch.secondBestScoreWhiteCp?.let { secondCp ->
-      val secondMoverCp = if (move.isWhiteMove) secondCp else -secondCp
-      secondMoverCp > 5000 || (secondBestEpLoss != null && secondBestEpLoss < 0.14)
-    } ?: false
-    val foundUniqueForcedMate = isBestMove &&
-      moverMateAfter &&
-      !moverMateBefore &&
-      !secondBestIsMateOrCrushing &&
-      moveIndexInGame > 3
-
-    val isOnlyStrongMove = !isBookMove &&
-      (isBestMove || epLoss <= 0.030) &&
-      wpAfterMover >= 0.44 &&
-      (
-        isCriticalSacrifice ||
-          (secondBestEpLoss != null && secondBestEpLoss >= 0.14) ||
-          (wpBeforeMover < 0.44 && wpAfterMover >= 0.50) ||
-          foundUniqueForcedMate
-        )
-
     val opponentMadeMistake = previousMoveQuality == MoveQuality.MISTAKE ||
       previousMoveQuality == MoveQuality.BLUNDER
     val missedForcedMate = moverMateBefore && !moverMateAfter
@@ -774,7 +746,6 @@ class BlunderAnalyzer(
 
     val quality = when {
       isBookMove -> MoveQuality.BOOK
-      isOnlyStrongMove -> MoveQuality.GREAT
       isBestMove -> MoveQuality.BEST
       blunderedIntoMate -> MoveQuality.BLUNDER
       missedOpponentMistake -> MoveQuality.MISS
@@ -922,7 +893,7 @@ class BlunderAnalyzer(
         (!move.isWhiteMove && afterSearch.scoreWhiteCp < -5000))
     if (moverMateFound) {
       boardAfter.getKingSquare(oppSide).takeIf { it != Square.NONE }?.let { targets += ChessHelpers.squareToIndex(it) }
-      val prefix = if (quality == MoveQuality.GREAT) "Only winning move. " else ""
+      val prefix = ""
       val mateDist = afterSearch.mateInPlies?.takeIf { it > 0 }
       val mateText = if (mateDist != null) {
         "Forced checkmate in $mateDist."
@@ -936,10 +907,10 @@ class BlunderAnalyzer(
       )
     }
 
-    if (sacrificePiece != null && (quality == MoveQuality.GREAT || quality == MoveQuality.BEST)) {
+    if (sacrificePiece != null && (quality == MoveQuality.BEST || quality == MoveQuality.EXCELLENT)) {
       if (destIdx != null) targets += destIdx
       val sacName = ChessHelpers.pieceDisplayName(sacrificePiece.pieceType)
-      val prefix = if (quality == MoveQuality.GREAT) "Only strong move. " else ""
+      val prefix = ""
       val checkNote = if (boardAfter.isKingAttacked) " with check" else ""
       return MoveExplanation(
         category = null,
@@ -949,16 +920,6 @@ class BlunderAnalyzer(
     }
 
     val intent = playedMove?.let { describeMoveIntent(boardBefore, boardAfter, it, move.san, moverSide, oppSide, isMissed = false) }
-    if (quality == MoveQuality.GREAT) {
-      if (destIdx != null) targets += destIdx
-      val detail = intent?.text?.let { ": $it." } ?: " that holds."
-      return MoveExplanation(
-        category = null,
-        explanation = "Only strong move$detail",
-        targetSquares = (targets + (intent?.highlightSquares ?: emptyList())).distinct(),
-      )
-    }
-
     if (quality == MoveQuality.BEST || quality == MoveQuality.EXCELLENT || quality == MoveQuality.GOOD) {
       val text = intent?.text?.let { "${it.replaceFirstChar { c -> c.uppercase() }}." } ?: ""
       return MoveExplanation(
@@ -992,12 +953,14 @@ class BlunderAnalyzer(
 
     val bestMove = beforeSearch.bestMoveUci?.let { ChessHelpers.uciToMove(it, moverSide) }
     val bestDestIdx = bestMove?.to?.let { ChessHelpers.squareToIndex(it) }
+    val bestCaptureAlreadyPlayed = bestMove != null &&
+      move.uci.substring(2, 4) == bestMove.to.value().lowercase() && boardBefore.getPiece(bestMove.to) != Piece.NONE
 
     // For MISS, prioritize what tactic or punishment the opponent just allowed
-    if (quality == MoveQuality.MISS && bestMove != null && bestMoveSan != null) {
+    if (quality == MoveQuality.MISS && bestMove != null && bestMoveSan != null && !bestCaptureAlreadyPlayed) {
       val afterBestBoard = boardBefore.clone()
       if (afterBestBoard.doMove(bestMove, true)) {
-        val intent = describeMoveIntent(boardBefore, afterBestBoard, bestMove, bestMoveSan, moverSide, oppSide, isMissed = true)
+        val intent = describeMoveIntent(boardBefore, afterBestBoard, bestMove, bestMoveSan, moverSide, oppSide, isMissed = true, skipCaptureDescription = bestCaptureAlreadyPlayed)
         if (intent != null) {
           return MoveExplanation(
             category = BlunderCategory.MISSED_TACTIC,
@@ -1064,14 +1027,16 @@ class BlunderAnalyzer(
           val attVal = ChessHelpers.pieceValueCp(boardAfter.getPiece(oppFirstMove.from).pieceType)
           val targetIdx = ChessHelpers.squareToIndex(oppFirstMove.to)
 
-          if (defendersAfterCapture == 0L && capVal >= 100) {
+          val immediateRecapture = refutationPvUci.getOrNull(1)?.let { ChessHelpers.uciToMove(it, moverSide) }
+            ?.takeIf { it.to == oppFirstMove.to }?.let { afterCaptureBoard.clone().doMove(it, true) } == true
+          if (!immediateRecapture && defendersAfterCapture == 0L && capVal >= 100) {
             return MoveExplanation(
               category = BlunderCategory.HUNG_PIECE,
               explanation = "Leaves your $capturedName undefended on $sqName; $oppName takes with $oppFirstSan.",
               targetSquares = listOf(targetIdx),
             )
           }
-          if (capVal > attVal + 100) {
+          if (!immediateRecapture && capVal > attVal + 100) {
             return MoveExplanation(
               category = BlunderCategory.HUNG_PIECE,
               explanation = "Drops your $capturedName on $sqName; $oppName wins material with $oppFirstSan.",
@@ -1189,10 +1154,13 @@ class BlunderAnalyzer(
     if (bestMove != null && bestMoveSan != null) {
       val afterBestBoard = boardBefore.clone()
       if (afterBestBoard.doMove(bestMove, true)) {
-        val wasCapture = boardBefore.getPiece(bestMove.to) != Piece.NONE
+        val wasCapture = boardBefore.getPiece(bestMove.to) != Piece.NONE && !bestCaptureAlreadyPlayed
         val wasPromo = bestMove.promotion != Piece.NONE
         val givesCheck = afterBestBoard.isKingAttacked
-        val intent = describeMoveIntent(boardBefore, afterBestBoard, bestMove, bestMoveSan, moverSide, oppSide, isMissed = true)
+        if (bestCaptureAlreadyPlayed && !givesCheck && !wasPromo) {
+          return MoveExplanation(BlunderCategory.POSITIONAL, "", listOfNotNull(bestDestIdx))
+        }
+        val intent = describeMoveIntent(boardBefore, afterBestBoard, bestMove, bestMoveSan, moverSide, oppSide, isMissed = true, skipCaptureDescription = bestCaptureAlreadyPlayed)
         if (wasCapture || givesCheck || wasPromo) {
           val reason = intent?.text?.let { "${it.replaceFirstChar { c -> c.uppercase() }}." }
             ?: when {
@@ -1238,6 +1206,7 @@ class BlunderAnalyzer(
     moverSide: Side,
     oppSide: Side,
     isMissed: Boolean,
+    skipCaptureDescription: Boolean = false,
   ): IntentDescription? {
     val movedPiece = boardBefore.getPiece(move.from)
     if (movedPiece == Piece.NONE) return null
@@ -1293,7 +1262,7 @@ class BlunderAnalyzer(
 
     // Capture undefended or lucrative enemy piece
     val captured = boardBefore.getPiece(move.to)
-    if (captured != Piece.NONE && captured.pieceSide == oppSide) {
+    if (!skipCaptureDescription && captured != Piece.NONE && captured.pieceSide == oppSide) {
       val capName = ChessHelpers.pieceDisplayName(captured.pieceType)
       val capVal = ChessHelpers.pieceValueCp(captured.pieceType)
       val attVal = ChessHelpers.pieceValueCp(movedPiece.pieceType)

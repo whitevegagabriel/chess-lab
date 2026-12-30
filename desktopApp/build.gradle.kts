@@ -43,7 +43,7 @@ val desktopPackageVersion: String = providers.gradleProperty("desktopVersion").o
     it.matches(Regex("""\d+\.\d+\.\d+""")) &&
       (it.substringBefore('.').toIntOrNull() ?: 0) >= 1
   }
-  ?: "1.0.0"
+  ?: providers.gradleProperty("chessVersion").get()
 
 dependencies {
   implementation(project(":chess-domain"))

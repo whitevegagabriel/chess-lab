@@ -16,6 +16,12 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+tasks.configureEach {
+  if (name.startsWith("compile") && name.contains("Kotlin", ignoreCase = true)) {
+    dependsOn(rootProject.tasks.named("generateChessBuildInfo"))
+  }
+}
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -24,8 +30,8 @@ android {
     applicationId = "com.aistudio.chess.knightlab.qzxvrm"
     minSdk = 26
     targetSdk = 36
-    versionCode = 39
-    versionName = "39.0"
+    versionCode = 39 + rootProject.property("chessBuildNumber").toString().toInt()
+    versionName = providers.gradleProperty("chessVersion").get()
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -77,6 +83,7 @@ android {
   sourceSets {
     getByName("main") {
       kotlin.directories.add("../shared-ui/src/main/kotlin")
+      kotlin.directories.add(rootProject.layout.buildDirectory.dir("generated/chessBuildInfo").get().asFile.absolutePath)
     }
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }

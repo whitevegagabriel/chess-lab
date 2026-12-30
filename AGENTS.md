@@ -24,10 +24,24 @@ Do **not** hand-compile `libstockfish.so` or replace the NNUE assets without upd
 ## Cross-Platform Parity & Conventions
 
 - All four app platforms (Android, Desktop, iOS, Web) run the same Stockfish 17.1 dual-net NNUE (`nn-1c0000000000.nnue` + `nn-37f18f62d772.nnue`), the same `OpeningBook` + `eco_openings.tsv` (fails loudly if missing — no silent fallback), and `:shared-ui`.
-- Release artifacts are intentionally **unsigned**; `.github/workflows/release.yml` publishes versioned `v*` tags (deployed to `/` on `gh-pages`) and a rolling `nightly` prerelease on every push to `main` (deployed to `/edge/` on `gh-pages`).
+- Release artifacts are intentionally **unsigned**; `.github/workflows/release.yml` publishes versioned `v*` tags (deployed to `/` on `gh-pages`) and a rolling `nightly` prerelease on every push to `main` (deployed to `/next/` on `gh-pages`).
 - Keep `.tools/`, `webApp/src/wasmJsMain/resources/stockfish/`, and `app/src/main/assets/nn-1c0000000000.nnue` untracked (gitignored); `:app:ensureStockfishNnueAssets` automatically fetches and SHA-256-verifies missing NNUE files from `stockfish_build.lock` before `preBuild`.
 - Never modify `signingConfigs`, `applicationId`, or `metadata.json` `majorCapabilities`.
 
 ## Temporary Workarounds
 
-- **Safari / WebKit 27.2 Skiko tail-call workaround (`webApp/webpack.config.d/skiko-no-tail-call.js`)** — Works around WebKit bug `329421` / JetBrains `CMP-10986`, where strict-mode JS→Wasm tail calls in Skiko's lazy export wrappers pass `NaN` for `f32`/`f64` arguments once JIT-optimized (causing `RuntimeException: Can't wrap nullptr` / blank screen on iOS/macOS Safari 27.2 and Chrome on iOS 27.2). **Remove** this file and this bullet once Safari `27.x` ships the fix for WebKit bug `329421` **or** once Skiko stops emitting lazy `loadedWasm._` tail-call wrappers, then verify `/edge/` renders on iOS/macOS Safari. The plugin intentionally fails the build if `loadedWasm._` is present with 0 matched wrappers so a Skiko upgrade forces review instead of silently leaving the bug unpatched.
+- **Safari / WebKit 27.2 Skiko tail-call workaround (`webApp/webpack.config.d/skiko-no-tail-call.js`)** — Works around WebKit bug `329421` / JetBrains `CMP-10986`, where strict-mode JS→Wasm tail calls in Skiko's lazy export wrappers pass `NaN` for `f32`/`f64` arguments once JIT-optimized (causing `RuntimeException: Can't wrap nullptr` / blank screen on iOS/macOS Safari 27.2 and Chrome on iOS 27.2). **Remove** this file and this bullet once Safari `27.x` ships the fix for WebKit bug `329421` **or** once Skiko stops emitting lazy `loadedWasm._` tail-call wrappers, then verify `/next/` renders on iOS/macOS Safari. The plugin intentionally fails the build if `loadedWasm._` is present with 0 matched wrappers so a Skiko upgrade forces review instead of silently leaving the bug unpatched.
+
+
+## Deprecation and removal
+
+When deprecating a feature or API, record its replacement, reason, compatibility impact, and observable removal condition near the implementation or in a tracked issue. Link the issue from the code when follow-up work is needed.
+
+Before removing a compatibility path, check callers, persisted data, supported platforms, and tests against that condition. If the evidence is incomplete, retain the path and report what remains. When removing it, update migrations, tests, documentation, and this guide together. Review temporary workarounds when their upstream issue is fixed or their dependency changes.
+
+
+## Versions and releases
+
+Edit `chessVersion` in `gradle.properties` before creating a matching `vX.Y.Z` tag. The fourth display component is the first-parent commit count. Build information also records the commit SHA. Keep the count stable by preserving main history and using full Git checkouts in CI.
+
+Run `gradle generateChessBuildInfo` before generating the Xcode project. It writes the shared Kotlin build information and the Xcode version configuration. Android uses 39 plus the commit count as its increasing version code. Check the published platform build numbers before changing this mapping.

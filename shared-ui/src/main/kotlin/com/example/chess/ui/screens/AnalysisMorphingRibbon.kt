@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -29,8 +30,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,7 +49,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +63,8 @@ import com.example.chess.model.PieceType
 import com.example.chess.model.UiPiece
 import com.example.chess.ui.components.ChessPieceIcon
 import com.example.chess.ui.components.PieceColor
+import com.example.chess.ui.components.ThemedLcdWell
+import androidx.compose.foundation.layout.PaddingValues
 import com.example.ui.theme.KnightLabTheme
 import com.example.ui.theme.contrastInkOn
 import com.example.ui.theme.ensureMinContrast
@@ -114,7 +121,7 @@ internal fun UnifiedBoardPlayerRow(
     lightFallback = style.textPrimary,
   )
   val capturedColor = if (side == PieceColor.WHITE) PieceColor.BLACK else PieceColor.WHITE
-  val nameColor = if (isActiveTurn || isWinner) activeInk else inactiveInk
+  val nameColor = if (isActiveTurn) activeInk else inactiveInk
 
   Row(
     modifier = modifier
@@ -135,7 +142,7 @@ internal fun UnifiedBoardPlayerRow(
     Text(
       text = label,
       style = MaterialTheme.typography.labelLarge.copy(
-        fontWeight = if (isActiveTurn || isWinner) FontWeight.Bold else FontWeight.SemiBold,
+        fontWeight = if (isActiveTurn) FontWeight.Bold else FontWeight.SemiBold,
         lineHeight = 17.sp,
       ),
       color = nameColor,
@@ -250,6 +257,11 @@ internal fun MorphingCommentaryCard(
   titleColor: Color,
   subtitle: String,
   modifier: Modifier = Modifier,
+  evaluationChange: String? = null,
+  navigationBusy: Boolean = false,
+  isAnalyzingMove: Boolean = false,
+  isGoodMove: Boolean = false,
+  controls: @Composable () -> Unit = {},
   expandedContent: @Composable () -> Unit,
 ) {
   val style = KnightLabTheme.style
@@ -334,11 +346,12 @@ internal fun MorphingCommentaryCard(
       shape = cardShape,
       border = BorderStroke(borderWidth, borderColor),
       shadowElevation = (2f + progress * 6f).dp,
-      modifier = Modifier
+      modifier = (if (navigationBusy) Modifier.clearAndSetSemantics {} else Modifier)
         .align(Alignment.BottomCenter)
         .fillMaxWidth()
         .padding(start = 8.dp, end = 8.dp, bottom = 6.dp)
         .height(safeHeight)
+        .graphicsLayer { alpha = if (navigationBusy) 0.35f else 1f }
         .testTag("analysis_morphing_ribbon"),
     ) {
       Column(modifier = Modifier.fillMaxSize()) {
@@ -351,22 +364,34 @@ internal fun MorphingCommentaryCard(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          if (!badgeSymbol.isNullOrEmpty()) {
+          if (isAnalyzingMove || isGoodMove || !badgeSymbol.isNullOrEmpty()) {
             Box(
-              modifier = Modifier
-                .size(26.dp)
-                .clip(CircleShape)
-                .background(badgeColor),
+              modifier = Modifier.size(26.dp).clip(CircleShape).background(
+                if (isAnalyzingMove) Color.Transparent else badgeColor,
+              ),
               contentAlignment = Alignment.Center,
             ) {
-              Text(
-                text = badgeSymbol,
-                style = MaterialTheme.typography.labelSmall.copy(
-                  fontFamily = style.monoFontFamily,
-                  fontWeight = FontWeight.ExtraBold,
-                ),
-                color = contrastInkOn(badgeColor),
-              )
+              when {
+                isAnalyzingMove -> CircularProgressIndicator(
+                  modifier = Modifier.size(19.dp),
+                  strokeWidth = 2.dp,
+                  color = style.accentPrimary,
+                )
+                isGoodMove -> Icon(
+                  imageVector = Icons.Outlined.ThumbUp,
+                  contentDescription = "Good move",
+                  modifier = Modifier.size(15.dp),
+                  tint = contrastInkOn(badgeColor),
+                )
+                badgeSymbol != null -> Text(
+                  text = badgeSymbol,
+                  style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = style.monoFontFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                  ),
+                  color = contrastInkOn(badgeColor),
+                )
+              }
             }
           }
           Column(
@@ -377,8 +402,8 @@ internal fun MorphingCommentaryCard(
               text = title,
               style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
               color = titleColor,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
+              maxLines = 2,
+              overflow = TextOverflow.Clip,
             )
             val subtitleAlpha = (1f - progress * 2.2f).coerceIn(0f, 1f)
             if (subtitleAlpha > 0.02f) {
@@ -386,11 +411,14 @@ internal fun MorphingCommentaryCard(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = style.textSecondary,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.graphicsLayer { alpha = subtitleAlpha },
               )
             }
+          }
+          if (evaluationChange != null) {
+            AnalysisEvaluationChange(evaluationChange)
           }
           Box(
             modifier = Modifier
@@ -409,12 +437,14 @@ internal fun MorphingCommentaryCard(
           }
         }
 
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) { controls() }
+
         val bodyAlpha = ((progress - 0.18f) / 0.55f).coerceIn(0f, 1f)
         if (bodyAlpha > 0.01f) {
-          HorizontalDivider(
-            thickness = 1.dp,
-            color = style.hairline.copy(alpha = bodyAlpha),
-          )
           Column(
             modifier = Modifier
               .fillMaxWidth()
@@ -432,5 +462,50 @@ internal fun MorphingCommentaryCard(
         }
       }
     }
+    if (navigationBusy) {
+      Box(
+        modifier = Modifier.align(Alignment.BottomCenter)
+          .fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp)
+          .height(safeHeight)
+          .pointerInput(Unit) {
+            awaitPointerEventScope {
+              while (true) {
+                awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+              }
+            }
+          },
+        contentAlignment = Alignment.Center,
+      ) {
+        NavigationDots()
+      }
+    }
   }
+}
+
+@Composable
+internal fun AnalysisEvaluationChange(text: String) {
+  val style = KnightLabTheme.style
+  ThemedLcdWell(contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp)) {
+    Text(
+      text = text,
+      style = MaterialTheme.typography.labelSmall.copy(
+        fontWeight = FontWeight.Bold,
+        fontFeatureSettings = "tnum",
+      ),
+      color = style.lcdText,
+      maxLines = 1,
+    )
+  }
+}
+
+@Composable
+internal fun ResumeGameAction(onClick: () -> Unit) {
+  val style = KnightLabTheme.style
+  AnalysisCompactActionPill(
+    label = "Resume",
+    icon = Icons.Outlined.Replay,
+    accent = style.accentPrimary,
+    shape = RoundedCornerShape(style.controlRadius),
+    onClick = onClick,
+  )
 }

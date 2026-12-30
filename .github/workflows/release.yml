@@ -44,6 +44,7 @@ jobs:
       - name: Checkout target ref
         uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag != 'nightly' && inputs.tag || github.sha }}
 
       - name: Compute release metadata
@@ -58,13 +59,18 @@ jobs:
           fi
           if [[ "$TAG" == "nightly" ]]; then
             IS_NIGHTLY="true"
-            SEMVER="1.0.0"
+            SEMVER="$(sed -n 's/^chessVersion=//p' gradle.properties)"
           else
             IS_NIGHTLY="false"
             SEMVER="${TAG#v}"
             if ! [[ "$SEMVER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               SEMVER="1.0.0"
             fi
+          fi
+          REPO_VERSION="$(sed -n 's/^chessVersion=//p' gradle.properties)"
+          if [[ -n "$REPO_VERSION" && "$SEMVER" != "$REPO_VERSION" ]]; then
+            echo "::error::Release tag $TAG does not match chessVersion=$REPO_VERSION"
+            exit 1
           fi
           SHA="$(git rev-parse HEAD)"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -81,6 +87,7 @@ jobs:
       - name: Checkout commit
         uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           ref: ${{ needs.prepare.outputs.commit_sha }}
 
       - name: Set up JDK 21
@@ -196,6 +203,7 @@ jobs:
       - name: Checkout commit
         uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           ref: ${{ needs.prepare.outputs.commit_sha }}
 
       - name: Install jpackage / deb dependencies
@@ -264,6 +272,7 @@ jobs:
       - name: Checkout commit
         uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           ref: ${{ needs.prepare.outputs.commit_sha }}
 
       - name: Set up JDK 21
@@ -319,6 +328,7 @@ jobs:
       - name: Checkout commit
         uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           ref: ${{ needs.prepare.outputs.commit_sha }}
 
       - name: Set up JDK 21
@@ -387,6 +397,7 @@ jobs:
       - name: Checkout commit
         uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           ref: ${{ needs.prepare.outputs.commit_sha }}
 
       - name: Set up JDK 21
@@ -501,6 +512,7 @@ jobs:
       - name: Checkout commit
         uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           ref: ${{ needs.prepare.outputs.commit_sha }}
 
       - name: Set up JDK 21
@@ -592,7 +604,7 @@ jobs:
           name: web-artifacts
           path: web-download
 
-      - name: Publish Web bundle to gh-pages (/ for releases, /edge/ for main)
+      - name: Publish Web bundle to gh-pages (/ for releases, /next/ for main)
         env:
           GH_TOKEN: ${{ github.token }}
           IS_NIGHTLY: ${{ needs.prepare.outputs.is_nightly }}
@@ -617,12 +629,13 @@ jobs:
 
           if [[ "$IS_NIGHTLY" == "true" ]]; then
             rm -rf gh-pages-repo/edge
-            mkdir -p gh-pages-repo/edge
-            unzip -q "$WEB_ZIP" -d gh-pages-repo/edge
-            COMMIT_MSG="Deploy latest main (edge) from ${COMMIT_SHA:0:8}"
+            rm -rf gh-pages-repo/next
+            mkdir -p gh-pages-repo/next
+            unzip -q "$WEB_ZIP" -d gh-pages-repo/next
+            COMMIT_MSG="Deploy latest main (next) from ${COMMIT_SHA:0:8}"
           else
-            # Replace root files while preserving /edge/ and .git.
-            find gh-pages-repo -mindepth 1 -maxdepth 1 ! -name '.git' ! -name 'edge' -exec rm -rf {} +
+            # Replace root files while preserving /next/ and .git.
+            find gh-pages-repo -mindepth 1 -maxdepth 1 ! -name '.git' ! -name 'next' -exec rm -rf {} +
             unzip -q "$WEB_ZIP" -d gh-pages-repo
             COMMIT_MSG="Deploy release ${RELEASE_TAG} from ${COMMIT_SHA:0:8}"
           fi
@@ -665,6 +678,7 @@ jobs:
       - name: Checkout target commit
         uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           ref: ${{ needs.prepare.outputs.commit_sha }}
 
       - name: Download all succeeded platform artifacts

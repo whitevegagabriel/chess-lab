@@ -574,6 +574,12 @@ fun SettingsDialog(
 
         ThemedDivider()
 
+        Text(
+          text = "Chess Lab ${com.example.chess.BuildInfo.displayVersion} (${com.example.chess.BuildInfo.commit})",
+          style = MaterialTheme.typography.bodySmall,
+          color = style.textSecondary,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
         val logCount = remember(failureLogsText) { platformUi.countFailureLogEntries(failureLogsText) }
         val logRowDroplet = if (isWater) rememberWaterDropletState(gridCols = 28, gridRows = 14) else null
         Row(
