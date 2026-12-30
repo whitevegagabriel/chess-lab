@@ -786,9 +786,10 @@ jobs:
 
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --title "$TITLE" --notes "$NOTES" --target "$SHA" "${FLAGS[@]}"
-          else
+          elif [[ "$IS_NIGHTLY" == "true" ]]; then
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --target "$SHA" "${FLAGS[@]}"
           fi
+          # Preserve manually written notes and draft status on versioned releases.
           gh release upload "$TAG" release-assets/* --clobber
 
           {
