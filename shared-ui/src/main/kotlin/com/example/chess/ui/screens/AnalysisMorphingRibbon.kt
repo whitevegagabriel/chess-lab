@@ -503,6 +503,7 @@ internal fun ResumeGameAction(onClick: () -> Unit) {
   val style = KnightLabTheme.style
   AnalysisCompactActionPill(
     label = "Resume",
+    modifier = Modifier.testTag("resume_game_button"),
     icon = Icons.Outlined.Replay,
     accent = style.accentPrimary,
     shape = RoundedCornerShape(style.controlRadius),

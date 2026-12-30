@@ -1,11 +1,16 @@
 package com.example
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
@@ -15,21 +20,33 @@ import org.junit.runner.RunWith
 class ImportAnalysisJourneyTest {
   @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-  @Test fun importAndNavigateCapture() {
-    compose.waitUntil(30_000) {
-      compose.onAllNodes(androidx.compose.ui.test.hasTestTag("import_pgn_button")).fetchSemanticsNodes().isNotEmpty()
-    }
+  private fun waitForTag(tag: String) {
+    compose.waitUntil(90_000) { compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }
+  }
+
+  @Test fun importExploreResumeAndReopen() {
+    waitForTag("import_pgn_button")
     compose.onNodeWithTag("import_pgn_button").performClick()
     compose.onNodeWithTag("pgn_input_field").performTextInput("1. e4 d5 2. exd5 Qxd5")
     compose.onNodeWithTag("pgn_submit_button").performClick()
-    compose.waitUntil(60_000) {
-      compose.onAllNodes(androidx.compose.ui.test.hasTestTag("analysis_next_ply")).fetchSemanticsNodes().isNotEmpty()
+    waitForTag("analysis_ready")
+    compose.onNodeWithTag("move_pill_1").performClick()
+    compose.onNodeWithTag("move_pill_1").assertIsSelected()
+    // Explore ...c5 from the position after e4.
+    compose.onNodeWithTag("chess_board").performTouchInput {
+      click(Offset(width * 2.5f / 8, height * 1.5f / 8))
+      click(Offset(width * 2.5f / 8, height * 3.5f / 8))
     }
-    compose.onNodeWithTag("analysis_first_ply").performClick()
-    compose.onNodeWithTag("analysis_next_ply").performClick()
-    compose.onNodeWithTag("analysis_next_ply").performClick()
-    compose.onNodeWithTag("analysis_next_ply").performClick()
-    compose.onNodeWithTag("move_pill_3").assertIsSelected()
-    compose.onNodeWithText("exd5").assertExists()
+    waitForTag("resume_game_button")
+    compose.onNodeWithTag("resume_game_button").performClick()
+    compose.onNodeWithTag("move_pill_1").assertIsSelected()
+    compose.onNodeWithTag("analysis_back_button").performClick()
+    val savedGame = SemanticsMatcher("saved game card") {
+      it.config.contains(SemanticsProperties.TestTag) && it.config[SemanticsProperties.TestTag].startsWith("saved_game_")
+    }
+    compose.waitUntil(30_000) { compose.onAllNodes(savedGame).fetchSemanticsNodes().isNotEmpty() }
+    compose.onNode(savedGame).performClick()
+    waitForTag("analysis_ready")
+    compose.onNodeWithTag("move_pill_1").assertExists()
   }
 }

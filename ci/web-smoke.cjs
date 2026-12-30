@@ -65,9 +65,51 @@ async function until(fn, label, timeout = 60000) {
       };
     })`);
     await until(saved, 'imported game persisted');
+    const screenshot = async () => (await call('Page.captureScreenshot', {format:'png'})).data;
+    // Compare the centers of board squares in screenshots. This also works with the canvas UI.
+    const squarePixels = (png, x, y) => evaluate(`(async () => {
+      const blob = await (await fetch('data:image/png;base64,${png}')).blob();
+      const image = await createImageBitmap(blob);
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      return Array.from(ctx.getImageData(${x - 10}, ${y - 10}, 20, 20).data);
+    })()`);
+    const difference = (a, b) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length;
+    await click(278, 825); // Starting position
+    await sleep(1500);
+    const initial = await screenshot();
+    await click(300, 67); // 1. e4
+    await sleep(1500);
+    const main = await screenshot();
+    await click(460, 226); // c7
+    await click(460, 346); // c5
+    await sleep(2000);
+    const branch = await screenshot();
+    const c7 = await squarePixels(main, 460, 226);
+    const c5 = await squarePixels(main, 460, 346);
+    if (difference(c7, await squarePixels(branch, 460, 226)) < 10 ||
+        difference(c5, await squarePixels(branch, 460, 346)) < 10) {
+      throw Error('Variation did not move the c7 pawn to c5');
+    }
+    await click(316, 748); // Resume
+    await sleep(1500);
+    const resumed = await screenshot();
+    if (difference(c7, await squarePixels(resumed, 460, 226)) > 10 ||
+        difference(c5, await squarePixels(resumed, 460, 346)) > 10) {
+      throw Error('Resume did not restore the main position');
+    }
+    await click(278, 24); // Back to home
+    await click(680, 150); // Recent Games
+    await click(480, 248); // Saved game
+    await sleep(3000);
+    const reopened = await screenshot();
+    if (difference(await squarePixels(initial, 580, 526), await squarePixels(reopened, 580, 526)) > 10) {
+      throw Error('Reopened game did not show its starting position');
+    }
     await call('Page.reload');
     await until(saved, 'game retained after reload');
-    console.log('Web import and persistence smoke passed');
+    console.log('Web import, variation, Resume, reopen and persistence smoke passed');
   } catch (error) {
     console.error(error);
     if (ws && ws.readyState === WebSocket.OPEN) {

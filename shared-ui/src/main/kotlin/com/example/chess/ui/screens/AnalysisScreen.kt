@@ -562,7 +562,8 @@ fun AnalysisScreen(
         .fillMaxSize()
         .align(Alignment.TopCenter)
         .windowInsetsPadding(WindowInsets.statusBars)
-        .windowInsetsPadding(WindowInsets.navigationBars),
+        .windowInsetsPadding(WindowInsets.navigationBars)
+        .then(if (!state.isAnalyzing && state.moves.isNotEmpty()) Modifier.testTag("analysis_ready") else Modifier),
     ) {
       // Compact Top Bar
       Row(
