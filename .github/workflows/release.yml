@@ -152,41 +152,46 @@ jobs:
       - name: Verify pinned Stockfish 17.1 dual-net binaries & NNUE assets
         run: bash app/src/main/cpp/build_android_all.sh --verify-only
 
-      - name: Build unsigned Android release packages (APK + AAB)
+      - name: Restore Android upload keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          TAG="${{ needs.prepare.outputs.tag }}"
-          cat > "$RUNNER_TEMP/unsigned-release.init.gradle" << 'EOF'
-          allprojects { proj ->
-            if (proj.path == ':app') {
-              proj.afterEvaluate {
-                def androidExt = proj.extensions.findByName('android')
-                if (androidExt != null) {
-                  androidExt.buildTypes.getByName('release').signingConfig = null
-                }
-              }
-            }
-          }
-          EOF
-          gradle -I "$RUNNER_TEMP/unsigned-release.init.gradle" :app:assembleRelease :app:bundleRelease --no-daemon
+          set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "::error::Missing Android keystore secret"; exit 1; }
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
+
+      - name: Build signed Android packages
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/upload.jks
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$STORE_PASSWORD" && test -n "$KEY_PASSWORD" || { echo "::error::Missing Android signing password"; exit 1; }
+          gradle :app:assembleDebug :app:assembleRelease :app:bundleRelease --no-daemon
+
+      - name: Verify and stage signed Android packages
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          APK_SIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          test -x "$APK_SIGNER"
+          DEBUG_APK=app/build/outputs/apk/debug/app-debug.apk
+          RELEASE_APK=app/build/outputs/apk/release/app-release.apk
+          RELEASE_AAB=app/build/outputs/bundle/release/app-release.aab
+          "$APK_SIGNER" verify "$DEBUG_APK"
+          "$APK_SIGNER" verify "$RELEASE_APK"
+          jarsigner -verify "$RELEASE_AAB" | grep 'jar verified'
           mkdir -p dist-android
-          APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
-          AAB="$(find app/build/outputs/bundle/release -maxdepth 1 -name '*.aab' | head -n 1)"
-          if [[ -z "$APK" ]]; then
-            echo "::error::Unsigned release APK not found in app/build/outputs/apk/release"
-            exit 1
-          fi
-          if [[ -z "$AAB" ]]; then
-            echo "::error::Unsigned release AAB not found in app/build/outputs/bundle/release"
-            exit 1
-          fi
-          cp "$APK" "dist-android/ChessLab-${TAG}-android-unsigned.apk"
-          cp "$AAB" "dist-android/ChessLab-${TAG}-android-unsigned.aab"
-          for pkg in dist-android/*.apk dist-android/*.aab; do
-            if unzip -l "$pkg" | grep -qiE 'META-INF/.*\.(RSA|DSA|EC|SF)$'; then
-              echo "::error::Expected unsigned package but found signature entries in $pkg"
-              exit 1
-            fi
-          done
+          cp "$DEBUG_APK" "dist-android/ChessLab-${TAG}-android-debug.apk"
+          cp "$RELEASE_APK" "dist-android/ChessLab-${TAG}-android-release.apk"
+          cp "$RELEASE_AAB" "dist-android/ChessLab-${TAG}-android-release.aab"
+
+      - name: Remove temporary Android keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks"
 
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
@@ -713,6 +718,7 @@ jobs:
             "commit_sha": "${SHA}",
             "built_at": "${BUILT_AT}",
             "signed": false,
+            "android_release_signed": ${{ needs.android.result == 'success' }},
             "partial": ${PARTIAL},
             "stockfish_version": "${STOCKFISH_VERSION}",
             "engine_profile_id": "canonical_full_d12",
@@ -766,7 +772,7 @@ jobs:
 
           if [[ "$IS_NEXT" == "true" ]]; then
             TITLE="Chess Lab Next (latest main)"
-            NOTES="Rolling **unsigned** build from \`main\` commit \`${SHORT_SHA}\` (${STOCKFISH_VERSION} dual-net NNUE, profile \`canonical_full_d12\`). Updated automatically on every push to \`main\` so succeeded platform builds are always published to \`next\`. Versioned releases remain separate snapshots."
+            NOTES="Rolling build from \`main\` commit \`${SHORT_SHA}\` (${STOCKFISH_VERSION} dual-net NNUE, profile \`canonical_full_d12\`). Updated automatically on every push to \`main\` so succeeded platform builds are always published to \`next\`. Versioned releases remain separate snapshots."
             FLAGS=(--prerelease --latest=false)
             # Keep the rolling next tag pointing at main HEAD so release links match the latest run.
             if ! (git tag -f "$TAG" "$SHA" && git push --force origin "refs/tags/${TAG}"); then
@@ -774,7 +780,7 @@ jobs:
             fi
           else
             TITLE="Chess Lab ${TAG}"
-            NOTES="Automated **unsigned** release build for \`${TAG}\` from commit \`${SHORT_SHA}\` (${STOCKFISH_VERSION} dual-net NNUE, profile \`canonical_full_d12\`). Sign locally with your own keys before publishing/installing signed builds."
+            NOTES="Automated release build for \`${TAG}\` from commit \`${SHORT_SHA}\` (${STOCKFISH_VERSION} dual-net NNUE, profile \`canonical_full_d12\`)."
             FLAGS=()
           fi
 
@@ -790,6 +796,14 @@ jobs:
           fi
           # Preserve manually written notes and draft status on versioned releases.
           gh release upload "$TAG" release-assets/* --clobber
+          # Remove legacy unsigned assets after signed replacements have been uploaded.
+          if [[ "$ANDROID_RESULT" == "success" ]]; then
+            for asset in "ChessLab-${TAG}-android-unsigned.apk" "ChessLab-${TAG}-android-unsigned.aab"; do
+              if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fx "$asset" > /dev/null; then
+                gh release delete-asset "$TAG" "$asset" --yes
+              fi
+            done
+          fi
 
           {
             echo "### Published \`${TAG}\` (\`${SHORT_SHA}\`)"

@@ -24,9 +24,9 @@ Do **not** hand-compile `libstockfish.so` or replace the NNUE assets without upd
 ## Cross-Platform Parity & Conventions
 
 - All four app platforms (Android, Desktop, iOS, Web) run the same Stockfish 17.1 dual-net NNUE (`nn-1c0000000000.nnue` + `nn-37f18f62d772.nnue`), the same `OpeningBook` + `eco_openings.tsv` (fails loudly if missing — no silent fallback), and `:shared-ui`.
-- Release artifacts are intentionally **unsigned**; `.github/workflows/release.yml` publishes versioned `v*` tags (deployed to `/` on `gh-pages`) and a rolling `next` prerelease on every push to `main` (deployed to `/next/` on `gh-pages`).
+- `.github/workflows/release.yml` publishes versioned `v*` tags (deployed to `/` on `gh-pages`) and a rolling `next` prerelease on every push to `main` (deployed to `/next/` on `gh-pages`). Android debug APKs use the standard debug key. Android release APKs and AABs use the upload key from GitHub secrets. Other native platforms remain unsigned.
 - Keep `.tools/`, `webApp/src/wasmJsMain/resources/stockfish/`, and `app/src/main/assets/nn-1c0000000000.nnue` untracked (gitignored); `:app:ensureStockfishNnueAssets` automatically fetches and SHA-256-verifies missing NNUE files from `stockfish_build.lock` before `preBuild`.
-- Never modify `signingConfigs`, `applicationId`, or `metadata.json` `majorCapabilities`.
+- Preserve the Android release upload-key configuration and default debug signing. Never modify `applicationId` or `metadata.json` `majorCapabilities` without maintainer approval.
 
 ## UI and interaction design
 
