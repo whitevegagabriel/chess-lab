@@ -5,7 +5,8 @@ const {spawn} = require('node:child_process');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'chess-lab-chrome-'));
 const chrome = spawn(process.env.CHROME_BIN || 'google-chrome', [
-  '--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--remote-debugging-port=0',
+  '--headless=new', '--no-sandbox', '--disable-dev-shm-usage', 
+  '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--remote-debugging-port=0',
   '--user-data-dir=' + profile, '--no-first-run', '--no-default-browser-check',
   '--window-size=1100,850', 'http://127.0.0.1:18765/'
 ], {stdio:'ignore'});
