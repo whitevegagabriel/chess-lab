@@ -1,7 +1,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const root = path.resolve(__dirname, '../webApp/build/dist/wasmJs/developmentExecutable');
+const root = path.resolve(__dirname, '../webApp/build/dist/wasmJs/productionExecutable');
 const types = {'.html':'text/html', '.js':'text/javascript', '.wasm':'application/wasm', '.css':'text/css', '.ttf':'font/ttf', '.tsv':'text/plain', '.png':'image/png'};
 http.createServer((req, res) => {
   try {

@@ -58,7 +58,7 @@ jobs:
             count=$((count + 1))
           done
           test "$count" -gt 0
-      - run: bash gradlew :webApp:wasmJsBrowserDevelopmentExecutableDistribution --no-daemon
+      - run: bash gradlew :webApp:wasmJsBrowserDistribution --no-daemon
       - name: Browser import and persistence
         run: |
           node ci/serve-web.cjs &
