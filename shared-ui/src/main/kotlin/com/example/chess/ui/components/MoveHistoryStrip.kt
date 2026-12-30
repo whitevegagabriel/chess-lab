@@ -22,6 +22,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -132,7 +134,8 @@ fun MoveHistoryStrip(
                   )
                   .clickable { onSelectPly(move.ply) }
                   .padding(horizontal = if (isM3) 9.dp else 6.dp, vertical = 4.dp)
-                  .testTag("move_pill_${move.ply}"),
+                  .testTag("move_pill_${move.ply}")
+                  .semantics { selected = isSelected },
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 Text(

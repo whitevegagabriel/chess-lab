@@ -81,13 +81,39 @@ class LivePositionEvalTracker {
     if (gameId == activeGameId) evalsByFen.toMap() else emptyMap()
 }
 
+/** Adds context only to plain capture descriptions, preserving tactical explanations. */
+internal fun addRecaptureContext(records: List<MoveRecord>, analyzed: List<AnalyzedMove>): List<AnalyzedMove> =
+  analyzed.mapIndexed { index, result ->
+    if (index == 0 || result.quality !in setOf(MoveQuality.BEST, MoveQuality.EXCELLENT, MoveQuality.GOOD) ||
+      !result.explanation.startsWith("Captures ", ignoreCase = true)) return@mapIndexed result
+    val previous = records[index - 1]
+    val current = records[index]
+    if (previous.fenAfter != current.fenBefore || previous.uci.length < 4 || current.uci.length < 4 ||
+      previous.uci.substring(2, 4) != current.uci.substring(2, 4)) return@mapIndexed result
+    val beforePrevious = Board().apply { loadFromFen(previous.fenBefore) }
+    val previousMove = ChessHelpers.uciToMove(previous.uci, beforePrevious.sideToMove) ?: return@mapIndexed result
+    val victim = beforePrevious.getPiece(previousMove.to)
+    val attacker = beforePrevious.getPiece(previousMove.from)
+    // En passant captures on a different square, but the capturing pawn still occupies its destination.
+    val enPassant = victim == Piece.NONE && attacker.pieceType == PieceType.PAWN &&
+      previous.uci[0] != previous.uci[2]
+    if (victim == Piece.NONE && !enPassant) return@mapIndexed result
+    val board = Board().apply { loadFromFen(current.fenBefore) }
+    val move = ChessHelpers.uciToMove(current.uci, board.sideToMove) ?: return@mapIndexed result
+    val captured = board.getPiece(move.to)
+    if (captured == Piece.NONE || captured.pieceSide == board.sideToMove) return@mapIndexed result
+    val name = ChessHelpers.pieceDisplayName(captured.pieceType).lowercase()
+    val check = if (current.san.endsWith("+")) ", giving check" else ""
+    result.copy(explanation = "Recaptures the $name on ${move.to.value().lowercase()}$check.")
+  }
+
 class BlunderAnalyzer(
   private val engine: ChessEngine,
   private val workerPool: AnalysisEnginePool? = null,
 ) {
 
   companion object {
-    const val CURRENT_ANALYSIS_VERSION = 15
+    const val CURRENT_ANALYSIS_VERSION = 16
     const val ANALYSIS_DEPTH = 12
     const val ANALYSIS_TIME_LIMIT_MS = 0L
     const val MAX_STEP_RETRIES = 2
@@ -343,7 +369,7 @@ class BlunderAnalyzer(
     var stillInBook = true
     var previousMoveQuality: MoveQuality? = null
     if (effectivePool == null || effectivePool.effectiveMaxWorkers <= 1) {
-      return@withContext moves.mapIndexed { index, move ->
+      val classifiedMoves = moves.mapIndexed { index, move ->
         val beforeSearch = resultsByFen[index]
         val afterSearch = resultsByFen[index + 1]
         val previousEvalBeforeWhiteCp = if (index > 0) resultsByFen[index - 1].scoreWhiteCp else null
@@ -368,6 +394,7 @@ class BlunderAnalyzer(
         previousMoveQuality = classified.quality
         classified
       }
+      return@withContext addRecaptureContext(moves, classifiedMoves)
     }
 
     // Phase 2a: Pre-check opening-book entries and gather all moves that could need same-root verification.
@@ -514,7 +541,7 @@ class BlunderAnalyzer(
       finalResults.add(classified)
     }
 
-    finalResults
+    addRecaptureContext(moves, finalResults)
   }
 
   /**
@@ -956,22 +983,18 @@ class BlunderAnalyzer(
     val bestCaptureAlreadyPlayed = bestMove != null &&
       move.uci.substring(2, 4) == bestMove.to.value().lowercase() && boardBefore.getPiece(bestMove.to) != Piece.NONE
 
-    // For MISS, prioritize what tactic or punishment the opponent just allowed
+    // A missed engine preference need not be a tactical punishment.
     if (quality == MoveQuality.MISS && bestMove != null && bestMoveSan != null && !bestCaptureAlreadyPlayed) {
-      val afterBestBoard = boardBefore.clone()
-      if (afterBestBoard.doMove(bestMove, true)) {
-        val intent = describeMoveIntent(boardBefore, afterBestBoard, bestMove, bestMoveSan, moverSide, oppSide, isMissed = true, skipCaptureDescription = bestCaptureAlreadyPlayed)
-        if (intent != null) {
-          return MoveExplanation(
-            category = BlunderCategory.MISSED_TACTIC,
-            explanation = "Missed a chance to punish $oppName's mistake: ${intent.text}.",
-            targetSquares = intent.highlightSquares.ifEmpty { listOfNotNull(bestDestIdx) },
-          )
-        }
-      }
+      val afterBest = boardBefore.clone()
+      val capturesQueen = boardBefore.getPiece(bestMove.from).pieceType == PieceType.QUEEN &&
+        boardBefore.getPiece(bestMove.to).pieceType == PieceType.QUEEN
+      val queenTrade = capturesQueen && afterBest.doMove(bestMove, true) &&
+        beforeSearch.pvUci.getOrNull(1)?.let { ChessHelpers.uciToMove(it, oppSide) }
+          ?.takeIf { it.to == bestMove.to }?.let { afterBest.doMove(it, true) } == true
       return MoveExplanation(
-        category = BlunderCategory.MISSED_TACTIC,
-        explanation = "Missed a chance to punish $oppName's mistake with $bestMoveSan.",
+        category = if (queenTrade) BlunderCategory.POSITIONAL else BlunderCategory.MISSED_TACTIC,
+        explanation = if (queenTrade) "The engine prefers $bestMoveSan, leading to a queen trade."
+          else "The engine prefers $bestMoveSan.",
         targetSquares = listOfNotNull(bestDestIdx),
       )
     }
@@ -1014,6 +1037,39 @@ class BlunderAnalyzer(
       )
     }
 
+    // 3. Check Fork or Pin created by opponent's immediate reply
+    if (oppFirstMove != null && oppFirstSan != null) {
+      val afterReply = boardAfter.clone()
+      if (afterReply.doMove(oppFirstMove, true)) {
+        val forkTargets = detectForkTargets(afterReply, oppFirstMove.to, oppSide, moverSide)
+        if (forkTargets.size >= 2) {
+          val t1 = forkTargets[0]
+          val t2 = forkTargets[1]
+          return MoveExplanation(
+            category = BlunderCategory.FORK_OR_PIN,
+            explanation = "Allows $oppFirstSan, forking your ${t1.name} on ${t1.sqName} and ${t2.name} on ${t2.sqName}.",
+            targetSquares = listOf(
+              ChessHelpers.squareToIndex(oppFirstMove.to),
+              t1.sqIndex,
+              t2.sqIndex,
+            ).distinct(),
+          )
+        }
+
+        val pinResult = detectPin(afterReply, oppFirstMove.to, oppSide, moverSide)
+        if (pinResult != null) {
+          return MoveExplanation(
+            category = BlunderCategory.FORK_OR_PIN,
+            explanation = "Allows $oppFirstSan, pinning your ${pinResult.pinnedName} on ${pinResult.pinnedSq} to your ${pinResult.anchorName}.",
+            targetSquares = listOf(
+              ChessHelpers.squareToIndex(oppFirstMove.to),
+              pinResult.pinnedIndex,
+            ).distinct(),
+          )
+        }
+      }
+    }
+
     // 2. Check Hung Piece (immediate capture on ply 1 of refutation PV)
     if (oppFirstMove != null && oppFirstSan != null) {
       val capturedPiece = boardAfter.getPiece(oppFirstMove.to)
@@ -1048,39 +1104,6 @@ class BlunderAnalyzer(
               targetSquares = listOf(targetIdx),
             )
           }
-        }
-      }
-    }
-
-    // 3. Check Fork or Pin created by opponent's immediate reply
-    if (oppFirstMove != null && oppFirstSan != null) {
-      val afterReply = boardAfter.clone()
-      if (afterReply.doMove(oppFirstMove, true)) {
-        val forkTargets = detectForkTargets(afterReply, oppFirstMove.to, oppSide, moverSide)
-        if (forkTargets.size >= 2) {
-          val t1 = forkTargets[0]
-          val t2 = forkTargets[1]
-          return MoveExplanation(
-            category = BlunderCategory.FORK_OR_PIN,
-            explanation = "Allows $oppFirstSan, forking your ${t1.name} on ${t1.sqName} and ${t2.name} on ${t2.sqName}.",
-            targetSquares = listOf(
-              ChessHelpers.squareToIndex(oppFirstMove.to),
-              t1.sqIndex,
-              t2.sqIndex,
-            ).distinct(),
-          )
-        }
-
-        val pinResult = detectPin(afterReply, oppFirstMove.to, oppSide, moverSide)
-        if (pinResult != null) {
-          return MoveExplanation(
-            category = BlunderCategory.FORK_OR_PIN,
-            explanation = "Allows $oppFirstSan, pinning your ${pinResult.pinnedName} on ${pinResult.pinnedSq} to your ${pinResult.anchorName}.",
-            targetSquares = listOf(
-              ChessHelpers.squareToIndex(oppFirstMove.to),
-              pinResult.pinnedIndex,
-            ).distinct(),
-          )
         }
       }
     }
