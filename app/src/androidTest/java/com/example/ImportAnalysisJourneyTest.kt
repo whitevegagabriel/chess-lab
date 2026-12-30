@@ -41,6 +41,8 @@ class ImportAnalysisJourneyTest {
     compose.onNodeWithTag("resume_game_button").performClick()
     compose.onNodeWithTag("move_pill_1").assertIsSelected()
     compose.onNodeWithTag("analysis_back_button").performClick()
+    waitForTag("home_recent_games_button")
+    compose.onNodeWithTag("home_recent_games_button").performClick()
     val savedGame = SemanticsMatcher("saved game card") {
       it.config.contains(SemanticsProperties.TestTag) && it.config[SemanticsProperties.TestTag].startsWith("saved_game_")
     }
