@@ -20,7 +20,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
-class ReviewRecoveryJourneyTest {
+class ReviewRecoveryJourneyTest : ReviewTestFixture() {
   @get:Rule val compose = createEmptyComposeRule()
 
   private fun waitForTag(tag: String) {
