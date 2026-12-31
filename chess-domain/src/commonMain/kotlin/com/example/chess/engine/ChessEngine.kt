@@ -6,12 +6,20 @@ import com.example.chess.model.DifficultyPreset
 import com.example.chess.platform.CrossPlatformGaps
 import com.example.chess.platform.PlatformTarget
 import kotlinx.serialization.Serializable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+private val noPreparationProgress = MutableStateFlow<Int?>(null)
 
 /**
  * Clean UCI-compatible engine abstraction backed by real Stockfish 17.1 NNUE
  * (JNI on Android, UCI subprocess on Desktop JVM, explicit gap errors on unwired targets).
  */
 interface ChessEngine {
+  val preparationProgress: StateFlow<Int?> get() = noPreparationProgress
+  val isReadyForAnalysis: Boolean get() = true
+  suspend fun prepareForAnalysis() {}
+
   val supportsMultiPv: Boolean get() = true
   val supportsNodeLimit: Boolean get() = false
   val supportsSearchMoves: Boolean get() = false

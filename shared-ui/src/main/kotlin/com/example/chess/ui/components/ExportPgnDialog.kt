@@ -53,6 +53,7 @@ fun buildCanonicalExportPgn(
   whiteName: String? = null,
   blackName: String? = null,
   isInProgress: Boolean = false,
+  resultReason: String? = null,
 ): String {
   val effectiveResult = if (isInProgress || result.isBlank()) "*" else result
   val resolvedWhite = whiteName?.takeIf { it.isNotBlank() } ?: when (mode) {
@@ -68,6 +69,7 @@ fun buildCanonicalExportPgn(
     result = effectiveResult,
     whiteName = resolvedWhite,
     blackName = resolvedBlack,
+    terminationReason = if (isInProgress) null else resultReason,
     eventName = when (mode) {
       GameMode.IMPORTED_PGN -> "Imported Game"
       GameMode.LOCAL_PASS_AND_PLAY -> "Pass & Play"
@@ -84,6 +86,7 @@ fun buildCanonicalExportPgn(game: SavedGame): String = buildCanonicalExportPgn(
   whiteName = game.whiteName,
   blackName = game.blackName,
   isInProgress = game.isInProgress,
+  resultReason = game.resultReason,
 )
 
 @Composable

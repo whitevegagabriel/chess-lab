@@ -280,6 +280,7 @@ class BlunderAnalyzer(
     timeLimitMsOverride: Long? = null,
     multiPvOverride: Int? = null,
     profileOverride: EngineProfileSpec? = null,
+    beforePositionEvaluation: suspend () -> Unit = {},
     onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
   ): List<AnalyzedMove> = withContext(Dispatchers.Default) {
     if (moves.isEmpty()) return@withContext emptyList()
@@ -309,6 +310,7 @@ class BlunderAnalyzer(
       val sequentialResults = ArrayList<EngineSearchResult>(totalPositions)
       suspend fun evalFen(fen: String): EngineSearchResult {
         evalMemo[fen]?.let { return it }
+        beforePositionEvaluation()
         val res = evaluatePositionWithRetry(
           engine = engine,
           fen = fen,
@@ -343,6 +345,7 @@ class BlunderAnalyzer(
       coroutineScope {
         missingFens.map { fen ->
           async {
+            beforePositionEvaluation()
             val res = effectivePool.withWorker { worker ->
               evaluatePositionWithRetry(
                 engine = worker,

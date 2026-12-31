@@ -146,7 +146,8 @@ import com.example.chess.ui.components.OverlaySectionLabel
 import com.example.chess.ui.components.OverlayTokens
 import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.PieceType
-import com.example.chess.ui.components.RandomSideDisc
+import com.example.chess.ui.components.ReviewSidePicker
+import com.example.chess.ui.components.PlaySidePicker
 import com.example.chess.ui.components.RecentGameOutcomeBadge
 import com.example.chess.ui.components.RecentGameSideTile
 import com.example.chess.ui.components.RecentGameUserOutcome
@@ -258,6 +259,7 @@ fun HomeScreen(
       if (initialShowRecentGames && savedGames.isNotEmpty()) HomePopover.RECENT_GAMES else null,
     )
   }
+  var animateRecentEntrance by remember { mutableStateOf(!initialShowRecentGames) }
   var showImportDialog by rememberSaveable { mutableStateOf(false) }
   var showSettingsDialog by rememberSaveable { mutableStateOf(false) }
   var pgnDraft by rememberSaveable { mutableStateOf("") }
@@ -362,7 +364,7 @@ fun HomeScreen(
             enabled = hasSavedGames,
             badgeText = if (hasSavedGames) "${savedGames.size}" else null,
             statusLine = if (!hasSavedGames) "No games yet" else null,
-            onClick = { activePopover = HomePopover.RECENT_GAMES },
+            onClick = { animateRecentEntrance = true; activePopover = HomePopover.RECENT_GAMES },
             modifier = Modifier.testTag("home_recent_games_button"),
           )
 
@@ -442,6 +444,7 @@ fun HomeScreen(
 
   if (activePopover == HomePopover.RECENT_GAMES && savedGames.isNotEmpty()) {
     RecentGamesDialog(
+      animateEntrance = animateRecentEntrance,
       savedGames = savedGames,
       ratingScale = ratingScale,
       initialScrollIndex = recentGamesInitialScrollIndex,
@@ -638,35 +641,7 @@ fun HomeScreen(
                 style = MaterialTheme.typography.labelMedium,
                 color = style.textSecondary,
               )
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-              ) {
-                ReviewSide.entries.forEach { side ->
-                  val selected = importReviewSide == side
-                  ThemedChoiceTile(
-                    selected = selected,
-                    onClick = { importReviewSide = side },
-                    height = 38.dp,
-                    modifier = Modifier
-                      .weight(1f)
-                      .testTag("pgn_side_${side.name.lowercase()}"),
-                  ) {
-                    Text(
-                      text = side.label,
-                      style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                      ),
-                      color = when {
-                        isM3 && selected -> style.lcdText
-                        selected -> style.textPrimary
-                        else -> style.textSecondary
-                      },
-                      maxLines = 1,
-                    )
-                  }
-                }
-              }
+              ReviewSidePicker(importReviewSide, { importReviewSide = it }, "pgn_side_")
             }
 
             Row(
@@ -1406,45 +1381,7 @@ private fun NewGamePopoverContent(
             style = MaterialTheme.typography.labelLarge,
             color = style.textSecondary,
           )
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            SideChoice.entries.forEach { side ->
-              val isSelected = selectedSide == side
-              ThemedChoiceTile(
-                selected = isSelected,
-                onClick = { onSelectSide(side) },
-                selectedBorderColor = style.evalBest,
-                modifier = Modifier
-                  .weight(1f)
-                  .testTag("side_choice_${side.name.lowercase()}"),
-              ) {
-                when (side) {
-                  SideChoice.WHITE -> ChessPieceIcon(
-                    piece = UiPiece(PieceType.KING, PieceColor.WHITE),
-                    modifier = Modifier.size(22.dp),
-                  )
-                  SideChoice.BLACK -> ChessPieceIcon(
-                    piece = UiPiece(PieceType.KING, PieceColor.BLACK),
-                    modifier = Modifier.size(22.dp),
-                  )
-                  SideChoice.RANDOM -> RandomSideDisc(size = 20.dp)
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                  text = side.label,
-                  style = MaterialTheme.typography.labelLarge,
-                  color = when {
-                    isM3 && isSelected -> style.lcdText
-                    isSelected -> style.textPrimary
-                    else -> style.textSecondary
-                  },
-                  maxLines = 1,
-                )
-              }
-            }
-          }
+          PlaySidePicker(selectedSide, onSelectSide, "side_choice_")
         }
       }
     }
@@ -1533,6 +1470,7 @@ private fun TimeControlSelectorRow(
 
 @Composable
 private fun RecentGamesDialog(
+  animateEntrance: Boolean,
   savedGames: List<SavedGame>,
   ratingScale: RatingScale,
   initialScrollIndex: Int,
@@ -1567,6 +1505,8 @@ private fun RecentGamesDialog(
   }
 
   ThemedOverlay(
+    animateEntrance = animateEntrance,
+    renderInline = true,
     title = "Recent Games",
     canScrollBackward = canScrollBackward,
     canScrollForward = canScrollForward,

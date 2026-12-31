@@ -57,6 +57,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -114,6 +119,8 @@ import com.example.ui.theme.ArrowBestGreen
 import com.example.ui.theme.ArrowBlunderRed
 import com.example.ui.theme.KnightLabStyle
 import com.example.ui.theme.KnightLabTheme
+import com.example.chess.ui.components.ReviewSidePicker
+import com.example.chess.ui.components.RatingMark
 import com.example.ui.theme.contrastInkOn
 import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Piece
@@ -137,9 +144,12 @@ data class AnalysisUiState(
   val title: String = "Game Analysis",
   val result: String = "*",
   val resultSummary: String = "",
+  val resultReason: String = "",
   val moves: List<MoveRecord> = emptyList(),
   val analyzedMoves: List<AnalyzedMove> = emptyList(),
   val isAnalyzing: Boolean = false,
+  val isPreparingEngine: Boolean = false,
+  val engineLoadPercent: Int? = null,
   val analysisError: String? = null,
   val progressCompleted: Int = 0,
   val progressTotal: Int = 1,
@@ -179,7 +189,6 @@ data class AnalysisUiState(
   val blackAccuracy: Int? = null,
   val badgeSquare: Int? = null,
   val badgeQuality: MoveQuality? = null,
-  val pulseHighlightSquares: Set<Int> = emptySet(),
   val isFastForwarding: Boolean = false,
   val fastForwardStepDurationMs: Int = 205,
   val boardTransitionMode: BoardTransitionMode = BoardTransitionMode.NONE,
@@ -340,19 +349,7 @@ data class AnalysisUiState(
 
   fun resolveBoardBadgeQuality(analyzed: AnalyzedMove?): MoveQuality? {
     if (!showMoveRatings || isFastForwarding) return null
-    return analyzed?.quality?.takeIf { it != MoveQuality.GOOD && it.badgeSymbol.isNotEmpty() }
-  }
-
-  fun resolvePulseHighlightSquares(analyzed: AnalyzedMove?): Set<Int> {
-    if (isFastForwarding || !showMoveRatings || analyzed == null) return emptySet()
-    val isConcreteTactic = isSuboptimalForCoaching(analyzed) &&
-      analyzed.category != null &&
-      analyzed.category != BlunderCategory.POSITIONAL
-    return if (analyzed.quality == MoveQuality.GREAT || isConcreteTactic) {
-      analyzed.targetHintSquares.toSet()
-    } else {
-      emptySet()
-    }
+    return analyzed?.quality?.takeIf { it.badgeSymbol.isNotEmpty() }
   }
 
   fun isSuboptimalForCoaching(analyzed: AnalyzedMove?): Boolean =
@@ -553,8 +550,15 @@ fun AnalysisScreen(
   val canJumpStart = state.isExploring || state.selectedPly > 0
   val canJumpEnd = state.isExploring || state.selectedPly < state.moves.size
 
+  var outsideReviewTap by remember { mutableIntStateOf(0) }
   KnightLabBackdrop(
-    modifier = modifier,
+    modifier = modifier.pointerInput(Unit) {
+      awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val inset = (size.width - 600.dp.roundToPx()).coerceAtLeast(0) / 2
+        if (down.position.x < inset || down.position.x > size.width - inset) outsideReviewTap++
+      }
+    },
   ) {
     Column(
       modifier = Modifier
@@ -584,23 +588,24 @@ fun AnalysisScreen(
           )
         }
         val statusHeader = when {
+          state.isAnalyzing && state.isPreparingEngine -> state.engineLoadPercent
+            ?.let { "Loading engine… $it%" } ?: "Loading engine…"
           state.isAnalyzing -> {
             val pct = ((state.progressCompleted.toFloat() / state.progressTotal.coerceAtLeast(1)) * 100)
               .toInt()
               .coerceIn(0, 100)
             "Analyzing... $pct%"
           }
-          state.isExploring -> "Scenario · ${state.explorationMoves.size} moves"
           else -> state.resultSummary
         }
         Text(
           text = statusHeader,
           style = MaterialTheme.typography.titleMedium,
           color = when {
-            state.isAnalyzing || state.isExploring -> style.accentPrimary
+            state.isAnalyzing -> style.accentPrimary
             else -> style.textPrimary
           },
-          maxLines = 1,
+          maxLines = 2,
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f),
         )
@@ -637,7 +642,21 @@ fun AnalysisScreen(
         }
       }
 
-      if (state.isAnalyzing) {
+      if (!state.isAnalyzing && state.analysisError != null) {
+        Row(
+          Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(state.analysisError, Modifier.weight(1f), color = style.textSecondary,
+            style = MaterialTheme.typography.bodySmall)
+          androidx.compose.material3.TextButton(onClick = onRetryAnalysis) {
+            Icon(Icons.Outlined.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
+            Text("Retry")
+          }
+        }
+      }
+
+      if (state.isAnalyzing && !state.isPreparingEngine) {
         val fraction = (state.progressCompleted.toFloat() / state.progressTotal.coerceAtLeast(1)).coerceIn(0f, 1f)
         LinearProgressIndicator(
           progress = { fraction },
@@ -650,6 +669,7 @@ fun AnalysisScreen(
       }
 
       PeekAndPullAnalysisLayout(
+        outsideReviewTap = outsideReviewTap,
         state = state,
         interstitial = NavigationInterstitial.DOTS,
         ratingScale = ratingScale,
@@ -702,6 +722,7 @@ fun AnalysisScreen(
         whiteName = state.whiteName,
         blackName = state.blackName,
         isInProgress = state.result == "*",
+        resultReason = state.resultReason,
       ),
       onDismiss = { showExportPgnDialog = false },
     )
@@ -856,6 +877,7 @@ internal fun GameReportSummaryCard(
   onDrillGameMistakes: () -> Unit,
   onToggleMistakeReview: (Boolean) -> Unit,
   onSelectReviewSides: (ReviewSide) -> Unit,
+  showReviewControls: Boolean = true,
 ) {
   val style = KnightLabTheme.style
   val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
@@ -909,6 +931,7 @@ internal fun GameReportSummaryCard(
         HorizontalDivider(thickness = 1.dp, color = style.hairline)
       }
 
+      if (showReviewControls) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -961,35 +984,7 @@ internal fun GameReportSummaryCard(
             style = MaterialTheme.typography.labelMedium,
             color = style.textSecondary,
           )
-          Row(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            ReviewSide.entries.forEach { side ->
-              val selected = state.reviewSides == side
-              ThemedChoiceTile(
-                selected = selected,
-                onClick = { onSelectReviewSides(side) },
-                height = 34.dp,
-                modifier = Modifier
-                  .weight(1f)
-                  .testTag("analysis_review_side_${side.name.lowercase()}"),
-              ) {
-                Text(
-                  text = side.label,
-                  style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                  ),
-                  color = when {
-                    isM3 && selected -> style.lcdText
-                    selected -> style.textPrimary
-                    else -> style.textSecondary
-                  },
-                  maxLines = 1,
-                )
-              }
-            }
-          }
+          ReviewSidePicker(state.reviewSides, onSelectReviewSides, "analysis_review_side_", Modifier.weight(1f))
         }
       }
 
@@ -1059,6 +1054,7 @@ internal fun GameReportSummaryCard(
       }
     }
   }
+      }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1220,13 +1216,10 @@ private fun ReportStatPill(
         .background(accent),
       contentAlignment = Alignment.Center,
     ) {
-      Text(
-        text = symbol,
-        style = MaterialTheme.typography.labelSmall.copy(
-          fontFamily = style.monoFontFamily,
-          fontWeight = FontWeight.ExtraBold,
-        ),
+      RatingMark(
+        symbol = symbol,
         color = contrastInkOn(accent),
+        modifier = Modifier.fillMaxSize(),
       )
     }
     Text(
@@ -1346,13 +1339,10 @@ internal fun ExplorationScenarioCard(
                   color = if (isSelected) style.onAccentPrimary else style.textPrimary,
                 )
                 if (qualityBadge != null) {
-                  Text(
-                    text = qualityBadge.badgeSymbol,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                      fontFamily = style.monoFontFamily,
-                      fontWeight = FontWeight.ExtraBold,
-                    ),
+                  RatingMark(
+                    symbol = qualityBadge.badgeSymbol,
                     color = if (isSelected) style.onAccentPrimary else qualityBadgeColor(qualityBadge, style),
+                    modifier = Modifier.size(14.dp),
                   )
                 }
               }

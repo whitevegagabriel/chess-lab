@@ -196,3 +196,10 @@ canvas {
     color: #091224;
   }
 }
+
+/* Keep the Compose viewport clear of the phone's bottom gesture area. */
+#chesslab-viewport {
+  position: fixed;
+  inset: 0 0 env(safe-area-inset-bottom, 0px) 0;
+  overflow: hidden;
+}

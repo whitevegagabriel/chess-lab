@@ -362,6 +362,8 @@ fun ThemedOverlay(
   canScrollBackward: Boolean,
   canScrollForward: Boolean,
   onDismissRequest: () -> Unit,
+  animateEntrance: Boolean = true,
+  renderInline: Boolean = false,
   modifier: Modifier = Modifier,
   mode: ThemedDialogMode = ThemedDialogMode.MODAL,
   headerEndPadding: Dp = OverlayTokens.HeaderEndPadding,
@@ -383,6 +385,8 @@ fun ThemedOverlay(
     canScrollForward = canScrollForward,
     onNavigateBack = onDismissRequest,
     onDismissRequest = onDismissRequest,
+    animateEntrance = animateEntrance,
+    renderInline = renderInline,
     modifier = modifier,
     mode = mode,
     navButtonTestTag = { navButtonTestTag },
@@ -415,6 +419,8 @@ fun <T> ThemedPagedOverlay(
   canScrollForward: Boolean,
   onNavigateBack: () -> Unit,
   onDismissRequest: () -> Unit,
+  animateEntrance: Boolean = true,
+  renderInline: Boolean = false,
   modifier: Modifier = Modifier,
   mode: ThemedDialogMode = ThemedDialogMode.MODAL,
   isForwardTransition: (from: T, to: T) -> Boolean = { _, _ -> true },
@@ -440,6 +446,8 @@ fun <T> ThemedPagedOverlay(
   )
 
   ThemedDialog(
+      animateEntrance = animateEntrance,
+      renderInline = renderInline,
     onDismissRequest = onDismissRequest,
     mode = mode,
     scrollBody = false,

@@ -1,20 +1,51 @@
 package com.example.chess.ui.screens
 
+import androidx.compose.runtime.SideEffect
 import com.example.chess.platform.PlatformBackHandler
+import com.example.chess.ui.components.RatingMark
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.drawBehind
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.takeWhile
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -48,6 +79,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
@@ -62,6 +94,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -72,6 +105,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -100,11 +135,8 @@ import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -118,9 +150,12 @@ import com.example.chess.model.GameMode
 import com.example.chess.model.MoveQuality
 import com.example.chess.model.RatingScale
 import com.example.chess.model.ReviewSide
+import com.example.chess.ui.components.ReviewSidePicker
+import com.example.chess.ui.components.AdaptivePanel
 import com.example.chess.ui.components.ChessBoardView
 import com.example.chess.ui.components.EvaluationGraph
 import com.example.chess.ui.components.MoveHistoryStrip
+import com.example.chess.ui.components.rememberMoveScrubState
 import com.example.chess.ui.components.PieceColor
 import com.example.chess.ui.components.SquareQualityBadge
 import com.example.chess.ui.components.ThemedDivider
@@ -145,9 +180,10 @@ private enum class SheetOverlayFocus {
   GRAPH,
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun PeekAndPullAnalysisLayout(
+  outsideReviewTap: Int = 0,
   state: AnalysisUiState,
   interstitial: NavigationInterstitial,
   ratingScale: RatingScale = RatingScale.CHESS_COM,
@@ -184,623 +220,377 @@ internal fun PeekAndPullAnalysisLayout(
   onSelectReviewSides: (ReviewSide) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+
   val style = KnightLabTheme.style
-  val isM3 = style.language == DesignLanguage.MATERIAL_EXPRESSIVE
-  val density = LocalDensity.current
-
-  var ribbonExpanded by remember { mutableStateOf(false) }
-  var displayControlsOpen by rememberSaveable { mutableStateOf(false) }
-  var detent by remember { mutableStateOf(ReviewSheetDetent.PEEK) }
-  var dragOffsetPx by remember { mutableFloatStateOf(0f) }
-
-  val rootVelocityTracker = remember { VelocityTracker() }
-  var activePointerRootY by remember { mutableFloatStateOf(0f) }
-  var activePointerIdValue by remember { mutableStateOf<Long?>(null) }
-
-  PlatformBackHandler(enabled = state.isExploring) {
-    onExitExploration()
+  var summaryOpen by rememberSaveable { mutableStateOf(false) }
+  var settingsOpen by remember { mutableStateOf(false) }
+  var ratingHintSeen by rememberSaveable(state.gameId) { mutableStateOf(false) }
+  var explanationRequested by remember(state.gameId) { mutableStateOf(false) }
+  val explanation = state.reviewExplanation(explanationRequested, selectedAnalyzed)
+  val explanationVisible = explanation != ReviewExplanation.Hidden
+  var lastExplanation by remember(state.gameId) { mutableStateOf<ReviewExplanation>(ReviewExplanation.Hidden) }
+  SideEffect { if (explanationVisible) lastExplanation = explanation }
+  val renderedExplanation = if (explanationVisible) explanation else lastExplanation
+  var explanationColor by remember(state.gameId) { mutableStateOf(Color.Transparent) }
+  val reviewScroll = rememberScrollState()
+  val scrubState = rememberMoveScrubState()
+  val scrubScope = rememberCoroutineScope()
+  val scrubPly = state.moves.getOrNull(scrubState.listState.firstVisibleItemIndex)?.ply ?: 0
+  fun stepReview(direction: Int) {
+    if (scrubState.isScrubbing) {
+      scrubScope.launch {
+        val current = scrubState.stopAtCurrent(state.moves)
+        onSelectPly((current + direction).coerceIn(0, state.moves.size))
+      }
+    } else if (direction < 0) onStepBack() else onStepForward()
   }
-  PlatformBackHandler(enabled = detent != ReviewSheetDetent.PEEK) {
-    detent = ReviewSheetDetent.PEEK
+  val backEnabled = if (scrubState.isScrubbing) scrubPly > 0 else canStepBack
+  val forwardEnabled = if (scrubState.isScrubbing) scrubPly < state.moves.size else canStepForward
+  var measuredCardHeight by remember(state.gameId) { mutableStateOf(0) }
+  var lastRatingHeight by remember(state.gameId) { mutableStateOf(0) }
+  val reveal = remember(state.gameId) { androidx.compose.animation.core.Animatable(0f) }
+  LaunchedEffect(explanationVisible) {
+    val target = if (explanationVisible) 1f else 0f
+    val duration = (300 * kotlin.math.abs(target - reveal.value)).toInt().coerceAtLeast(1)
+    reveal.animateTo(target, tween(duration, easing = androidx.compose.animation.core.LinearEasing))
   }
-  PlatformBackHandler(enabled = ribbonExpanded) {
-    ribbonExpanded = false
+  val progress = androidx.compose.animation.core.FastOutSlowInEasing.transform(reveal.value)
+  LaunchedEffect(explanationVisible) {
+    if (!explanationVisible && reviewScroll.value > 0 && reveal.value > 0f) {
+      val startScroll = reviewScroll.value
+      val startReveal = reveal.value
+      androidx.compose.runtime.snapshotFlow { reveal.value }
+        .takeWhile { it > 0f }
+        .collect { fraction ->
+          reviewScroll.scrollTo((startScroll * fraction / startReveal).toInt())
+        }
+      reviewScroll.scrollTo(0)
+    }
   }
-
-  BoxWithConstraints(
-    modifier = modifier
-      .fillMaxSize()
-      .clipToBounds()
-      .pointerInput(Unit) {
-        awaitPointerEventScope {
-          while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            val activeId = activePointerIdValue
-            val tracked = event.changes.firstOrNull { it.id.value == activeId }
-              ?: event.changes.firstOrNull { it.pressed }
-              ?: event.changes.firstOrNull()
-            if (tracked != null) {
-              if (tracked.changedToDownIgnoreConsumed()) {
-                activePointerIdValue = tracked.id.value
-                rootVelocityTracker.resetTracking()
-                activePointerRootY = tracked.position.y
-                rootVelocityTracker.addPosition(tracked.uptimeMillis, Offset(0f, tracked.position.y))
-              } else if (tracked.pressed) {
-                activePointerRootY = tracked.position.y
-                rootVelocityTracker.addPosition(tracked.uptimeMillis, Offset(0f, tracked.position.y))
-              } else if (tracked.changedToUpIgnoreConsumed()) {
-                activePointerRootY = tracked.position.y
-                rootVelocityTracker.addPosition(tracked.uptimeMillis, Offset(0f, tracked.position.y))
-                activePointerIdValue = null
-              }
+  var summaryAnchor by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
+  val winnerSide = winnerSideFromResult(state.result)
+  val activeTurnPly = if (state.isExploring) state.branchBasePly + state.explorationPly else state.selectedPly
+  val topSide = if (state.flipped) PieceColor.WHITE else PieceColor.BLACK
+  val bottomSide = if (state.flipped) PieceColor.BLACK else PieceColor.WHITE
+  val captured = remember(state.displayPieces) { computeCapturedMaterial(state.displayPieces) }
+  val move = state.currentReviewMove(selectedAnalyzed)
+  LaunchedEffect(explanation, style) {
+    if (explanation is ReviewExplanation.Rated) {
+      explanationColor = qualityBadgeColor(explanation.move.quality, style)
+    }
+  }
+  val qualities = if (state.showMoveRatings) state.analyzedMoves.filter { state.isBlunderHighlighted(it) }.associate { it.ply to it.quality } else emptyMap()
+  val loadingRating = state.isReviewRatingPending()
+  val loadingSquare = if (loadingRating) {
+    val uci = state.explorationMoves.getOrNull(state.explorationPly - 1)?.uci
+    val file = uci?.getOrNull(2)?.minus('a')
+    val rank = uci?.getOrNull(3)?.minus('1')
+    if (file != null && rank != null && file in 0..7 && rank in 0..7) rank * 8 + file else null
+  } else null
+  val displayedBadge = if (loadingSquare != null) {
+    SquareQualityBadge(square = loadingSquare, symbol = "", color = style.accentPrimary)
+  } else boardBadge
+  val moveName = state.reviewExplanation(true, selectedAnalyzed).let { (it as? ReviewExplanation.Rated)?.moveName }
+  Box(modifier.fillMaxSize()) {
+  Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
+      Box(Modifier.fillMaxWidth()) {
+        if (state.isExploring && state.explorationMoves.isNotEmpty()) {
+          Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
+            state.explorationMoves.forEachIndexed { index, variationMove ->
+              Text(variationMove.san, Modifier.clickable { onSelectExplorationPly(index + 1) }.padding(horizontal = 8.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelMedium, color = if (state.explorationPly == index + 1) style.accentPrimary else style.textSecondary)
+            }
+          }
+        } else {
+          MoveHistoryStrip(moves = state.moves, selectedPly = activeMainPly, qualitiesByPly = qualities, onSelectPly = onSelectPly, scrubState = scrubState)
+        }
+      }
+      Spacer(Modifier.height(6.dp))
+      BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+        val boardAreaHeight = maxHeight
+        val evalGutter = if (state.showMoveRatings) 28.dp else 0.dp
+        val density = LocalDensity.current
+        val originalSide = minOf(maxWidth - 16.dp - evalGutter * 2, boardAreaHeight - 76.dp, 540.dp)
+          .coerceAtLeast(1.dp)
+        val originalFrameHeight = (originalSide + 76.dp).coerceAtMost(boardAreaHeight)
+        val centeredGap = ((boardAreaHeight - originalFrameHeight) / 2).coerceAtLeast(0.dp)
+        val openGap = minOf(20.dp, (boardAreaHeight / 24).coerceAtLeast(8.dp))
+        val cardHeight = with(density) { measuredCardHeight.toDp() }
+        val overflow = (originalFrameHeight + openGap + cardHeight - boardAreaHeight).coerceAtLeast(0.dp)
+        val fitScale = if (measuredCardHeight > 0) {
+          (1f - overflow.value / originalSide.value).coerceIn(0.75f, 1f)
+        } else 1f
+        // The measured card already animates its size. Follow that size directly.
+        val boardScale = 1f - (1f - fitScale) * progress
+        val frameWidth = originalSide * boardScale + 16.dp
+        val frameHeight = (originalSide * boardScale + 76.dp).coerceAtMost(boardAreaHeight)
+        val topGap = centeredGap + (openGap - centeredGap) * progress
+        val atSizeFloor by androidx.compose.runtime.rememberUpdatedState(fitScale <= 0.75f)
+        LaunchedEffect(explanationVisible) {
+          if (explanationVisible) {
+            androidx.compose.runtime.snapshotFlow {
+              if (atSizeFloor) reviewScroll.maxValue else 0
+            }.collect { maxScroll ->
+              if (maxScroll in 1 until Int.MAX_VALUE) reviewScroll.scrollTo(maxScroll)
             }
           }
         }
-      },
-  ) {
-    val activeBranchAnalyzed = if (state.isExploring && state.explorationPly > 0) {
-      state.explorationAnalyzedMoves.firstOrNull { it.ply == state.explorationPly }
-    } else {
-      null
-    }
-      val ribbonMove = if (state.isExploring) activeBranchAnalyzed else selectedAnalyzed
-      val ribbonBadgeColor = if (state.showMoveRatings && ribbonMove != null && ribbonMove.quality.badgeSymbol.isNotEmpty()) {
-        qualityBadgeColor(ribbonMove.quality, style)
-      } else {
-        style.accentPrimary
-      }
-      val ribbonTitle = when {
-        state.analysisError != null -> state.analysisError
-        state.isAnalyzing -> "Game Overview"
-        state.isExploring && state.isEvaluatingBranch -> "Analyzing..."
-        ribbonMove != null -> {
-          val moveNum = ((if (state.isExploring) state.branchBasePly + ribbonMove.ply else ribbonMove.ply) + 1) / 2
-          val prefix = if (ribbonMove.isWhiteMove) "$moveNum. " else "$moveNum... "
-          if (state.showMoveRatings) ribbonMove.quality.verdictText("$prefix${ribbonMove.san}") else "$prefix${ribbonMove.san}"
-        }
-        state.isExploring -> "Exploring variation"
-        else -> "Game Overview"
-      }
-      val ribbonSubtitle = when {
-        state.analysisError != null -> "Tap to retry analysis."
-        state.isAnalyzing -> ""
-        state.isExploring && state.isEvaluatingBranch -> ""
-        ribbonMove != null && state.showMoveRatings && ribbonMove.explanation.isNotBlank() -> ribbonMove.explanation
-        ribbonMove != null && state.showMoveRatings && ribbonMove.bestMoveSan != null && state.isSuboptimalForCoaching(ribbonMove) ->
-          "Best: ${ribbonMove.bestMoveSan}"
-        state.isExploring -> state.explorationStatusNote.orEmpty()
-        else -> ""
-      }
-
-    val totalHeight = maxHeight
-    val dockedBarHeight = 50.dp
-    val sheetRegionHeight = (totalHeight - dockedBarHeight).coerceAtLeast(240.dp)
-    val textMeasurer = rememberTextMeasurer()
-    val subtitleWidth = with(density) { (maxWidth - 40.dp).roundToPx().coerceAtLeast(1) }
-    val controlsHeight = if (displayControlsOpen || state.isExploring) 48.dp else 0.dp
-    val subtitleMaxHeight = (totalHeight - 216.dp - controlsHeight).coerceAtLeast(24.dp)
-    val subtitleHeight = if (ribbonSubtitle.isBlank()) 0.dp else {
-      val measured = textMeasurer.measure(
-        text = ribbonSubtitle,
-        style = MaterialTheme.typography.bodySmall,
-        constraints = Constraints(maxWidth = subtitleWidth),
-      )
-      with(density) { measured.size.height.toDp() }.coerceAtMost(subtitleMaxHeight) + 8.dp
-    }
-    val collapsedCardHeight = (96.dp + subtitleHeight + controlsHeight)
-      .coerceAtMost((totalHeight - 100.dp).coerceAtLeast(96.dp))
-    val fixedPeekDp = collapsedCardHeight + 12.dp
-    val sheetSpring = spring<androidx.compose.ui.unit.Dp>(
-      stiffness = Spring.StiffnessMedium,
-      dampingRatio = Spring.DampingRatioNoBouncy,
-    )
-    val fullHeight = (sheetRegionHeight - 16.dp).coerceAtLeast(300.dp)
-
-    val targetSheetHeight = when (detent) {
-      ReviewSheetDetent.PEEK -> fixedPeekDp
-      ReviewSheetDetent.FULL -> fullHeight
-    }
-    val dragAdjustmentDp = with(density) { (-dragOffsetPx).toDp() }
-    val liveSheetHeight by animateDpAsState(
-      targetValue = (targetSheetHeight + dragAdjustmentDp).coerceIn(fixedPeekDp, fullHeight),
-      animationSpec = if (dragOffsetPx == 0f) {
-        sheetSpring
-      } else {
-        tween(durationMillis = 0)
-      },
-      label = "peekSheetHeight",
-    )
-
-    val heightSpanDp = (fullHeight - fixedPeekDp).coerceAtLeast(1.dp)
-    val expansionFraction = ((liveSheetHeight - fixedPeekDp) / heightSpanDp).coerceIn(0f, 1f)
-    val scrimAlpha = expansionFraction * 0.52f
-
-    val winnerSide = winnerSideFromResult(state.result)
-    val activeTurnPly = if (state.isExploring) state.branchBasePly + state.explorationPly else state.selectedPly
-    val isWhiteToMove = activeTurnPly % 2 == 0
-    val topSide = if (state.flipped) PieceColor.WHITE else PieceColor.BLACK
-    val bottomSide = if (state.flipped) PieceColor.BLACK else PieceColor.WHITE
-
-
-    val squircleRadius = if (style.language == DesignLanguage.WIZARD_CHESS) {
-      style.panelRadius.coerceAtLeast(12.dp)
-    } else {
-      22.dp
-    }
-    val squircleBorderColor = when {
-      state.analysisError != null -> style.evalBlunder.copy(alpha = 0.78f)
-      state.showMoveRatings && state.isExploring && activeBranchAnalyzed != null && activeBranchAnalyzed.quality != MoveQuality.GOOD -> {
-        qualityBadgeColor(activeBranchAnalyzed.quality, style).copy(alpha = if (style.isDark) 0.76f else 0.66f)
-      }
-      state.showMoveRatings && !state.isExploring && selectedAnalyzed != null && selectedAnalyzed.quality != MoveQuality.GOOD -> {
-        qualityBadgeColor(selectedAnalyzed.quality, style).copy(alpha = if (style.isDark) 0.76f else 0.66f)
-      }
-      else -> style.outline
-    }
-
-    val qualitiesByPly = if (state.showMoveRatings) {
-      state.analyzedMoves
-        .filter { state.isBlunderHighlighted(it) }
-        .associate { it.ply to it.quality }
-    } else {
-      emptyMap()
-    }
-
-    // Shared explainer card content reused across all 3 zero-jump prototypes
-    val explainerContent: @Composable (Boolean, () -> Unit) -> Unit = { isExpandedOrDragging, onCollapseSheet ->
-      when {
-                state.analysisError != null -> {
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                  ) {
-                    Text(
-                      text = state.analysisError,
-                      style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                      color = style.evalBlunder,
-                      modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 10.dp),
+        Column(Modifier.fillMaxWidth().verticalScroll(reviewScroll, enabled = explanationVisible || reveal.value > 0f),
+          horizontalAlignment = Alignment.CenterHorizontally) {
+      Spacer(Modifier.height(topGap))
+      ChessBoardPanel(
+        modifier = Modifier.fillMaxWidth().height(frameHeight),
+        topPlayer = {
+          val white = topSide == PieceColor.WHITE
+          PlayerBar(label = analysisPlayerLabel(topSide, state, ratingScale), side = topSide,
+            isActiveTurn = (state.isExploring || activeTurnPly < state.moves.size || winnerSide == null) && ((activeTurnPly % 2 == 0) == white),
+            isWinner = winnerSide == topSide, capturedPieces = if (white) captured.whiteCapturedPieces else captured.blackCapturedPieces,
+            materialAdvantage = if (white) captured.whiteAdvantage else captured.blackAdvantage, compact = true)
+        },
+        bottomPlayer = {
+          val white = bottomSide == PieceColor.WHITE
+          PlayerBar(label = analysisPlayerLabel(bottomSide, state, ratingScale), side = bottomSide,
+            isActiveTurn = (state.isExploring || activeTurnPly < state.moves.size || winnerSide == null) && ((activeTurnPly % 2 == 0) == white),
+            isWinner = winnerSide == bottomSide, capturedPieces = if (white) captured.whiteCapturedPieces else captured.blackCapturedPieces,
+            materialAdvantage = if (white) captured.whiteAdvantage else captured.blackAdvantage, compact = true)
+        },
+        board = { boardModifier ->
+          BoxWithConstraints(boardModifier) {
+            PrototypeBoard(state, if ((move != null || loadingRating) && state.showMoveRatings && !state.isFastForwarding) null else displayedBadge, onSquareTap, onDragMove, Modifier.fillMaxSize())
+            if (displayedBadge != null && (move != null || loadingRating) && state.showMoveRatings && !state.isFastForwarding) {
+              val square = maxWidth / 8
+              val file = displayedBadge.square % 8
+              val rank = displayedBadge.square / 8
+              val col = if (state.flipped) 7 - file else file
+              val row = if (state.flipped) rank else 7 - rank
+              val radius = (square * 0.21f).coerceIn(8.dp, 15.dp)
+              val cx = (square * (col + 1) - radius * 0.72f).coerceIn(radius + 2.dp, maxWidth - radius - 2.dp)
+              val cy = (square * row + radius * 0.72f).coerceIn(radius + 2.dp, maxHeight - radius - 2.dp)
+              val hintScale = remember { androidx.compose.animation.core.Animatable(1f) }
+              LaunchedEffect(displayedBadge.square, move?.ply, ratingHintSeen, explanationVisible) {
+                hintScale.snapTo(1f)
+                if (!ratingHintSeen && !explanationVisible) {
+                  kotlinx.coroutines.delay(650)
+                  repeat(2) {
+                    hintScale.animateTo(0.84f, tween(180))
+                    hintScale.animateTo(1f, tween(260))
+                    kotlinx.coroutines.delay(500)
+                  }
+                }
+              }
+              val badgeInteraction = remember { MutableInteractionSource() }
+              val badgeHovered by badgeInteraction.collectIsHoveredAsState()
+              val hoverLift by animateFloatAsState(
+                if (badgeHovered) 1f else 0f, animationSpec = tween(140), label = "rating hover lift"
+              )
+              Box(Modifier.offset(x = cx - radius - 2.dp, y = cy - radius - 2.dp)
+                .size(radius * 2 + 4.dp), contentAlignment = Alignment.Center) {
+                // The rating glyph stays on the board while its outline travels.
+                Box(Modifier.fillMaxSize()
+                  .graphicsLayer {
+                    scaleX = hintScale.value * (1f + hoverLift * 0.05f)
+                    scaleY = hintScale.value * (1f + hoverLift * 0.05f)
+                  }
+                  .drawBehind {
+                    val radiusPx = size.minDimension / 2f - 1.25.dp.toPx()
+                    val shadowCenter = androidx.compose.ui.geometry.Offset(center.x, center.y + (2f + hoverLift * 1.5f).dp.toPx())
+                    val shadowRadius = radiusPx + (3f + hoverLift * 0.5f).dp.toPx()
+                    drawCircle(
+                      brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                        listOf(Color.Black.copy(alpha = 0.48f), Color.Black.copy(alpha = 0.28f), Color.Transparent),
+                        center = shadowCenter, radius = shadowRadius,
+                      ),
+                      radius = shadowRadius, center = shadowCenter,
                     )
-                    OutlinedButton(
-                      onClick = onRetryAnalysis,
-                      shape = themedControlShape(style, isM3),
-                      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                      modifier = Modifier.testTag("retry_analysis_button"),
-                    ) {
-                      Text("Retry", style = MaterialTheme.typography.labelMedium, color = style.textPrimary)
-                    }
                   }
-                }
-
-                state.isExploring -> {
-                  val actionChipShape = themedChipShape(style, isM3)
-                  if (activeBranchAnalyzed != null) {
-                    val qColor = qualityBadgeColor(activeBranchAnalyzed.quality, style)
-                    val absPly = state.branchBasePly + activeBranchAnalyzed.ply
-                    val moveNum = (absPly + 1) / 2
-                    val prefix = if (activeBranchAnalyzed.isWhiteMove) "$moveNum. " else "$moveNum... "
-                    val isBranchSuboptimal = state.isSuboptimalForCoaching(activeBranchAnalyzed)
-
-
-                    Column(
-                      modifier = Modifier.fillMaxWidth(),
-                      verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                      if (state.showMoveRatings) {
-                        if (activeBranchAnalyzed.explanation.isNotBlank()) {
-                          Text(
-                            text = activeBranchAnalyzed.explanation,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = style.textPrimary,
-                            modifier = Modifier.testTag("peek_full_coach_quote"),
-                          )
-                        } else if (state.explorationStatusNote != null) {
-                          Text(
-                            text = state.explorationStatusNote,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = style.accentPrimary,
-                          )
-                        }
-                      }
-
-                      Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                      ) {
-                        if (state.showMoveRatings && isBranchSuboptimal) {
-                          AnalysisCompactActionPill(
-                            label = "Retry",
-                            icon = Icons.Outlined.Replay,
-                            accent = style.accentPrimary,
-                            shape = actionChipShape,
-                            onClick = {
-                              onCollapseSheet()
-                              onRetryBranchMove()
-                            },
-                            modifier = Modifier.testTag("retry_branch_move_button"),
-                          )
-                        }
-                        Spacer(modifier = Modifier.weight(1f))
-                      }
-
-                      if (isExpandedOrDragging && state.showMoveRatings && activeBranchAnalyzed.category != null) {
-                        HorizontalDivider(
-                          thickness = 1.dp,
-                          color = style.hairline,
-                          modifier = Modifier.padding(top = 2.dp),
-                        )
-                        val cat = requireNotNull(activeBranchAnalyzed.category)
-                        Surface(
-                          color = qColor.copy(alpha = if (style.isDark) 0.20f else 0.14f),
-                          shape = actionChipShape,
-                        ) {
-                          Text(
-                            text = cat.label,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = qColor,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                          )
-                        }
-                      }
-                    }
+                  .background(Color.White, CircleShape)
+                  .padding(1.25.dp).background(displayedBadge.color, CircleShape),
+                  contentAlignment = Alignment.Center) {
+                  if (loadingRating) {
+                    CircularProgressIndicator(Modifier.size((radius * 1.15f)), color = contrastInkOn(displayedBadge.color), strokeWidth = 2.dp)
                   } else {
-                    val showRetryPrompt = state.showMoveRatings && state.isRetryingAtCurrentPly
-                    Column(
-                      modifier = Modifier.fillMaxWidth(),
-                      verticalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                      if (state.isPreviewLine && state.explorationMoves.isNotEmpty()) {
-                        FlowRow(
-                          modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("preview_line_moves"),
-                          horizontalArrangement = Arrangement.spacedBy(6.dp),
-                          verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                          state.explorationMoves.forEachIndexed { idx, moveRec ->
-                            val targetPly = idx + 1
-                            val isActive = state.explorationPly == targetPly
-                            Surface(
-                              onClick = { onSelectExplorationPly(targetPly) },
-                              shape = actionChipShape,
-                              color = if (isActive) {
-                                style.evalBest.copy(alpha = if (style.isDark) 0.22f else 0.16f)
-                              } else {
-                                style.surfaceElevated
-                              },
-                              border = BorderStroke(
-                                1.dp,
-                                if (isActive) style.evalBest.copy(alpha = 0.65f) else style.outline,
-                              ),
-                              modifier = Modifier.minimumInteractiveComponentSize(),
-                            ) {
-                              Text(
-                                text = moveRec.san,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                  fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                                ),
-                                color = if (isActive) style.evalBest else style.textPrimary,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                              )
-                            }
-                          }
-                        }
-                      } else {
-                        val hintLine = when {
-                          state.isEvaluatingBranch -> "Evaluating conditional move..."
-                          showRetryPrompt -> state.explorationStatusNote
-                          state.explorationStatusNote != null -> state.explorationStatusNote
-                          else -> null
-                        }
-                        if (hintLine != null) {
-                          Text(
-                            text = hintLine,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = style.accentPrimary,
-                            modifier = Modifier.testTag("analysis_retry_prompt_text"),
-                          )
-                        }
-                      }
-
-                      Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                      ) {
-                        Spacer(modifier = Modifier.weight(1f))
-                      }
-                    }
+                    RatingMark(displayedBadge.symbol, contrastInkOn(displayedBadge.color),
+                      Modifier.fillMaxSize().graphicsLayer { scaleX = 0.85f; scaleY = 0.85f })
                   }
                 }
 
-                selectedAnalyzed != null -> {
-                  val qColor = qualityBadgeColor(selectedAnalyzed.quality, style)
-                  val moveNum = (selectedAnalyzed.ply + 1) / 2
-                  val prefix = if (selectedAnalyzed.isWhiteMove) "$moveNum. " else "$moveNum... "
-                  val isSuboptimal = state.isSuboptimalForCoaching(selectedAnalyzed)
-                  val chipShape = themedChipShape(style, isM3)
+              }
+              Box(Modifier.offset(x = (cx - 20.dp).coerceIn(0.dp, (maxWidth - 40.dp).coerceAtLeast(0.dp)),
+                y = (cy - 20.dp).coerceIn(0.dp, (maxHeight - 40.dp).coerceAtLeast(0.dp)))
+                .size(40.dp).semantics { contentDescription = if (loadingRating) "Calculating move rating" else "Explain " + (move?.quality?.verdictText(moveName.orEmpty()) ?: "move") }
+                .hoverable(badgeInteraction)
+                .clickable(interactionSource = badgeInteraction, indication = null) {
+                  ratingHintSeen = true
+                  explanationColor = displayedBadge.color
+                  explanationRequested = true
+                }.testTag("analysis_explain_badge"))
 
-                  Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                  ) {
-                    // Line 2 inside squircle: coach quote
-                    if (state.showMoveRatings && selectedAnalyzed.explanation.isNotBlank()) {
-                      Text(
-                        text = selectedAnalyzed.explanation,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = style.textPrimary,
-                        modifier = Modifier.testTag("peek_full_coach_quote"),
-                      )
-                    }
 
-                    val canShowLine = state.shouldOfferShowLine(selectedAnalyzed)
-                    FlowRow(
-                      modifier = Modifier.fillMaxWidth(),
-                      horizontalArrangement = Arrangement.SpaceBetween,
-                      verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                      Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                      ) {
-                        if (state.showMoveRatings && isSuboptimal) {
-                          AnalysisCompactActionPill(
-                            label = "Retry",
-                            icon = Icons.Outlined.Replay,
-                            accent = style.accentPrimary,
-                            shape = chipShape,
-                            onClick = {
-                              onCollapseSheet()
-                              onRetrySelectedMove()
-                            },
-                            modifier = Modifier.testTag("retry_move_button"),
-                          )
-                        }
-                        if (canShowLine) {
-                          AnalysisCompactActionPill(
-                            label = "Show line",
-                            icon = Icons.Outlined.PlayArrow,
-                            accent = style.evalBest,
-                            shape = chipShape,
-                            onClick = {
-                              onCollapseSheet()
-                              onShowLine()
-                            },
-                            modifier = Modifier.testTag("show_line_button"),
-                          )
-                        }
-                      }
-                    }
-
-                    if (isExpandedOrDragging && state.showMoveRatings && selectedAnalyzed.category != null) {
-                      HorizontalDivider(
-                        thickness = 1.dp,
-                        color = style.hairline,
-                        modifier = Modifier.padding(top = 2.dp),
-                      )
-                      val cat = requireNotNull(selectedAnalyzed.category)
-                      Surface(
-                        color = qColor.copy(alpha = if (style.isDark) 0.20f else 0.14f),
-                        shape = chipShape,
-                      ) {
-                        Text(
-                          text = cat.label,
-                          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                          color = qColor,
-                          modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                      }
-                    }
+            }
+          }
+        },
+        evaluation = if (state.showMoveRatings) { evalModifier ->
+          VerticalThemedEvalBar(currentEvalCp, evalText, state.flipped, evalModifier)
+        } else null,
+      )
+      if (explanationVisible || reveal.value > 0f) {
+        Box(Modifier.width(frameWidth).layout { measurable, constraints ->
+          val full = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+          layout(full.width, (full.height * progress).toInt()) { full.placeRelative(0, 0) }
+        }.clipToBounds()) {
+          Box(Modifier.fillMaxWidth().onSizeChanged { measuredCardHeight = it.height }
+            .padding(vertical = 8.dp)) {
+            Box(Modifier.fillMaxWidth().drawWithContent {
+              val width = size.width
+              val height = size.height * progress
+              val revealWidth = width
+              val left = 0f
+              val radius = minOf(16.dp.toPx(), revealWidth / 2f, height / 2f)
+              if (height > 0f && revealWidth > 0f) {
+                val clip = androidx.compose.ui.graphics.Path().apply {
+                  addRoundRect(androidx.compose.ui.geometry.RoundRect(left, 0f, left + revealWidth, height, radius, radius))
+                }
+                clipPath(clip) {
+                  drawRoundRect(style.surface, androidx.compose.ui.geometry.Offset(left, 0f),
+                    androidx.compose.ui.geometry.Size(revealWidth, height), androidx.compose.ui.geometry.CornerRadius(radius))
+                  this@drawWithContent.drawContent()
+                  val stroke = minOf(2.dp.toPx(), height, revealWidth)
+                  drawRoundRect(explanationColor,
+                    androidx.compose.ui.geometry.Offset(left + stroke / 2, stroke / 2),
+                    androidx.compose.ui.geometry.Size((revealWidth - stroke).coerceAtLeast(0f), (height - stroke).coerceAtLeast(0f)),
+                    androidx.compose.ui.geometry.CornerRadius((radius - stroke / 2).coerceAtLeast(0f)),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                }
+              }
+            }.testTag("analysis_explanation_card")) {
+          AnimatedContent(
+            targetState = renderedExplanation,
+            modifier = Modifier.fillMaxWidth().graphicsLayer {
+              alpha = ((progress - 0.7f) / 0.3f).coerceIn(0f, 1f)
+            },
+            transitionSpec = {
+              (fadeIn(tween(180)) togetherWith fadeOut(tween(180)))
+            },
+            label = "rating content",
+          ) { content ->
+            if (content == ReviewExplanation.Progress) {
+              val retainedHeight = with(density) { lastRatingHeight.toDp() }.coerceAtLeast(96.dp)
+              Box(Modifier.fillMaxWidth().height(retainedHeight), contentAlignment = Alignment.Center) {
+                RatingProgressSquares()
+                IconButton(onClick = { explanationRequested = false }, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 14.dp)) {
+                  Icon(Icons.Outlined.Close, contentDescription = "Close explanation", tint = style.textSecondary)
+                }
+              }
+            } else if (content is ReviewExplanation.Rated) {
+              Column(Modifier.fillMaxWidth().onSizeChanged {
+                lastRatingHeight = it.height
+              }.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                  Text(content.move.quality.verdictText(content.moveName), Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall, color = style.textPrimary)
+                  IconButton(onClick = { explanationRequested = false }, modifier = Modifier.testTag("analysis_close_explanation")) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Close explanation", tint = style.textSecondary)
                   }
                 }
-
-                state.isAnalyzing -> Unit
-
-                else -> Unit
-              }
-    }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-      // All 4 variants share the smooth in-place MorphingCommentaryCard (2A evolved)
-      // and top-aligned board-attached player chip chrome with zero vertical jumping.
-      val topLabel = analysisPlayerLabel(topSide, state, ratingScale)
-      val bottomLabel = analysisPlayerLabel(bottomSide, state, ratingScale)
-      val topIsWhite = topSide == PieceColor.WHITE
-      val bottomIsWhite = bottomSide == PieceColor.WHITE
-      val leadingSide = if (currentEvalCp >= 0) PieceColor.WHITE else PieceColor.BLACK
-      val captured = remember(state.displayPieces) { computeCapturedMaterial(state.displayPieces) }
-
-      Box(
-        modifier = Modifier
-          .weight(1f)
-          .fillMaxWidth()
-          .clipToBounds(),
-      ) {
-        // Stationary top-aligned unified board+eval+player container (reserves fixed 88.dp at bottom for ribbon)
-        Column(
-          modifier = Modifier
-            .fillMaxSize()
-            .padding(bottom = fixedPeekDp),
-        ) {
-          MoveHistoryStrip(
-            moves = state.moves,
-            selectedPly = activeMainPly,
-            qualitiesByPly = qualitiesByPly,
-            onSelectPly = onSelectPly,
-          )
-          Spacer(modifier = Modifier.height(6.dp))
-
-          ChessBoardPanel(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            topPlayer = {
-              PlayerBar(
-                label = topLabel, side = topSide, isActiveTurn = (state.isExploring || activeTurnPly < state.moves.size || winnerSide == null) && (isWhiteToMove == (topSide == PieceColor.WHITE)), isWinner = winnerSide == topSide,
-                capturedPieces = if (topIsWhite) captured.whiteCapturedPieces else captured.blackCapturedPieces,
-                materialAdvantage = if (topIsWhite) captured.whiteAdvantage else captured.blackAdvantage,
-                compact = true,
-              )
-            },
-            bottomPlayer = {
-              PlayerBar(
-                label = bottomLabel, side = bottomSide, isActiveTurn = (state.isExploring || activeTurnPly < state.moves.size || winnerSide == null) && (isWhiteToMove == (bottomSide == PieceColor.WHITE)), isWinner = winnerSide == bottomSide,
-                capturedPieces = if (bottomIsWhite) captured.whiteCapturedPieces else captured.blackCapturedPieces,
-                materialAdvantage = if (bottomIsWhite) captured.whiteAdvantage else captured.blackAdvantage,
-                compact = true,
-              )
-            },
-            board = { boardModifier ->
-              PrototypeBoard(
-                state = state, boardBadge = boardBadge, onSquareTap = onSquareTap,
-                onDragMove = onDragMove, modifier = boardModifier,
-              )
-            },
-            evaluation = if (state.showMoveRatings) { evalModifier ->
-              VerticalThemedEvalBar(
-                evalWhiteCp = currentEvalCp, evalText = evalText, flipped = state.flipped, modifier = evalModifier,
-              )
-            } else null,
-          )
-        }
-
-        // Smooth in-place morphing floating opaque commentary card (4 rounded corners, no drag bar)
-        MorphingCommentaryCard(
-          navigationBusy = state.isFastForwarding,
-          modifier = Modifier,
-          expanded = ribbonExpanded,
-          onExpandedChange = { ribbonExpanded = it },
-          collapsedHeight = collapsedCardHeight,
-          subtitleMaxHeight = subtitleMaxHeight,
-          expandedHeight = fullHeight,
-          borderColor = squircleBorderColor,
-          badgeSymbol = if (state.showMoveRatings && ribbonMove != null && ribbonMove.quality.badgeSymbol.isNotEmpty()) {
-            ribbonMove.quality.badgeSymbol
-          } else {
-            null
-          },
-          badgeColor = ribbonBadgeColor,
-          title = ribbonTitle,
-          titleColor = if (state.analysisError != null) style.evalBlunder else style.textPrimary,
-          subtitle = ribbonSubtitle,
-          headerActions = {
-            IconButton(
-              onClick = { displayControlsOpen = !displayControlsOpen },
-              modifier = Modifier.testTag("analysis_display_menu"),
-            ) {
-              Icon(
-                Icons.Outlined.Tune,
-                contentDescription = if (displayControlsOpen) "Hide review controls" else "Show review controls",
-                tint = if (displayControlsOpen) style.accentPrimary else style.textSecondary,
-              )
-            }
-          },
-          controls = {
-            if (state.isExploring) {
-              ResumeGameAction(onClick = {
-                ribbonExpanded = false
-                onExitExploration()
-              })
-            }
-            ReviewControlsVisibility(visible = displayControlsOpen) {
-              Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                if (state.isRetryingAtCurrentPly) {
-                  ReviewSettingSwitch(
-                    label = "Hints",
-                    checked = state.showRetryHint,
-                    onCheckedChange = onToggleRetryHint,
-                    modifier = Modifier.testTag("analysis_retry_hint_toggle"),
-                  )
-                } else {
-                  ReviewSettingSwitch(
-                    label = "Best lines",
-                    checked = state.showBestLines,
-                    onCheckedChange = onToggleShowBestLines,
-                    modifier = Modifier.testTag("analysis_best_lines_toggle"),
-                  )
+                if (content.move.explanation.isNotEmpty()) {
+                  Text(content.move.explanation, style = MaterialTheme.typography.bodyMedium, color = style.textSecondary)
                 }
-                ReviewSettingSwitch(
-                  label = "Show ratings",
-                  checked = state.showMoveRatings,
-                  onCheckedChange = onToggleShowMoveRatings,
-                  modifier = Modifier.testTag("analysis_move_ratings_toggle"),
-                )
-              }
-            }
-          },
-          isAnalyzingMove = state.isExploring && state.isEvaluatingBranch,
-          isGoodMove = state.showMoveRatings && ribbonMove?.quality == MoveQuality.GOOD &&
-            !(state.isExploring && state.isEvaluatingBranch),
-          evaluationChange = if (state.isExploring && state.isEvaluatingBranch) null else if (state.showMoveRatings && ribbonMove != null) {
-            "${formatEvalCp(ribbonMove.evalBeforeWhiteCp)} → ${formatEvalCp(ribbonMove.evalAfterWhiteCp)}"
-          } else if (state.showMoveRatings && state.isExploring) evalText else null,
-        ) {
-          val hasCommentaryContent = state.analysisError != null ||
-            (state.isExploring && (activeBranchAnalyzed == null || state.showMoveRatings)) ||
-            (selectedAnalyzed != null && state.showMoveRatings)
-          if (hasCommentaryContent) {
-            ThemedPanel(modifier = Modifier.fillMaxWidth()) {
-              Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                explainerContent(true) { ribbonExpanded = false }
+                if (content.canRetry) {
+                  androidx.compose.material3.TextButton(onClick = onRetrySelectedMove) {
+                    Icon(Icons.Outlined.Replay, contentDescription = null, tint = style.textSecondary)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Retry")
+                  }
+                }
               }
             }
           }
-          if (state.isExploring) {
-            ExplorationScenarioCard(
-              state = state,
-              onSelectExplorationPly = onSelectExplorationPly,
-            )
+            }
           }
-          if (!state.isAnalyzing && !state.isExploring && state.analyzedMoves.isNotEmpty()) {
-            GameReportSummaryCard(
-              state = state,
-              mistakeCount = mistakeCount,
-              onSelectPly = { ply ->
-                ribbonExpanded = false
-                onSelectPly(ply)
-              },
-              onRetryAnalysis = {
-                ribbonExpanded = false
-                onRetryAnalysis()
-              },
-              onDrillGameMistakes = onDrillGameMistakes,
-              onToggleMistakeReview = onToggleMistakeReview,
-              onSelectReviewSides = onSelectReviewSides,
-            )
-          }
-          EvaluationGraph(
-            analyzedMoves = state.analyzedMoves,
-            selectedPly = activeMainPly,
-            showMoveRatings = state.showMoveRatings,
-            onSelectPly = { ply ->
-              ribbonExpanded = false
-              onSelectPly(ply)
-            },
-            highlightMove = { state.isBlunderHighlighted(it) },
-          )
         }
       }
-
-      CompactSingleRowTransportBar(
-        totalPlies = state.moves.size,
-        isFastForwarding = state.isFastForwarding,
-        canJumpStart = canJumpStart,
-        canStepBack = canStepBack,
-        canStepForward = canStepForward,
-        canJumpEnd = canJumpEnd,
-        hasPrevNotable = hasPrevNotable,
-        hasNextNotable = hasNextNotable,
-        onSelectPly = onSelectPly,
-        onStepBack = onStepBack,
-        onStepForward = onStepForward,
-        onPrevBlunder = onPrevBlunder,
-        onNextBlunder = onNextBlunder,
-      )
+        }
+      }
+      BoxWithConstraints(Modifier.fillMaxWidth().height(70.dp).background(style.surfaceRecessed)) {
+        val compact = maxWidth < 400.dp
+        val controlSize = if (compact) 48.dp else 60.dp
+        Row(Modifier.fillMaxSize().padding(horizontal = if (compact) 8.dp else 15.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { summaryOpen = true }, modifier = Modifier.size(controlSize).onGloballyPositioned { coordinates ->
+          val b = coordinates.boundsInWindow()
+          summaryAnchor = androidx.compose.ui.unit.IntRect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
+        }.testTag("analysis_game_summary")) {
+          Icon(Icons.Outlined.Timeline, contentDescription = "Game summary", tint = style.textSecondary, modifier = Modifier.size(30.dp))
+        }
+        Box {
+          IconButton(onClick = { settingsOpen = true }, modifier = Modifier.size(controlSize).testTag("analysis_display_menu")) {
+            Icon(Icons.Outlined.Tune, contentDescription = "Review settings", tint = style.textSecondary, modifier = Modifier.size(30.dp))
+          }
+          androidx.compose.material3.DropdownMenu(expanded = settingsOpen, onDismissRequest = { settingsOpen = false }) {
+            Column(Modifier.width(210.dp).padding(horizontal = 15.dp)) {
+              ReviewSettingSwitch("Engine lines", state.showBestLines, onToggleShowBestLines, Modifier.testTag("analysis_best_lines_toggle"))
+              ReviewSettingSwitch("Show ratings", state.showMoveRatings, onToggleShowMoveRatings, Modifier.testTag("analysis_move_ratings_toggle"))
+              if (state.isRetryingAtCurrentPly) ReviewSettingSwitch("Hints", state.showRetryHint, onToggleRetryHint)
+              ReviewSettingSwitch("Flashcards", state.mistakeReviewEnabled, onToggleMistakeReview)
+              if (state.mode == GameMode.IMPORTED_PGN) {
+                Text("Played as", style = MaterialTheme.typography.labelMedium, color = style.textSecondary)
+                ReviewSidePicker(state.reviewSides, onSelectReviewSides, "analysis_review_side_")
+              }
+            }
+          }
+        }
+        IconButton(onClick = { stepReview(-1) }, enabled = backEnabled, modifier = Modifier.size(controlSize).testTag("analysis_prev_ply")) {
+          Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Previous move", tint = if (backEnabled) style.textPrimary else style.textMuted, modifier = Modifier.size(30.dp))
+        }
+        IconButton(onClick = { stepReview(1) }, enabled = forwardEnabled, modifier = Modifier.size(controlSize).testTag("analysis_next_ply")) {
+          Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Next move", tint = if (forwardEnabled) style.textPrimary else style.textMuted, modifier = Modifier.size(30.dp))
+        }
+        val active = !state.isAnalyzing && (state.isExploring || state.isFastForwarding || (state.showMoveRatings && state.selectedPly < state.moves.size))
+        Box(Modifier.width(if (compact) 64.dp else 80.dp).height(controlSize).clickable(
+            enabled = active,
+            onClick = {
+              if (state.isExploring) onExitExploration() else onNextBlunder()
+            },
+          )
+          .testTag("next_blunder_button"), contentAlignment = Alignment.Center) {
+          val shape = themedControlShape(style, style.language == DesignLanguage.MATERIAL_EXPRESSIVE)
+          Box(Modifier.fillMaxWidth().height(45.dp).clip(shape).background(if (active) style.accentPrimary else Color.Transparent)
+            .border(1.dp, if (active) style.accentPrimary else style.hairline, shape), contentAlignment = Alignment.Center) {
+            Icon(if (state.isExploring) Icons.Outlined.Refresh else if (state.isFastForwarding) Icons.Outlined.Pause else Icons.Outlined.FastForward,
+              contentDescription = if (state.isExploring) "Exit scenario" else if (state.isFastForwarding) "Stop" else "Next Key Move",
+              tint = if (active) style.onAccentPrimary else style.textMuted.copy(alpha = 0.55f), modifier = Modifier.size(30.dp))
+          }
+        }
+      }
+      }
     }
+    if (summaryOpen) {
+      AdaptivePanel(onDismiss = { summaryOpen = false }, anchor = summaryAnchor) { dismissPanel ->
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Game summary", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = style.textPrimary)
+            IconButton(onClick = dismissPanel) { Icon(Icons.Outlined.Close, contentDescription = "Close game summary") }
+          }
+          EvaluationGraph(analyzedMoves = state.analyzedMoves, selectedPly = activeMainPly,
+            showMoveRatings = state.showMoveRatings, onSelectPly = { summaryOpen = false; onSelectPly(it) },
+            highlightMove = { state.isBlunderHighlighted(it) })
+          if (!state.isAnalyzing && !state.isExploring && state.analyzedMoves.isNotEmpty()) {
+            GameReportSummaryCard(state, mistakeCount, onSelectPly = { summaryOpen = false; onSelectPly(it) },
+              onRetryAnalysis = { summaryOpen = false; onRetryAnalysis() }, onDrillGameMistakes = { summaryOpen = false; onDrillGameMistakes() },
+              onToggleMistakeReview = onToggleMistakeReview, onSelectReviewSides = onSelectReviewSides, showReviewControls = false)
+          }
+          androidx.compose.material3.TextButton(onClick = { summaryOpen = false; onRetryAnalysis() }) {
+            Icon(Icons.Outlined.Replay, contentDescription = null, tint = style.textSecondary)
+            Spacer(Modifier.width(8.dp))
+            Text("Re-analyze", color = style.textSecondary)
+          }
+        }
+      }
+    }
+  }
   }
 }
 
@@ -829,7 +619,6 @@ internal fun PrototypeBoard(
     interactive = !state.isAnalyzing,
     isCheckmate = state.checkSquare != null && currentPlySan?.endsWith("#") == true,
     qualityBadge = boardBadge,
-    pulseHighlightSquares = state.pulseHighlightSquares,
     transitionMode = state.boardTransitionMode,
     moveAnimDurationOverrideMs = if (state.isFastForwarding) state.fastForwardStepDurationMs else null,
     onSquareTap = onSquareTap,
@@ -1091,7 +880,7 @@ private fun ReviewSettingSwitch(
     horizontalArrangement = Arrangement.spacedBy(6.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Text(label, style = MaterialTheme.typography.labelMedium, color = style.textPrimary)
+    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = style.textPrimary)
     Switch(checked = checked, onCheckedChange = null)
   }
 }

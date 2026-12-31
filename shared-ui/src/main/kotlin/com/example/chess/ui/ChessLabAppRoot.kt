@@ -46,16 +46,30 @@ fun ChessLabAppRoot(
   val currentRoute = backStack.lastOrNull() ?: ChessLabRoute.HOME
 
   fun navigate(route: ChessLabRoute) {
+    if (backStack.lastOrNull() == ChessLabRoute.ANALYSIS && route != ChessLabRoute.ANALYSIS) {
+      viewModel.clearReviewCheckpoint()
+    }
     backStack.add(route)
   }
 
   fun popBack() {
     if (backStack.size > 1) {
+      if (backStack.lastOrNull() == ChessLabRoute.ANALYSIS) viewModel.clearReviewCheckpoint()
       backStack.removeAt(backStack.lastIndex)
     }
   }
 
   val pendingExternalPgn = externalPgnToImport?.collectAsState()?.value
+  LaunchedEffect(viewModel) {
+    if (pendingExternalPgn == null) {
+      val (game, checkpoint) = viewModel.loadReviewCheckpoint() ?: return@LaunchedEffect
+      if (backStack.size == 1) {
+        viewModel.openAnalysisForSavedGame(game)
+        viewModel.restoreAnalysisPly(checkpoint.ply)
+        navigate(ChessLabRoute.ANALYSIS)
+      }
+    }
+  }
   LaunchedEffect(pendingExternalPgn) {
     val raw = pendingExternalPgn ?: return@LaunchedEffect
     onConsumeExternalPgn()
@@ -90,6 +104,11 @@ fun ChessLabAppRoot(
     val homeState by viewModel.homeState.collectAsState()
     val gameState by viewModel.gameState.collectAsState()
     val analysisState by viewModel.analysisState.collectAsState()
+  LaunchedEffect(currentRoute, analysisState.gameId, analysisState.selectedPly) {
+    if (currentRoute == ChessLabRoute.ANALYSIS) {
+      viewModel.saveReviewCheckpoint(analysisState.gameId, analysisState.selectedPly)
+    }
+  }
     val drillSummary by viewModel.drillSummary.collectAsState()
     val drillState by viewModel.drillState.collectAsState()
     val hasSampleData by viewModel.hasSampleData.collectAsState()

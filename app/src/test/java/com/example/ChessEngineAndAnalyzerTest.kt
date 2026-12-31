@@ -165,7 +165,7 @@ class ChessEngineAndAnalyzerTest {
     assertEquals(MoveQuality.BLUNDER, vsBotAsWhite.resolveBoardBadgeQuality(blackMove))
     assertEquals(MoveQuality.BLUNDER, vsBotAsBlack.resolveBoardBadgeQuality(whiteMove))
     assertEquals(MoveQuality.INACCURACY, vsBotAsWhite.resolveBoardBadgeQuality(blackMove.copy(quality = MoveQuality.INACCURACY)))
-    assertEquals(null, vsBotAsWhite.resolveBoardBadgeQuality(blackMove.copy(quality = MoveQuality.GOOD)))
+    assertEquals(MoveQuality.GOOD, vsBotAsWhite.resolveBoardBadgeQuality(blackMove.copy(quality = MoveQuality.GOOD)))
     assertEquals(null, vsBotAsWhite.copy(isFastForwarding = true).resolveBoardBadgeQuality(blackMove))
   }
 
@@ -1638,28 +1638,6 @@ class ChessEngineAndAnalyzerTest {
     )
     assertEquals(2, com.example.chess.ui.screens.trimPreviewLineToPayoff(allQuiet).size)
 
-    val hungPiece = com.example.chess.model.AnalyzedMove(
-      ply = 1,
-      san = "Qh4??",
-      uci = "d8h4",
-      fenBefore = Board().fen,
-      fenAfter = Board().fen,
-      isWhiteMove = false,
-      evalBeforeWhiteCp = 0,
-      evalAfterWhiteCp = 500,
-      cpLoss = 500,
-      quality = MoveQuality.BLUNDER,
-      category = com.example.chess.model.BlunderCategory.HUNG_PIECE,
-      targetHintSquares = listOf(31),
-    )
-    val positionalSlip = hungPiece.copy(
-      quality = MoveQuality.INACCURACY,
-      category = com.example.chess.model.BlunderCategory.POSITIONAL,
-      targetHintSquares = listOf(12),
-    )
-    assertEquals(setOf(31), base.resolvePulseHighlightSquares(hungPiece))
-    assertTrue(base.copy(showMoveRatings = false).resolvePulseHighlightSquares(hungPiece).isEmpty())
-    assertTrue(base.resolvePulseHighlightSquares(positionalSlip).isEmpty())
   }
 
   @Test
@@ -1687,7 +1665,7 @@ class ChessEngineAndAnalyzerTest {
       previousEvalBeforeWhiteCp = 0,
     )
     assertEquals(MoveQuality.MISS, equalMissedPunish.quality)
-    assertTrue(equalMissedPunish.explanation.contains("punish", ignoreCase = true))
+    assertTrue(equalMissedPunish.explanation.contains("d4", ignoreCase = true))
 
     // 2. Equal (0) -> opp blundered (+300) -> mover hangs queen (-500) = BLUNDER, not MISS
     val selfBlunderAfterOppBlunder = analyzer.classifySingleMove(

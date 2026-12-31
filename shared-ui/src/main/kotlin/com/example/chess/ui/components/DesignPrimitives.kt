@@ -2094,6 +2094,8 @@ fun ThemedDialogHost(
 @Composable
 fun ThemedDialog(
   onDismissRequest: () -> Unit,
+  animateEntrance: Boolean = true,
+  renderInline: Boolean = false,
   modifier: Modifier = Modifier,
   mode: ThemedDialogMode = ThemedDialogMode.MODAL,
   maxWidth: Dp = 500.dp,
@@ -2118,11 +2120,14 @@ fun ThemedDialog(
       text = text,
       dismissButton = dismissButton,
       confirmButton = confirmButton,
-      animateEntrance = host != null,
+      animateEntrance = (host != null || renderInline) && animateEntrance,
     )
   }
 
-  if (host != null) {
+  if (renderInline) {
+    PlatformBackHandler(enabled = host == null || host.entries.isEmpty()) { currentDismiss() }
+    dialogContent()
+  } else if (host != null) {
     val entryId = remember { Any() }
     SideEffect {
       host.upsert(id = entryId, onDismissRequest = currentDismiss, content = dialogContent)

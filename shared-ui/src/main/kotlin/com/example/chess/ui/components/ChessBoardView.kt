@@ -2171,19 +2171,5 @@ private fun DrawScope.drawSquareQualityBadge(
     )
   }
 
-  val ink = contrastInkOn(badge.color)
-  val textStyle = TextStyle(
-    fontFamily = fontFamily,
-    fontWeight = FontWeight.ExtraBold,
-    fontSize = (r * 0.92f).toSp().let { if (badge.symbol.length >= 2) (r * 0.76f).toSp() else it },
-  )
-  val measured = textMeasurer.measure(badge.symbol, textStyle)
-  drawText(
-    textLayoutResult = measured,
-    color = ink,
-    topLeft = Offset(
-      x = cx - measured.size.width / 2f,
-      y = cy - measured.size.height / 2f,
-    ),
-  )
+  drawRatingMark(badge.symbol, center, r, contrastInkOn(badge.color))
 }

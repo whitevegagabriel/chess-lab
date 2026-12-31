@@ -16,6 +16,8 @@ import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Side
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -28,19 +30,32 @@ import kotlin.random.Random
 private external class JsWorker : JsAny
 
 @JsFun(
-  """(scriptUrl, onLine, onError) => {
+  """(scriptUrl, onLine, onError, onProgress) => {
     const w = new Worker(scriptUrl);
+    let failed = false;
+    function fail(message) {
+      if (failed) return;
+      failed = true;
+      guard.dispose();
+      onError(message);
+    }
+    const guard = globalThis.watchChessEngineStartup(() => fail('Stockfish startup interrupted'));
+    w.__chessGuard = guard;
     w.onmessage = (ev) => {
+      guard.activity();
+      if (ev.data && ev.data.type === "engine-download-error") { fail('Stockfish startup interrupted'); return; }
+      if (ev.data && ev.data.type === "engine-download-progress") { onProgress(ev.data.percent); return; }
       const data = typeof ev.data === 'string' ? ev.data : String(ev.data || '');
       const lines = data.split(/\r?\n/);
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i].trim();
+        if (line === "readyok") guard.ready();
         if (line.length > 0) onLine(line);
       }
     };
     w.onerror = (ev) => {
       const msg = (ev && ev.message) ? String(ev.message) : 'Stockfish worker failed to load';
-      onError(msg);
+      fail(msg);
     };
     return w;
   }""",
@@ -49,12 +64,13 @@ private external fun jsCreateWorker(
   scriptUrl: String,
   onLine: (String) -> Unit,
   onError: (String) -> Unit,
+  onProgress: (Int) -> Unit,
 ): JsWorker
 
 @JsFun("(w, cmd) => { w.postMessage(cmd); }")
 private external fun jsWorkerPostMessage(worker: JsWorker, command: String)
 
-@JsFun("(w) => { try { w.terminate(); } catch (e) {} }")
+@JsFun("(w) => { try { w.__chessGuard?.dispose(); w.terminate(); } catch (e) {} }")
 private external fun jsWorkerTerminate(worker: JsWorker)
 
 /**
@@ -71,13 +87,16 @@ class WebStockfishEngine(
 ) : ChessEngine {
 
   companion object {
-    const val DEFAULT_WORKER_SCRIPT_URL = "./stockfish/stockfish-17.1-single.js"
+    const val DEFAULT_WORKER_SCRIPT_URL = "./engine-worker.js#stockfish/stockfish-17.1-single.wasm"
   }
 
+  private val _preparationProgress = MutableStateFlow<Int?>(null)
+  override val preparationProgress: StateFlow<Int?> get() = _preparationProgress
   private val mutex = Mutex()
   private var worker: JsWorker? = null
   private var workerReady = false
   private var workerFailedMessage: String? = null
+  private var startupInterrupted = false
   private var activeLineHandler: ((String) -> Unit)? = null
   private var activeErrorHandler: ((String) -> Unit)? = null
   private var staleSearchInFlight = false
@@ -87,6 +106,7 @@ class WebStockfishEngine(
   private var cachedUciElo = -1
   private var cachedSkillLevel = -1
 
+  override val isReadyForAnalysis: Boolean get() = workerReady
   override val supportsMultiPv: Boolean get() = true
   override val supportsNodeLimit: Boolean get() = true
   override val supportsSearchMoves: Boolean get() = true
@@ -96,16 +116,31 @@ class WebStockfishEngine(
   override val recommendedBranchDepth: Int get() = profile.depth
 
   private suspend fun ensureWorkerLocked() {
+    for (attempt in 0..2) {
+      startupInterrupted = false
+      try {
+        ensureWorkerOnceLocked()
+        return
+      } catch (t: Throwable) {
+        if (!startupInterrupted || attempt == 2 || t is kotlinx.coroutines.CancellationException) throw t
+      }
+    }
+  }
+
+  private suspend fun ensureWorkerOnceLocked() {
     if (worker != null && workerReady) return
     workerFailedMessage = null
     val w = runCatching {
       jsCreateWorker(
         scriptUrl = workerScriptUrl,
+        onProgress = { _preparationProgress.value = it },
         onLine = { line -> activeLineHandler?.invoke(line) },
         onError = { err ->
           workerFailedMessage = err
-          activeErrorHandler?.invoke(err)
+          startupInterrupted = err == "Stockfish startup interrupted"
+          val handler = activeErrorHandler
           terminateWorkerLocked()
+          handler?.invoke(err)
         },
       )
     }.getOrElse { t ->
@@ -130,9 +165,10 @@ class WebStockfishEngine(
       sendRawLocked("setoption name UCI_ShowWDL value true")
       waitReadyLocked()
       workerReady = true
+      _preparationProgress.value = null
     } catch (t: Throwable) {
       terminateWorkerLocked()
-      throw if (t is com.example.chess.platform.ChessEngineUnavailableException) t else {
+      throw if (t is kotlinx.coroutines.CancellationException || t is com.example.chess.platform.ChessEngineUnavailableException) t else {
         CrossPlatformGaps.nativeSearchFailed(
           target = PlatformTarget.WEB_WASM,
           detail = "Stockfish worker initialization failed at $workerScriptUrl (${t.message})",
@@ -146,6 +182,7 @@ class WebStockfishEngine(
     worker?.let { jsWorkerTerminate(it) }
     worker = null
     workerReady = false
+    _preparationProgress.value = null
     activeLineHandler = null
     activeErrorHandler = null
     staleSearchInFlight = false
@@ -215,6 +252,11 @@ class WebStockfishEngine(
       sendRawLocked("ucinewgame")
       waitReadyLocked()
     }
+  }
+
+  /** Starts the worker without running a search. Shares the lock with normal engine use. */
+  override suspend fun prepareForAnalysis() {
+    mutex.withLock { ensureWorkerLocked() }
   }
 
   /** Terminates the underlying Stockfish Web Worker if running. */

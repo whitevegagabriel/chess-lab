@@ -1,5 +1,7 @@
 package com.example.chess.ui.screens
 
+import com.example.chess.ui.components.RatingMark
+
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -386,13 +388,10 @@ internal fun MorphingCommentaryCard(
                   modifier = Modifier.size(15.dp),
                   tint = contrastInkOn(badgeColor),
                 )
-                badgeSymbol != null -> Text(
-                  text = badgeSymbol,
-                  style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = style.monoFontFamily,
-                    fontWeight = FontWeight.ExtraBold,
-                  ),
+                badgeSymbol != null -> RatingMark(
+                  symbol = badgeSymbol,
                   color = contrastInkOn(badgeColor),
+                  modifier = Modifier.size(18.dp),
                 )
               }
             }

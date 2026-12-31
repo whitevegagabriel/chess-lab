@@ -212,6 +212,7 @@ object ChessHelpers {
     whiteName: String,
     blackName: String,
     eventName: String = "Chess Lab Offline Game",
+    terminationReason: String? = null,
   ): String {
     val sb = StringBuilder()
     sb.appendLine("[Event \"$eventName\"]")
@@ -219,6 +220,15 @@ object ChessHelpers {
     sb.appendLine("[White \"$whiteName\"]")
     sb.appendLine("[Black \"$blackName\"]")
     sb.appendLine("[Result \"$result\"]")
+    terminationReason?.trim()?.takeIf {
+      it.isNotEmpty() && it.lowercase() !in setOf("white won", "black won", "draw", "imported pgn", "in progress")
+    }?.let { reason ->
+      val slash = 92.toChar().toString()
+      val quote = 34.toChar().toString()
+      val escaped = reason.replace(slash, slash + slash).replace(quote, slash + quote)
+        .replace(10.toChar(), ' ').replace(13.toChar(), ' ')
+      sb.appendLine("[Termination \"$escaped\"]")
+    }
     sb.appendLine()
     moves.forEachIndexed { idx, m ->
       if (m.isWhiteMove) {

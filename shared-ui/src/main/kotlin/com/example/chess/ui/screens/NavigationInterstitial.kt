@@ -88,13 +88,7 @@ internal fun NavigationInterstitialCard(
             alpha = 0.72f + 0.28f * ((sin(phase * 2 * PI) + 1) / 2).toFloat()
           },
         )
-        NavigationInterstitial.FADE -> Text(
-          text = "Game review",
-          color = style.textSecondary,
-          modifier = Modifier.graphicsLayer {
-            alpha = 0.35f + 0.35f * ((sin(phase * 2 * PI) + 1) / 2).toFloat()
-          },
-        )
+        NavigationInterstitial.FADE -> Unit
       }
     }
   }
@@ -122,6 +116,26 @@ internal fun NavigationDots() {
         translationY = -5.dp.toPx() * wave
         alpha = 0.35f + 0.65f * wave
       }.clip(CircleShape).background(style.textSecondary))
+    }
+  }
+}
+
+/** A centered indicator for the moves passing during a review jump. */
+@Composable
+internal fun RatingProgressSquares() {
+  val style = KnightLabTheme.style
+  val transition = rememberInfiniteTransition(label = "ratingProgress")
+  val phase by transition.animateFloat(
+    initialValue = 0f,
+    targetValue = 1f,
+    animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+    label = "ratingProgressPhase",
+  )
+  Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    repeat(5) { index ->
+      val wave = ((sin((phase - index / 5.0) * 2 * PI) + 1) / 2).toFloat()
+      Box(Modifier.size(12.dp).graphicsLayer { alpha = 0.3f + 0.7f * wave }
+        .clip(RoundedCornerShape(2.dp)).background(style.textSecondary))
     }
   }
 }

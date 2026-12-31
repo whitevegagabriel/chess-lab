@@ -7,7 +7,22 @@ import com.example.chess.model.MistakeReviewThreshold
 import com.example.chess.model.RatingScale
 import com.example.chess.model.ThemeBrightness
 
+/** Minimal navigation checkpoint; analysis itself is recomputed from the saved game. */
+data class ReviewCheckpoint(val gameId: String, val ply: Int) {
+  fun encode(): String = "${ply.coerceAtLeast(0)}:$gameId"
+  companion object {
+    fun decode(value: String?): ReviewCheckpoint? {
+      val parts = value?.split(':', limit = 2) ?: return null
+      val ply = parts.firstOrNull()?.toIntOrNull()?.takeIf { it >= 0 } ?: return null
+      val id = parts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: return null
+      return ReviewCheckpoint(id, ply)
+    }
+  }
+}
+
 interface PreferencesStore {
+  fun getReviewCheckpoint(): ReviewCheckpoint? = null
+  fun setReviewCheckpoint(checkpoint: ReviewCheckpoint?) {}
   fun isHapticsEnabled(): Boolean
   fun setHapticsEnabled(enabled: Boolean)
   fun isShowBestLines(): Boolean
@@ -58,6 +73,9 @@ open class SharedPreferencesStore(
 
   private fun setStr(key: String, value: String) =
     kv.putString(key, value)
+
+  override fun getReviewCheckpoint(): ReviewCheckpoint? = ReviewCheckpoint.decode(kv.getString(KEY_REVIEW_CHECKPOINT))
+  override fun setReviewCheckpoint(checkpoint: ReviewCheckpoint?) = setStr(KEY_REVIEW_CHECKPOINT, checkpoint?.encode() ?: "")
 
   override fun isHapticsEnabled(): Boolean = getBool(KEY_HAPTICS_ENABLED, defaultHapticsEnabled)
   override fun setHapticsEnabled(enabled: Boolean) = setBool(KEY_HAPTICS_ENABLED, enabled)
@@ -122,6 +140,7 @@ open class SharedPreferencesStore(
     setStr(KEY_MISTAKE_REVIEW_THRESHOLD, threshold.name)
 
   companion object {
+    const val KEY_REVIEW_CHECKPOINT = "review_checkpoint_v1"
     const val KEY_HAPTICS_ENABLED = "haptics_enabled"
     const val KEY_SHOW_BEST_LINES = "show_best_lines"
     const val KEY_SHOW_MOVE_RATINGS = "show_move_ratings"

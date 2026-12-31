@@ -459,6 +459,7 @@
   </script>
 </head>
 <body>
+  <div id="chesslab-viewport"></div>
   <div id="chesslab-loading" role="status" aria-live="polite" aria-label="Chess Lab">
     <img src="icon.png" alt="Chess Lab" width="72" height="72" />
     <div id="chesslab-loading-stage"></div>
@@ -466,6 +467,7 @@
   <script>
     if (window.__chesslabBoot) window.__chesslabBoot.setStage('loading_module');
   </script>
+  <script src="engine-startup-guard.js"></script>
   <script type="module" src="chessLab.js"></script>
 </body>
 </html>

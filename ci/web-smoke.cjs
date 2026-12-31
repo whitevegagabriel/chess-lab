@@ -82,21 +82,21 @@ async function until(fn, label, timeout = 60000) {
     await click(300, 67); // 1. e4
     await sleep(1500);
     const main = await screenshot();
-    await click(460, 226); // c7
-    await click(460, 346); // c5
+    await click(453, 275); // c7
+    await click(453, 404); // c5
     await sleep(2000);
     const branch = await screenshot();
-    const c7 = await squarePixels(main, 460, 226);
-    const c5 = await squarePixels(main, 460, 346);
-    if (difference(c7, await squarePixels(branch, 460, 226)) < 10 ||
-        difference(c5, await squarePixels(branch, 460, 346)) < 10) {
+    const c7 = await squarePixels(main, 453, 275);
+    const c5 = await squarePixels(main, 453, 404);
+    if (difference(c7, await squarePixels(branch, 453, 275)) < 10 ||
+        difference(c5, await squarePixels(branch, 453, 404)) < 10) {
       throw Error('Variation did not move the c7 pawn to c5');
     }
-    await click(316, 748); // Resume
+    await click(752, 815); // Exit scenario
     await sleep(1500);
     const resumed = await screenshot();
-    if (difference(c7, await squarePixels(resumed, 460, 226)) > 10 ||
-        difference(c5, await squarePixels(resumed, 460, 346)) > 10) {
+    if (difference(c7, await squarePixels(resumed, 453, 275)) > 10 ||
+        difference(c5, await squarePixels(resumed, 453, 404)) > 10) {
       throw Error('Resume did not restore the main position');
     }
     await click(278, 24); // Back to home
@@ -107,8 +107,17 @@ async function until(fn, label, timeout = 60000) {
     if (difference(await squarePixels(initial, 580, 526), await squarePixels(reopened, 580, 526)) > 10) {
       throw Error('Reopened game did not show its starting position');
     }
+    await click(300, 67); // Select the first move in the review.
+    await until(() => evaluate("localStorage.getItem('chesslab_pref:review_checkpoint_v1')?.startsWith('1:')"), 'review checkpoint');
     await call('Page.reload');
     await until(saved, 'game retained after reload');
+    await until(async () => {
+      const restored = await screenshot();
+      return difference(await squarePixels(main, 582, 437), await squarePixels(restored, 582, 437)) < 10;
+    }, 'review restored at selected move');
+    if (process.env.CHESSLAB_EVIDENCE_PATH) fs.writeFileSync(process.env.CHESSLAB_EVIDENCE_PATH, Buffer.from(await screenshot(), 'base64'));
+    await click(278, 24);
+    await until(() => evaluate("!localStorage.getItem('chesslab_pref:review_checkpoint_v1')"), 'review checkpoint cleared');
     console.log('Web import, variation, Resume, reopen and persistence smoke passed');
   } catch (error) {
     console.error(error);

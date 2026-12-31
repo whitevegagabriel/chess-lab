@@ -181,7 +181,7 @@ enum class MoveQuality(val symbol: String, val label: String) {
       GREAT -> "!"
       BEST -> "★"
       EXCELLENT -> "✓"
-      GOOD -> ""
+      GOOD -> "👍"
       INACCURACY -> "?!"
       MISTAKE -> "?"
       MISS -> "×"
@@ -318,6 +318,9 @@ data class SavedGame(
   val analysisVersion: Int = 0,
   val analysisProfileId: String? = null,
   val positionEvals: Map<String, EngineSearchResult>? = null,
+  val partialPositionEvals: Map<String, EngineSearchResult>? = null,
+  val partialAnalysisProfileId: String? = null,
+  val partialAnalysisVersion: Int = 0,
   val whiteName: String? = null,
   val blackName: String? = null,
   val mistakeReviewEnabled: Boolean? = null,

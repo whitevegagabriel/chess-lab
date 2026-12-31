@@ -161,6 +161,7 @@ object PgnParser {
       whiteName = whiteName,
       blackName = blackName,
       eventName = headers["Event"] ?: "Imported PGN",
+      terminationReason = reason,
     )
 
     val saved = SavedGame(

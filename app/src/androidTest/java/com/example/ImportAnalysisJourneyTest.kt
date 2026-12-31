@@ -5,6 +5,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -37,8 +39,8 @@ class ImportAnalysisJourneyTest {
       click(Offset(width * 2.5f / 8, height * 1.5f / 8))
       click(Offset(width * 2.5f / 8, height * 3.5f / 8))
     }
-    waitForTag("resume_game_button")
-    compose.onNodeWithTag("resume_game_button").performClick()
+    compose.waitUntil(30_000) { compose.onAllNodes(hasContentDescription("Exit scenario")).fetchSemanticsNodes().isNotEmpty() }
+    compose.onNodeWithContentDescription("Exit scenario").performClick()
     compose.onNodeWithTag("move_pill_1").assertIsSelected()
     compose.onNodeWithTag("analysis_back_button").performClick()
     waitForTag("home_recent_games_button")

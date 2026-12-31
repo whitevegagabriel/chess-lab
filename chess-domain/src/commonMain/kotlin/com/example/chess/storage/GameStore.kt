@@ -42,6 +42,22 @@ interface GameStore {
     analysisProfileId: String? = null,
     positionEvals: Map<String, EngineSearchResult>? = null,
   ): SavedGame?
+  /** Save resumable work without marking the game analysis complete. */
+  suspend fun saveAnalysisCheckpoint(
+    gameId: String, positions: Map<String, EngineSearchResult>, profileId: String,
+    version: Int, invalidatePrevious: Boolean,
+  ) {
+    val game = loadGame(gameId) ?: return
+    saveGame(game.copy(
+      analysis = if (invalidatePrevious) null else game.analysis,
+      analysisVersion = if (invalidatePrevious) 0 else game.analysisVersion,
+      analysisProfileId = if (invalidatePrevious) null else game.analysisProfileId,
+      positionEvals = if (invalidatePrevious) null else game.positionEvals,
+      partialPositionEvals = positions,
+      partialAnalysisProfileId = profileId,
+      partialAnalysisVersion = version,
+    ))
+  }
   suspend fun updateReviewSettings(
     gameId: String,
     mistakeReviewEnabled: Boolean? = null,
@@ -103,6 +119,9 @@ open class TextStoreGameStore(
       analysisVersion = analysisVersion,
       analysisProfileId = analysisProfileId ?: existing.analysisProfileId,
       positionEvals = positionEvals ?: existing.positionEvals,
+      partialPositionEvals = null,
+      partialAnalysisProfileId = null,
+      partialAnalysisVersion = 0,
     )
     saveGame(updated)
     updated

@@ -3,7 +3,6 @@ name: Critical journeys
 on:
   pull_request:
   push:
-    branches: [main]
   schedule:
     - cron: '23 3 * * *'
   workflow_dispatch:
@@ -43,6 +42,8 @@ jobs:
         with:
           node-version: '22'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Browser engine cache and recovery integration tests
+        run: node --test ci/*.test.cjs
       - name: Stage Stockfish worker
         run: |
           mkdir -p .tools/sf_wasm webApp/src/wasmJsMain/resources/stockfish

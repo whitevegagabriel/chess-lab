@@ -205,6 +205,7 @@ object StateArchiveCodec {
     val pgn = ChessHelpers.buildPgn(
       moves = records,
       result = payload.result,
+      terminationReason = payload.resultReason,
       whiteName = whiteName,
       blackName = blackName,
     )
