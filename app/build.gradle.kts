@@ -33,7 +33,7 @@ android {
     versionCode = 39 + rootProject.property("chessBuildNumber").toString().toInt()
     versionName = providers.gradleProperty("chessVersion").get()
 
-    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    testInstrumentationRunner = "com.example.ChessTestRunner"
   }
 
   signingConfigs {

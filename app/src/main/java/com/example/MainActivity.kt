@@ -15,6 +15,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.chess.engine.ChessEngine
 import com.example.chess.engine.AnalysisEnginePool
 import com.example.chess.engine.BackgroundAnalysisWorker
 import com.example.chess.engine.StockfishChessEngine
@@ -32,6 +33,12 @@ import com.example.ui.theme.rememberPlatformDynamicScheme
 import com.example.ui.theme.resolveM3IsDark
 import com.example.ui.theme.styleFor
 
+/** Optional application-level engine composition for instrumented hosts. */
+interface AndroidChessEngineFactory {
+  fun createEngine(slot: Int): ChessEngine
+  fun closeEngine(engine: ChessEngine)
+}
+
 class MainActivity : ComponentActivity() {
   private var latestLauncherIconVariant: LauncherIconVariant =
     LauncherIconVariant.EXPRESSIVE_COBALT_LIGHT
@@ -48,12 +55,13 @@ class MainActivity : ComponentActivity() {
         factory = object : ViewModelProvider.Factory {
           @Suppress("UNCHECKED_CAST")
           override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            val primaryEngine = StockfishChessEngine(appContext, slotIndex = 0)
+            val factory = appContext as? AndroidChessEngineFactory
+            val primaryEngine = factory?.createEngine(0) ?: StockfishChessEngine(appContext, slotIndex = 0)
             val enginePool = AnalysisEnginePool(
               primary = primaryEngine,
               maxWorkers = 2,
-              createWorker = { StockfishChessEngine(appContext, slotIndex = 1) },
-              closeWorker = { worker -> (worker as? StockfishChessEngine)?.close() },
+              createWorker = { factory?.createEngine(1) ?: StockfishChessEngine(appContext, slotIndex = 1) },
+              closeWorker = { worker -> if (factory != null) factory.closeEngine(worker) else (worker as? StockfishChessEngine)?.close() },
             )
             return ChessViewModel(
               engine = primaryEngine,
