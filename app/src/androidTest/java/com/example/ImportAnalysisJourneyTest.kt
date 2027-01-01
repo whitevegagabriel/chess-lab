@@ -32,8 +32,11 @@ class ImportAnalysisJourneyTest : ReviewTestFixture() {
     try {
       waitForTag("import_pgn_button")
       compose.onNodeWithTag("import_pgn_button").performClick()
+      logImportStage(compose, "dialog-open")
       compose.onNodeWithTag("pgn_input_field").performTextInput("1. e4 d5 2. exd5 Qxd5")
+      logImportStage(compose, "before-submit")
       compose.onNodeWithTag("pgn_submit_button").performClick()
+      logImportStage(compose, "after-submit")
       waitForTag("analysis_ready")
       compose.onNodeWithTag("move_pill_1").performClick()
       compose.onNodeWithTag("move_pill_1").assertIsSelected()

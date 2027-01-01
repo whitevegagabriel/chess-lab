@@ -31,8 +31,11 @@ class ImportStockfishSmokeTest : ReviewTestFixture() {
       }
       waitFor("import_pgn_button")
       compose.onNodeWithTag("import_pgn_button").performClick()
+      logImportStage(compose, "stockfish-dialog-open")
       compose.onNodeWithTag("pgn_input_field").performTextInput("1. e4 d5 2. exd5 Qxd5")
+      logImportStage(compose, "stockfish-before-submit")
       compose.onNodeWithTag("pgn_submit_button").performClick()
+      logImportStage(compose, "stockfish-after-submit")
       waitFor("analysis_ready", 240_000)
       val repository = GameRepository(ApplicationProvider.getApplicationContext())
       val game = runBlocking { repository.loadGame(createdGameIds().single()) }!!
