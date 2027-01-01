@@ -2,6 +2,7 @@ package com.example
 
 import android.app.Application
 import android.content.Context
+import com.example.chess.engine.StockfishChessEngine
 import java.util.concurrent.atomic.AtomicInteger
 import androidx.test.runner.AndroidJUnitRunner
 import com.example.chess.engine.ChessEngine
@@ -21,9 +22,21 @@ class ChessTestRunner : AndroidJUnitRunner() {
 class TestChessApplication : Application(), AndroidChessEngineFactory {
   companion object {
     val navigationSearches = AtomicInteger()
+    @Volatile var useRealEngine = false
+    @Volatile private var primary: StockfishChessEngine? = null
+    fun resetRealEngine() {
+      useRealEngine = false
+      primary?.close()
+      primary = null
+    }
   }
-  override fun createEngine(slot: Int): ChessEngine = NavigationEngine()
-  override fun closeEngine(engine: ChessEngine) = Unit
+  override fun createEngine(slot: Int): ChessEngine {
+    if (!useRealEngine) return NavigationEngine()
+    return StockfishChessEngine(this, slotIndex = slot).also { if (slot == 0) primary = it }
+  }
+  override fun closeEngine(engine: ChessEngine) {
+    (engine as? StockfishChessEngine)?.close()
+  }
 }
 
 private class NavigationEngine : ChessEngine {

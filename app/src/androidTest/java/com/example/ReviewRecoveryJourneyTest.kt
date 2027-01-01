@@ -5,7 +5,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -29,13 +28,9 @@ class ReviewRecoveryJourneyTest : ReviewTestFixture() {
 
   @Test fun reviewReopensAtSelectedMoveWithANewActivityAndViewModel() {
     val preferences = AppPreferences(ApplicationProvider.getApplicationContext())
-    preferences.setReviewCheckpoint(null)
+    seedReview("1. e4 d5 2. exd5 Qxd5", 0)
     var activity = ActivityScenario.launch(MainActivity::class.java)
     try {
-      waitForTag("import_pgn_button")
-      compose.onNodeWithTag("import_pgn_button").performClick()
-      compose.onNodeWithTag("pgn_input_field").performTextInput("1. e4 d5 2. exd5 Qxd5")
-      compose.onNodeWithTag("pgn_submit_button").performClick()
       waitForTag("move_pill_1")
       compose.onNodeWithTag("move_pill_1").performClick()
       compose.waitUntil(30_000) { preferences.getReviewCheckpoint()?.ply == 1 }
@@ -46,6 +41,9 @@ class ReviewRecoveryJourneyTest : ReviewTestFixture() {
       compose.onNodeWithTag("move_pill_1").assertIsSelected()
       compose.onNodeWithTag("analysis_back_button").performClick()
       compose.waitUntil(30_000) { preferences.getReviewCheckpoint() == null }
+    } catch (failure: Throwable) {
+      captureJourneyFailure(compose, "recovery")
+      throw failure
     } finally {
       activity.close()
       preferences.setReviewCheckpoint(null)
@@ -65,6 +63,9 @@ class ReviewRecoveryJourneyTest : ReviewTestFixture() {
       compose.onNodeWithTag("move_pill_2").assertIsSelected()
       compose.onNodeWithTag("analysis_back_button").performClick()
       compose.waitUntil(30_000) { preferences.getReviewCheckpoint() == null }
+    } catch (failure: Throwable) {
+      captureJourneyFailure(compose, "recovery")
+      throw failure
     } finally {
       activity.close()
       preferences.setReviewCheckpoint(null)

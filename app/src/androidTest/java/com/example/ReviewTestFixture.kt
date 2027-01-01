@@ -2,6 +2,9 @@ package com.example
 
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
+import com.example.chess.engine.PgnParser
+import com.example.chess.engine.PgnParseResult
+import com.example.chess.storage.ReviewCheckpoint
 import com.example.chess.storage.AppPreferences
 import com.example.chess.storage.GameRepository
 import kotlinx.coroutines.runBlocking
@@ -20,6 +23,15 @@ abstract class ReviewTestFixture {
 
   protected fun createdGameIds(): Set<String> = runBlocking {
     GameRepository(context).loadAllGames().map { it.id }.toSet() - checkNotNull(originalGameIds)
+  }
+
+  /** Seed review state for tests whose subject is review behavior rather than PGN entry. */
+  protected fun seedReview(pgn: String, ply: Int): String = runBlocking {
+    val parsed = PgnParser.parse(pgn)
+    check(parsed is PgnParseResult.Success) { "Invalid test PGN: $parsed" }
+    GameRepository(context).saveGame(parsed.game)
+    AppPreferences(context).setReviewCheckpoint(ReviewCheckpoint(parsed.game.id, ply))
+    parsed.game.id
   }
 
   @After fun cleanReviewFixture() {

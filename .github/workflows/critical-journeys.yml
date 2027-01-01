@@ -102,7 +102,7 @@ jobs:
           script: >-
             bash -c 'status=0; bash gradlew :app:connectedDebugAndroidTest --no-daemon || status=$?;
             mkdir -p android-diagnostics;
-            adb pull /sdcard/Android/data/com.aistudio.chess.knightlab.qzxvrm/files/import-journey-failure.png android-diagnostics/ || true;
+            adb pull /sdcard/Android/data/com.aistudio.chess.knightlab.qzxvrm/files/journey-diagnostics android-diagnostics/ || true;
             exit "$status"'
       - uses: actions/upload-artifact@v4
         if: always()

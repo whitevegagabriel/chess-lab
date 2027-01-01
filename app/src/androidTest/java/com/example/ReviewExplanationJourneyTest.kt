@@ -35,12 +35,9 @@ class ReviewExplanationJourneyTest : ReviewTestFixture() {
   }
 
   @Test fun retryHidesExplanationAndReturningRestoresIt() {
+    seedReview("1. f3 e5 2. g4 Qh4#", 0)
     val activity = ActivityScenario.launch(MainActivity::class.java)
     try {
-      waitFor("import_pgn_button")
-      compose.onNodeWithTag("import_pgn_button").performClick()
-      compose.onNodeWithTag("pgn_input_field").performTextInput("1. f3 e5 2. g4 Qh4#")
-      compose.onNodeWithTag("pgn_submit_button").performClick()
       waitFor("move_pill_3")
       compose.onNodeWithTag("move_pill_3").performClick()
       waitFor("analysis_explain_badge")
@@ -61,6 +58,9 @@ class ReviewExplanationJourneyTest : ReviewTestFixture() {
       waitFor("analysis_explanation_card", false)
       compose.onNodeWithTag("analysis_next_ply").performClick()
       waitFor("analysis_explanation_card", false)
+    } catch (failure: Throwable) {
+      captureJourneyFailure(compose, "explanation")
+      throw failure
     } finally { activity.close() }
   }
 }
